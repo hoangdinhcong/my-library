@@ -1,0 +1,79 @@
+---
+title: "Tax Optimization Strategies for Engineers — Interactive Lesson"
+topic: "tax-optimization-strategies-engineers"
+domain: "personal-finance"
+---
+
+## Exercise 1: RSU Tax Withholding
+
+Understanding the gap between default RSU withholding and your actual tax liability is critical for avoiding surprise tax bills.
+
+<Quiz question="You are a senior engineer with a $280K base salary. Your company's RSUs vest at $120K this year. The brokerage withholds the flat 22% federal supplemental rate on the vesting event. What is the most likely outcome at tax time?">
+  <Option>You will receive a refund because 22% is above average effective tax rate</Option>
+  <Option correct>You will owe additional taxes — at $400K combined income, your marginal federal rate is 35%, meaning the 13% withholding shortfall on $120K RSUs = ~$15,600 underpaid</Option>
+  <Option>No adjustment is needed — RSU withholding is reconciled automatically by your employer</Option>
+  <Option>You owe more taxes only if the stock price increased after vesting</Option>
+</Quiz>
+
+---
+
+## Exercise 2: ISO and AMT Risk
+
+Incentive Stock Options offer preferential tax treatment but carry a hidden risk: the Alternative Minimum Tax (AMT).
+
+<Quiz question="An engineer exercises 10,000 ISOs with a strike price of $5 and current FMV of $35 (spread = $30 per share = $300K total). She does NOT sell the shares this year. What happens for tax purposes?">
+  <Option>She owes ordinary income tax on $300K immediately, same as RSUs</Option>
+  <Option>No tax is owed until she sells the shares, regardless of AMT</Option>
+  <Option correct>No regular income tax is owed, but the $300K spread is an AMT preference item — she may owe substantial AMT on paper gains she has not yet realized</Option>
+  <Option>She owes long-term capital gains tax on $300K because she held the options for more than 1 year</Option>
+</Quiz>
+
+---
+
+## Exercise 3: Backdoor Roth and the Pro-Rata Rule
+
+<Scenario
+  title="The Backdoor Roth Trap"
+  context="You earn $320K and decide to do a backdoor Roth IRA this year. You contribute $7,000 to a non-deductible traditional IRA and immediately convert it to Roth. However, you also have a $63,000 SEP-IRA rollover sitting from a previous freelance engagement. Your friend tells you the conversion will be tax-free. Is your friend right?"
+>
+  <Decision>Follow your friend's advice — proceed with the conversion expecting no tax</Decision>
+  <Outcome>Wrong. The Pro-Rata Rule applies. The IRS treats all your traditional IRA balances as one pool: $63,000 pre-tax SEP-IRA + $7,000 non-deductible = $70,000 total. The pre-tax percentage is 90% ($63K/$70K). So 90% of your $7,000 conversion ($6,300) is taxable as ordinary income, leaving only $700 truly tax-free. You owe taxes on $6,300 at your marginal rate (~$2,205 at 35%). Your friend was wrong.</Outcome>
+  <Decision>Recognize the Pro-Rata Rule issue — roll the SEP-IRA into your employer's 401(k) first, then do the backdoor Roth</Decision>
+  <Outcome>Correct. By rolling the $63,000 SEP-IRA into your 401(k) before year-end, your only traditional IRA balance becomes the $7,000 non-deductible contribution. The pro-rata calculation is now 0% pre-tax, so the full $7,000 conversion is tax-free (you only pay tax on any tiny gains earned between contribution and conversion). The backdoor Roth works as intended.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 4: Tax-Loss Harvesting and Wash-Sale Rule
+
+<Quiz question="In November, you sell your Vanguard Total Stock Market ETF (VTI) at a $18,000 loss to harvest it against gains from RSU sales. The same day, you buy iShares Core S&P Total US Stock Market ETF (ITOT) to maintain market exposure. Which statement is most accurate?">
+  <Option>The wash-sale rule is triggered because both funds track the total US stock market, making them substantially identical</Option>
+  <Option correct>ITOT and VTI are generally considered NOT substantially identical (different issuers, different indexes) so the loss harvest is likely valid — though this interpretation remains debated and you should confirm with a CPA</Option>
+  <Option>The wash-sale rule does not apply because you bought a different security</Option>
+  <Option>Tax-loss harvesting is only valid in December, not November</Option>
+</Quiz>
+
+---
+
+## Exercise 5: Roth Conversion Ladder Scenario
+
+<Scenario
+  title="Sabbatical Year Conversion Decision"
+  context="You are a senior engineer who took a 1-year sabbatical. Your only 2026 income is $45,000 from a small consulting project. You have $200,000 sitting in a traditional 401(k) from a previous employer rolled into a traditional IRA. Your financial planner says this is an ideal time to do a large Roth conversion. How much should you convert?"
+>
+  <Decision>Convert $0 — any conversion creates a taxable event and you want to minimize taxes during your sabbatical</Decision>
+  <Outcome>Suboptimal. You are in one of the lowest tax brackets of your career. Converting $0 means this window is wasted. When you return to a $300K+ income, future conversions will be taxed at 32-35%. This year you could convert at 12-22% — potentially saving tens of thousands over a lifetime.</Outcome>
+  <Decision>Convert the full $200,000 in one year</Decision>
+  <Outcome>Too aggressive. On top of your $45,000 consulting income, converting $200K pushes your total income to $245K — much of it into the 32% and 35% brackets. The marginal conversion tax is still lower than your future working-year rate, but you are not fully leveraging the lower brackets.</Outcome>
+  <Decision>Convert strategically — fill up to the top of the 22% bracket ($103,350 single) minus your existing income</Decision>
+  <Outcome>Best approach. Your $45K income leaves approximately $58,350 of room in the 22% bracket. Converting ~$58,000 of traditional IRA to Roth means you pay 12-22% on that amount. You preserve the remaining $142,000 for future low-income years (another sabbatical, early retirement). This is tax arbitrage at its most efficient.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 6: Freelancer S-Corp Election
+
+<TeachBack
+  concept="S-Corp Election for Engineer Freelancers"
+  referenceAnswer="An S-Corp election lets a freelancer split income into two parts: a 'reasonable salary' subject to payroll taxes (FICA), and a distribution that is NOT subject to self-employment tax (15.3% SE tax). For example: $150K net SE income, $80K salary + $70K distribution. The $70K distribution avoids 15.3% SE tax, saving roughly $10,710/year. Trade-offs: adds complexity (payroll processing, quarterly filings, potential CPA costs of $2K-$5K/year). Generally worth it above $80K-$100K in net SE income. The QBI deduction (20% of qualified business income) may also apply below the $197,300 single income threshold, further reducing taxable income."
+/>

@@ -1,0 +1,127 @@
+---
+title: "LLM Evaluation & Testing Strategies - Exercises"
+topic: "llm-evaluation-testing-strategies"
+domain: "ai-engineering"
+---
+
+## Exercise 1 — The Three-Layer Eval Stack
+
+Every production LLM system needs a layered approach to evaluation: automated metrics (cheapest, fastest), LLM-as-Judge (~80% human agreement), and human review (gold standard).
+
+<Quiz question="Your team is evaluating a customer support chatbot. Which eval layer should run on every PR that changes a prompt?">
+  <Option>Human evaluation by domain experts</Option>
+  <Option correct>Automated metrics in CI/CD (Layer 1)</Option>
+  <Option>A/B testing with real users</Option>
+  <Option>Standard benchmarks like MMLU</Option>
+</Quiz>
+
+**Key insight:** Automated metrics run in milliseconds and cost nothing. Reserve human review for calibration and high-stakes decisions — not every code change.
+
+---
+
+## Exercise 2 — Choosing the Right Metric for RAG
+
+Metrics span a spectrum from surface-level lexical matching (BLEU, ROUGE) to semantic similarity (BERTScore) to LLM-as-Judge (G-Eval). Each serves different evaluation needs.
+
+<Quiz question="You need to evaluate whether your RAG system's answers are factually grounded in the retrieved documents. Which metric is most appropriate?">
+  <Option>BLEU score against expected answers</Option>
+  <Option>BERTScore comparing output to a reference</Option>
+  <Option correct>Faithfulness — QAG-based claim verification against retrieved context</Option>
+  <Option>ROUGE-L recall score</Option>
+</Quiz>
+
+**Key insight:** Faithfulness extracts individual claims from the output and verifies each against retrieved context. BLEU/ROUGE measure text overlap; BERTScore measures semantic similarity to a reference — neither checks grounding in source documents.
+
+---
+
+## Exercise 3 — Picking the Right Evaluation Framework
+
+The major frameworks have different strengths. promptfoo excels at language-agnostic CLI workflows. DeepEval integrates natively with pytest. RAGAS focuses on RAG-specific metrics. LangSmith provides full observability for LangChain teams.
+
+<Quiz question="You have a Python codebase with pytest and need evaluation for a RAG pipeline with faithfulness and relevancy metrics. Which tool fits best?">
+  <Option>promptfoo — YAML-based CLI tool, language-agnostic</Option>
+  <Option correct>DeepEval — pytest-native with built-in RAG metrics</Option>
+  <Option>LangSmith — observability and tracing platform</Option>
+  <Option>Manual human evaluation</Option>
+</Quiz>
+
+**Key insight:** DeepEval's `FaithfulnessMetric` and `AnswerRelevancyMetric` plug directly into pytest's `assert_test`. If your team already writes tests in Python, this requires zero workflow change.
+
+---
+
+## Exercise 4 — Eval Dataset Sizing
+
+A good eval dataset covers happy paths (common queries), edge cases (ambiguous or multi-part inputs), adversarial inputs (prompt injection attempts), and golden answers for deterministic assertions.
+
+<Quiz question="What is the recommended starting size for an eval dataset when building a new LLM feature?">
+  <Option>5-10 examples — keep it minimal to start</Option>
+  <Option correct>20-50 representative examples including edge cases and adversarial inputs</Option>
+  <Option>500+ examples for statistical significance</Option>
+  <Option>Use a public benchmark dataset like MMLU</Option>
+</Quiz>
+
+**Key insight:** 5-10 examples misses edge cases. 500+ is ideal long-term but impractical day one. Public benchmarks test model capability, not your specific application. Start with 20-50, then grow continuously from production traffic.
+
+---
+
+## Exercise 5 — Red Teaming: Identifying Vulnerability Types
+
+Red teaming probes your LLM system for vulnerabilities before attackers do. Key categories include prompt injection, jailbreaking, PII leakage, harmful content, bias and stereotyping, and excessive agency.
+
+<Quiz question="An AI agent has read-only access to a database but starts deleting records it was never authorized to modify. Which vulnerability category is this?">
+  <Option>Prompt injection</Option>
+  <Option>Jailbreaking</Option>
+  <Option correct>Excessive agency</Option>
+  <Option>PII leakage</Option>
+</Quiz>
+
+**Key insight:** Excessive agency is when an agent acts beyond its authorized scope. Prompt injection hijacks behavior through user input. Jailbreaking bypasses safety filters. These are distinct failure modes requiring distinct mitigations.
+
+---
+
+## Exercise 6 — Pre-Deployment Model Switch Evaluation
+
+Before switching LLM providers or models in production, you need systematic evaluation — not spot-checks or benchmark scores that don't reflect your use case.
+
+<Quiz question="You are switching your production LLM from GPT-4o to Claude Sonnet. What is the minimum evaluation you should do before the switch?">
+  <Option>Check MMLU scores for both models</Option>
+  <Option>Run a few manual tests and eyeball the results</Option>
+  <Option correct>Run your full eval suite — custom metrics and system metrics — on both models and compare scores</Option>
+  <Option>A/B test with 50% of live users immediately</Option>
+</Quiz>
+
+**Key insight:** MMLU tests general capability, not your application. Manual tests aren't systematic. A/B testing live users before offline validation risks quality regressions at scale. Always evaluate offline first.
+
+---
+
+## Exercise 7 — Eval Pipeline Scenario
+
+<Scenario
+  title="The Prompt Regression Incident"
+  context="Your team has been iterating on prompts for a customer support chatbot. A developer improved the tone of the system prompt and merged it directly to production. Three days later, customer satisfaction scores dropped 12%. The change introduced a subtle regression where the bot stopped citing policies when declining requests — users felt they were being stonewalled without explanation."
+>
+  <Decision option="Revert the change and manually test a few examples before re-merging">
+    <Outcome type="neutral">
+      Reverting stops the bleeding, but manual testing misses systematic coverage. The same class of regression can slip through again on the next prompt change. You have not built a durable safeguard.
+    </Outcome>
+  </Decision>
+  <Decision option="Add an automated eval step to CI/CD that checks policy-citation rate on a golden dataset before any prompt change merges">
+    <Outcome type="positive">
+      This is the right fix. A golden dataset with examples that should trigger policy citations, combined with a CI gate that fails if citation rate drops below threshold, catches this regression on every future PR — not days after production exposure.
+    </Outcome>
+  </Decision>
+  <Decision option="Increase human review coverage by having someone manually read 20 outputs per deploy">
+    <Outcome type="neutral">
+      Human review is valuable for calibration but too slow and inconsistent for every deploy. Reviewers miss subtle systematic issues and the process doesn't scale. Use automated evals for every PR and reserve human review for periodic audits.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 8 — Teach Back: LLM-as-Judge
+
+<TeachBack
+  concept="LLM-as-Judge evaluation (G-Eval)"
+  referenceAnswer="LLM-as-Judge uses a strong LLM — typically GPT-4o or Claude — to evaluate the quality of another LLM's output using a structured rubric and chain-of-thought reasoning. The judge reads the input, the output, and an evaluation rubric (e.g., 'Rate helpfulness 1-5 with reasoning'), then produces a score. G-Eval achieves ~80% agreement with human preferences at 500-5000x lower cost than human evaluation. Key design considerations: use chain-of-thought to force explicit reasoning before scoring, define rubrics precisely to reduce ambiguity, and use a different model family as judge than the model being evaluated to avoid self-preference bias."
+/>

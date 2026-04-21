@@ -1,0 +1,85 @@
+---
+title: "Vector Databases & Embedding Systems — Interactive Lesson"
+topic: "vector-databases-embeddings"
+domain: "ai-engineering"
+---
+
+## Exercise 1: Similarity Metrics
+
+<Quiz question="Your RAG system uses text-embedding-3-small, which outputs unit-normalized vectors. Which metric should you configure in your vector database for best performance?">
+  <Option>Euclidean (L2) — captures full spatial distance between endpoints</Option>
+  <Option>Manhattan (L1) — more robust to outliers in high-dimensional spaces</Option>
+  <Option correct>Dot product — mathematically equivalent to cosine for unit vectors, eliminates one division per comparison</Option>
+  <Option>Cosine similarity — always required when working with text embeddings</Option>
+</Quiz>
+
+## Exercise 2: HNSW Index Tuning
+
+<Quiz question="A production RAG system is showing 82% Recall@10 — below the 95% target. The HNSW index is configured with M=16, ef_construction=128, ef_search=64. Which change has the most immediate impact on query-time recall without rebuilding the index?">
+  <Option>Increase M from 16 to 32 — adds more graph connections for better navigation</Option>
+  <Option>Increase ef_construction from 128 to 256 — improves graph quality during build</Option>
+  <Option correct>Increase ef_search from 64 to 256 — controls search breadth at query time and can be changed without index rebuild</Option>
+  <Option>Switch to IVF index — better recall for real-time workloads</Option>
+</Quiz>
+
+## Exercise 3: Database Selection Scenario
+
+<Scenario
+  title="Choosing a Vector Database Architecture"
+  context="You are the lead engineer at a B2B SaaS company. You already run PostgreSQL for all your transactional data. Your new AI search feature needs to store embeddings for 2M customer support documents and serve semantic search queries at under 50ms p95. The team has no dedicated infrastructure engineers. Your monthly embedding volume is ~5M queries."
+>
+  <Decision option="Deploy Pinecone serverless">
+    <Outcome type="warning">
+      Reasonable choice for zero-ops, but adds a new vendor dependency alongside Postgres. At 5M queries/month at $0.04/1M reads, cost is ~$200/month. You lose the ability to JOIN vector results with relational data in a single query. Works fine at 2M vectors but sets you up for vendor lock-in as you scale.
+    </Outcome>
+  </Decision>
+  <Decision option="Add pgvector extension to your existing PostgreSQL">
+    <Outcome type="success">
+      Best fit for this scenario. 2M vectors is well within pgvector's comfortable range (optimal under 5M). You get ACID transactions, full SQL JOINs between vector search results and customer data, zero new infrastructure, and your existing Postgres ops runbook covers it. Configure HNSW index with M=32, ef_construction=256 for production quality. Upgrade to a dedicated vector DB only if you exceed 10M vectors or need sub-10ms p99.
+    </Outcome>
+  </Decision>
+  <Decision option="Deploy self-hosted Qdrant cluster">
+    <Outcome type="warning">
+      Qdrant is excellent for production RAG but is overengineered for this scenario. Self-hosting requires Kubernetes knowledge, monitoring setup, backup pipelines, and capacity planning your team does not have bandwidth for. The operational overhead is not justified at 2M vectors. Revisit when you exceed 10M vectors or need advanced features like named vectors or binary quantization at scale.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Quantization Strategy
+
+<Quiz question="A team runs 100M float32 vectors at 1536 dimensions in Qdrant. RAM usage is 576GB — unaffordable. They want to cut costs while maintaining at least 93% Recall@10. Which quantization strategy achieves this with minimal implementation complexity?">
+  <Option>Binary quantization alone — 32x reduction, but recall drops to ~85-90% without rescoring</Option>
+  <Option correct>Scalar (int8) quantization with rescore enabled — 4x memory reduction to ~144GB, ~99% recall with Qdrant's native rescoring on top candidates</Option>
+  <Option>Product quantization (PQ) — highest compression but requires custom index configuration and recall tuning</Option>
+  <Option>Matryoshka truncation to 256 dims alone — 6x reduction but no quantization compression applied</Option>
+</Quiz>
+
+## Exercise 5: Hybrid Search Design
+
+<Scenario
+  title="Improving Retrieval for a Technical Documentation Search"
+  context="Your semantic search system retrieves documents for developer queries. Recall@10 is 91% on general queries but drops to 67% for queries containing exact API names like 'createAsyncThunk' or error codes like 'ERR_SSL_PROTOCOL_ERROR'. These queries are failing because the dense embedding model does not capture rare technical tokens well."
+>
+  <Decision option="Switch to a higher-quality embedding model (e.g., NV-Embed-v2)">
+    <Outcome type="warning">
+      Better dense models improve general semantic recall but do not fundamentally solve the rare token problem. NV-Embed-v2 requires self-hosted GPU infrastructure and produces 4096-dim vectors — quadrupling storage and compute costs. The root cause is architectural: pure dense retrieval cannot match exact rare tokens reliably regardless of model quality.
+    </Outcome>
+  </Decision>
+  <Decision option="Implement hybrid search: dense (current model) + BM25 sparse, fused with RRF">
+    <Outcome type="success">
+      Correct diagnosis and fix. BM25 has perfect recall for exact token matches like API names and error codes. Fusing dense results (semantic understanding) with BM25 results (exact term matching) via RRF fills the gap without replacing your current infrastructure. Start with alpha=0.7 dense / 0.3 sparse and tune from there. Weaviate has the most mature native implementation; alternatively add SPLADE or BM25 alongside Qdrant's sparse vector support.
+    </Outcome>
+  </Decision>
+  <Decision option="Add a keyword pre-filter before the vector search">
+    <Outcome type="warning">
+      Keyword pre-filtering restricts the ANN index to only documents containing the exact query terms. This improves precision for exact-match queries but breaks semantic search — a query for 'how to handle async state updates in Redux' that uses different vocabulary than the document would miss relevant results. This trades one failure mode for another rather than solving the underlying retrieval problem.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Teach Back
+
+<TeachBack
+  concept="Explain the HNSW algorithm and why it is the dominant choice for production vector databases"
+  referenceAnswer="HNSW (Hierarchical Navigable Small World) builds a multi-layer graph where each node connects to its approximate nearest neighbors. Upper layers are sparse with long-range links that enable fast navigation across the space — you can skip large distances in few hops. Lower layers are progressively denser for fine-grained precision. At query time, search starts at the top layer, greedily moves toward the query vector, descends to the next layer at the best entry point found, and repeats until reaching the full-density layer 0. This greedy graph traversal achieves ~95% Recall@10 in 1-2ms on million-scale datasets. HNSW dominates production because: (1) it supports online insertion without full rebuilds, critical for dynamic datasets; (2) the three tuning knobs (M, ef_construction, ef_search) give independent control over memory, build quality, and query recall; (3) ef_search can be adjusted at query time without rebuilding the index. The trade-off is high memory usage — each vector stores M bidirectional links per layer — making quantization (int8 or binary) a standard companion for large deployments."
+/>

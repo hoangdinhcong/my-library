@@ -1,0 +1,28 @@
+{
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "Glob",
+      "Grep",
+      "Bash(qmd *)",
+      "Bash(git *)",
+      "WebSearch",
+      "WebFetch",
+      "mcp__plugin_qmd_qmd__search",
+      "mcp__plugin_qmd_qmd__get",
+      "mcp__plugin_qmd_qmd__multi_get",
+      "mcp__plugin_qmd_qmd__deep_search",
+      "mcp__plugin_qmd_qmd__vector_search",
+      "mcp__plugin_qmd_qmd__status"
+    ]
+  },
+  "enabledPlugins": {
+    "vercel@claude-plugins-official": true,
+    "neon@claude-plugins-official": true
+  }
+}

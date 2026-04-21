@@ -1,0 +1,292 @@
+---
+title: "Hình thành thói quen & Thiết kế hành vi"
+domain: "lifestyle"
+tags: [habits, behavior-design, neuroscience, atomic-habits, tiny-habits, productivity, self-improvement, dopamine, environment-design, identity]
+created: "2026-03-27"
+updated: "2026-03-27"
+sources:
+  - "https://jamesclear.com/atomic-habits-summary"
+  - "https://www.behaviormodel.org/"
+  - "https://behaviordesign.stanford.edu/resources/fogg-behavior-model"
+  - "https://pmc.ncbi.nlm.nih.gov/articles/PMC6673057/"
+  - "https://www.pnas.org/doi/10.1073/pnas.2423068122"
+  - "https://en.wikipedia.org/wiki/Implementation_intention"
+  - "https://cancercontrol.cancer.gov/sites/default/files/2020-06/goal_intent_attain.pdf"
+  - "https://jamesclear.com/choice-architecture"
+connections:
+  - "deep-work-productivity-systems"
+  - "stoicism-mental-models"
+  - "sleep-science-recovery-optimization"
+  - "fitness-nutrition-longevity"
+  - "personal-budgeting-cash-flow"
+  - "product-led-growth-engineering"
+status: "draft"
+---
+
+## Tổng quan
+
+Hình thành thói quen là quá trình mà các hành vi trở nên tự động thông qua luyện tập và củng cố lặp đi lặp lại. Đối với một kỹ sư phần mềm đã thực hành chủ nghĩa khắc kỷ và deep work, khoảng trống không phải ý chí hay kỷ luật -- mà là hiểu *cơ chế vận hành* bên dưới. Khi bạn biết thói quen hình thành như thế nào về mặt thần kinh học, tại sao một số thói quen bám trụ trong khi những thói quen khác bay hơi, và cách thiết kế hệ thống hành vi thay vì dựa vào động lực, bạn có được khả năng kiểm soát hành vi của chính mình ở cấp độ kỹ thuật. Đây không phải sách self-help sáo rỗng; đây là khoa học thần kinh ứng dụng và tâm lý hành vi được hỗ trợ bởi hàng thập kỷ nghiên cứu.
+
+Thiết kế hành vi là ngành rộng hơn nhằm định hình có chủ đích hành vi con người thông qua các can thiệp về môi trường và tâm lý. Hai framework chính -- Atomic Habits của James Clear (4 Quy luật Thay đổi Hành vi) và Tiny Habits của BJ Fogg (mô hình B=MAP) -- đều dựa trên cùng nền tảng khoa học thần kinh nhưng đưa ra các cách tiếp cận kỹ thuật khác nhau. Clear nhấn mạnh thay đổi dựa trên bản sắc và tư duy hệ thống. Fogg nhấn mạnh sự đơn giản, prompt và ăn mừng. Kết hợp với implementation intention (Peter Gollwitzer), thiết kế môi trường, và xếp chồng thói quen, bạn có bộ công cụ hoàn chỉnh để xây dựng bất kỳ hành vi nào bạn muốn -- thói quen học tập, tập luyện, kỷ luật tài chính, hoặc luyện code.
+
+Insight quan trọng cho kỹ sư: thói quen không phải về động lực. Động lực biến động, không đáng tin, và là nền tảng tệ cho hành vi nhất quán. Thói quen là về *hệ thống* -- thiết kế môi trường, giảm ma sát, tạo prompt đáng tin cậy, và để tính tự động làm phần nặng. Bạn không cần phải muốn đi gym mỗi ngày; bạn cần một hệ thống khiến việc đi là con đường mặc định và việc không đi mới là thứ cần nỗ lực.
+
+<WhyPrompt
+  question="Nếu bạn đã biết tập thể dục tốt cho sức khỏe, tại sao bạn vẫn không làm đều đặn?"
+  answer="Vì biết không phải là vấn đề -- hệ thống thói quen mới là vấn đề. Động lực không ổn định; bạn không thể dựa vào nó. Điều bạn cần là một hệ thống khiến tập luyện trở thành con đường ít kháng cự nhất: một tín hiệu đáng tin cậy, ma sát tối thiểu, và phần thưởng tức thì. Não bộ không hành động theo logic; nó hành động theo vòng lặp thói quen."
+/>
+
+## Khái niệm cốt lõi
+
+### Vòng lặp thói quen: Nền tảng khoa học thần kinh
+
+Mọi thói quen đều tuân theo một vòng lặp thần kinh với bốn giai đoạn:
+
+1. **Tín hiệu (Cue)** -- Trigger khởi tạo hành vi. Có thể là thời gian, địa điểm, hành động trước đó, trạng thái cảm xúc, hoặc người khác.
+2. **Ham muốn (Craving)** -- Lực thúc đẩy. Bạn không ham muốn thói quen mà là sự thay đổi trạng thái nó mang lại. Bạn không ham muốn đánh răng; bạn ham muốn cảm giác sạch sẽ.
+3. **Phản hồi (Response)** -- Thói quen thực tế bạn thực hiện. Có thể là suy nghĩ hoặc hành động.
+4. **Phần thưởng (Reward)** -- Mục tiêu cuối cùng. Phần thưởng thỏa mãn ham muốn và dạy não bộ hành động nào đáng ghi nhớ.
+
+**Hạch nền (basal ganglia)** -- cụ thể là thể vân lưng bên (dorsolateral striatum - DLS) -- là vùng não chịu trách nhiệm mã hóa thói quen. Khi bạn mới học một hành vi, vỏ não trước trán (ra quyết định có ý thức) điều khiển nó. Với sự lặp lại, quyền kiểm soát chuyển sang hạch nền, khiến hành vi trở nên tự động. Quá trình chuyển giao này gọi là *chunking* -- não bộ chuyển đổi chuỗi hành động thành một routine tự động duy nhất.
+
+**Vai trò kép của dopamine:** Dopamine không chỉ là "chất thưởng" -- nó đóng vai trò quan trọng trong cả *muốn* (động lực/ham muốn) và *học* (củng cố liên kết tín hiệu-phần thưởng). Đầu quá trình hình thành thói quen, dopamine báo hiệu sự hiện diện của phần thưởng bất ngờ. Khi thói quen vững chắc, dopamine chuyển sang phát tín hiệu tại *tín hiệu* thay vì phần thưởng -- não bắt đầu dự đoán phần thưởng ngay khi thấy tín hiệu. Đó là lý do tại sao thói quen đã hình thành cảm thấy tự động: động lực phát ra trước khi bạn quyết định có ý thức bất cứ điều gì.
+
+### Atomic Habits: 4 Quy luật Thay đổi Hành vi
+
+Framework của James Clear ánh xạ trực tiếp vào vòng lặp thói quen:
+
+<CompareTable
+  items={["Xây dựng thói quen", "Phá bỏ thói quen"]}
+  dimensions={["Quy luật 1 (Tín hiệu)", "Quy luật 2 (Ham muốn)", "Quy luật 3 (Phản hồi)", "Quy luật 4 (Phần thưởng)"]}
+  data={[
+    ["Làm cho rõ ràng", "Làm cho vô hình"],
+    ["Làm cho hấp dẫn", "Làm cho kém hấp dẫn"],
+    ["Làm cho dễ dàng", "Làm cho khó khăn"],
+    ["Làm cho thỏa mãn", "Làm cho không thỏa mãn"]
+  ]}
+/>
+
+**Chiến thuật chính theo từng quy luật:**
+
+**Quy luật 1 -- Làm cho rõ ràng:**
+- **Bảng điểm thói quen (Habit Scorecard)** -- Liệt kê thói quen hàng ngày hiện tại và đánh dấu mỗi thói quen là tích cực (+), tiêu cực (-), hoặc trung tính (=). Nhận thức là bước đầu tiên.
+- **Implementation Intention** -- "Tôi sẽ [HÀNH VI] lúc [THỜI GIAN] tại [ĐỊA ĐIỂM]." Nghiên cứu của Gollwitzer cho thấy định dạng này tăng tỷ lệ thực hiện gấp khoảng ba lần (d=0.65 qua 94 nghiên cứu).
+- **Xếp chồng thói quen (Habit Stacking)** -- "Sau khi [THÓI QUEN HIỆN TẠI], tôi sẽ [THÓI QUEN MỚI]." Ví dụ: "Sau khi tôi rót cà phê sáng, tôi sẽ mở Anki 5 phút."
+- **Thiết kế môi trường** -- Đặt tín hiệu thị giác cho thói quen tốt ở nơi dễ thấy. Muốn đọc sách nhiều hơn? Đặt sách trên gối. Muốn tập guitar? Để guitar giữa phòng.
+
+**Quy luật 2 -- Làm cho hấp dẫn:**
+- **Temptation Bundling** -- Ghép thói quen cần làm với thói quen muốn làm. "Tôi chỉ nghe podcast yêu thích khi tập thể dục."
+- **Tham gia văn hóa nơi hành vi mong muốn là bình thường.** Bao quanh mình với người đã có thói quen bạn muốn.
+- **Đổi khung tư duy.** "Tôi *được* tập thể dục" thay vì "Tôi *phải* tập thể dục." Liên kết thói quen với cảm xúc tích cực.
+
+**Quy luật 3 -- Làm cho dễ dàng:**
+- **Quy tắc 2 phút** -- Thu nhỏ bất kỳ thói quen nào thành phiên bản dưới 2 phút. "Đọc 30 trang" thành "Đọc một trang." "Chạy 3 dặm" thành "Mang giày chạy vào." Mục đích là làm chủ nghệ thuật *xuất hiện*.
+- **Giảm ma sát** -- Giảm thiểu số bước giữa bạn và thói quen tốt. Chuẩn bị quần áo gym tối hôm trước. Để IDE mở sẵn dự án bạn muốn luyện.
+- **Tăng ma sát cho thói quen xấu** -- Rút phích TV sau mỗi lần xem. Xóa app mạng xã hội khỏi điện thoại (chỉ truy cập qua trình duyệt). Thêm bước giữa bạn và thói quen xấu.
+
+**Quy luật 4 -- Làm cho thỏa mãn:**
+- **Theo dõi thói quen** -- Đánh dấu X trên lịch mỗi ngày hoàn thành thói quen. Không bao giờ phá chuỗi (phương pháp Seinfeld). Tiến bộ trực quan là chất củng cố mạnh mẽ.
+- **Phần thưởng tức thì** -- Não ưu tiên phần thưởng tức thì hơn phần thưởng trì hoãn. Tự thưởng nhỏ ngay sau thói quen. Chuyển tiền vào "quỹ du lịch" mỗi khi bỏ qua một mua sắm không cần thiết.
+- **Đối tác giải trình** -- Tạo hợp đồng thói quen với ai đó. Chi phí xã hội khi phá hợp đồng thêm hậu quả tiêu cực tức thì.
+
+### Tiny Habits của BJ Fogg: B=MAP
+
+Mô hình của Fogg chi tiết hơn và hữu ích khi bạn đang vật lộn để bắt đầu:
+
+**B = MAP** (Behavior = Motivation x Ability x Prompt)
+
+Cả ba phải có mặt *đồng thời* để hành vi xảy ra. Nếu bất kỳ yếu tố nào bằng không, hành vi không xảy ra.
+
+- **Motivation (Động lực)** -- Mong muốn thực hiện hành vi. Fogg xác định ba động lực cốt lõi: cảm giác (khoái lạc/đau đớn), dự đoán (hy vọng/sợ hãi), thuộc về (chấp nhận/từ chối). Động lực không đáng tin -- thiết kế cho những ngày động lực thấp.
+- **Ability (Khả năng)** -- Hành vi dễ thực hiện đến mức nào. 6 yếu tố đơn giản của Fogg: thời gian, tiền bạc, nỗ lực thể chất, nỗ lực tinh thần, lệch chuẩn xã hội, và gián đoạn thường ngày. Bạn làm nó càng dễ, bạn cần càng ít động lực.
+- **Prompt (Lời nhắc)** -- Trigger nói với bạn "làm điều này ngay." Ba loại:
+  - **Spark** -- Tạo động lực (khi khả năng cao nhưng động lực thấp)
+  - **Facilitator** -- Làm dễ hơn (khi động lực cao nhưng khả năng thấp)
+  - **Signal** -- Nhắc nhở đơn giản (khi cả động lực và khả năng đều đã sẵn sàng)
+
+**Fogg's key insight:** Đừng cố tăng động lực. Thay vào đó, làm hành vi thật nhỏ (tăng khả năng) và neo nó vào prompt đáng tin cậy. "Tiny habit" là phiên bản nhỏ nhất có thể của hành vi -- một cái hít đất, một câu nhật ký, một flashcard ôn tập.
+
+**Ăn mừng** -- Fogg nhấn mạnh việc ăn mừng ngay sau khi thực hiện tiny habit (phương pháp "Shine"). Điều này tạo cảm xúc tích cực kết nối hành vi với hệ thống phần thưởng. Ngay cả một nắm đấm hoặc "tốt lắm!" trong đầu cũng đủ. Đây không phải trò vớ vẩn -- đây là việc cố ý tạo tín hiệu dopamine mã hóa thói quen.
+
+<WhyPrompt
+  question="Tại sao bạn nên tập trung vào Ability thay vì Motivation khi thói quen liên tục thất bại?"
+  answer="Motivation là biến số dễ thay đổi nhất trong B=MAP -- nó dao động theo tâm trạng, năng lượng và hoàn cảnh. Ability (hành vi dễ thực hiện đến mức nào) hoàn toàn trong tầm kiểm soát thiết kế của bạn. Một hành vi đủ nhỏ để gần như không cần động lực sẽ xảy ra ngay cả vào ngày tệ nhất của bạn. Công thức của Fogg: khi Ability được tối đa hóa, ngay cả Motivation tối thiểu cũng đủ."
+/>
+
+### Implementation Intention (Gollwitzer)
+
+Định dạng nghiên cứu: **"Khi tình huống X xảy ra, tôi sẽ thực hiện phản hồi Y."**
+
+Tại sao nó hiệu quả: Hình thành implementation intention tạo liên kết tinh thần mạnh mẽ giữa tín hiệu tình huống và phản hồi đã lên kế hoạch. Tín hiệu trở nên "kích hoạt cao" trong trí nhớ, dẫn đến nhận thức, chú ý và ghi nhớ tốt hơn cho tình huống quan trọng. Kết quả là hành vi phát ra *tự động* khi tình huống xảy ra -- bạn bỏ qua giai đoạn cân nhắc hoàn toàn.
+
+**Kết quả meta-analysis:**
+- Effect size trung bình-đến-lớn (d = 0.65) qua 94 nghiên cứu độc lập
+- Mục tiêu khó được hoàn thành thường xuyên gấp ~3 lần với implementation intention
+- Hiệu quả cho tập thể dục, ăn kiêng, thói quen học tập, tuân thủ thuốc, và nhiều hơn nữa
+
+**Ví dụ thực tế cho kỹ sư:**
+- "Khi tôi ngồi xuống bàn buổi sáng, tôi sẽ mở dự án học tập trước khi check email."
+- "Khi tôi muốn check Twitter, tôi sẽ làm 5 phút flashcard Anki thay thế."
+- "Khi năng lượng buổi chiều giảm, tôi sẽ đi bộ 10 phút ngoài trời."
+
+## Cách hoạt động
+
+### Pipeline khoa học thần kinh
+
+<Diagram
+  title="Từ Có Chủ Đích đến Tự Động: Quá trình Chunking"
+  steps={[
+    "Hành vi mới vào Prefrontal Cortex (có ý thức, tải nhận thức cao)",
+    "Hành vi được lặp lại đều đặn theo thời gian",
+    "Hạch nền bắt đầu mã hóa chuỗi hành động thành chunk",
+    "Quyền kiểm soát chuyển giao: hành vi chạy tự động với tải nhận thức thấp",
+    "Thói quen đã hình thành -- chạy tự động, khó phá vỡ"
+  ]}
+/>
+
+Quá trình chuyển từ có chủ đích sang tự động thường mất 18-254 ngày (trung bình ~66 ngày, theo nghiên cứu của Phillippa Lally năm 2009 tại UCL). Độ biến thiên rất lớn -- thói quen đơn giản (uống nước sau bữa sáng) tự động hóa nhanh hơn thói quen phức tạp (chạy bộ 15 phút trước bữa tối).
+
+### Sai số dự đoán Dopamine
+
+```
+Giai đoạn đầu:        Tín hiệu → Hành động → Phần thưởng BẤT NGỜ → Đỉnh dopamine
+                                                                      (tín hiệu học)
+
+Thói quen ổn định:    Tín hiệu → Đỉnh dopamine → Hành động → Phần thưởng dự đoán
+                                  (kỳ vọng)                    (không có đỉnh)
+
+Kỳ vọng bị lỡ:        Tín hiệu → Đỉnh dopamine → Không phần thưởng → Sụt dopamine
+                                  (kỳ vọng)                          (thất vọng)
+```
+
+Đó là lý do gián đoạn thói quen cảm thấy khó chịu -- não bạn kỳ vọng phần thưởng và không nhận được. Đó cũng là lý do cơn thèm cảm thấy mạnh mẽ -- dopamine phát tại *tín hiệu*, tạo ra sự muốn trước khi bạn có thể can thiệp lý trí.
+
+### Cao nguyên tiềm năng ẩn
+
+```
+Kết quả
+  ^
+  |                                          /
+  |                                        /
+  |                                      /   ← Bùng phát
+  |                            . . . . /
+  |                     Thung lũng
+  |                   Thất vọng
+  |              . .
+  |           .
+  |        .
+  |     .    ← Nỗ lực của bạn (tuyến tính)
+  |  .
+  +----------------------------------------→ Thời gian
+       Kết quả kỳ vọng (tuyến tính)
+       Kết quả thực tế (trễ lũy thừa)
+```
+
+Thói quen của bạn tích lũy, nhưng kết quả trễ hơn nỗ lực. Giai đoạn đầu -- nơi bạn bỏ công nhưng không thấy kết quả -- là "Thung lũng Thất vọng." Hầu hết mọi người bỏ cuộc ở đây. Đường cong tích lũy nghĩa là cải thiện 1% mỗi ngày mang lại 37 lần cải thiện trong một năm (1.01^365 = 37.78), nhưng phần thưởng dồn về cuối.
+
+## Ứng dụng thực tế
+
+### Dành cho kỹ sư: Bản thiết kế hệ thống thói quen
+
+**Thói quen học tập (hàng ngày):**
+- Implementation intention: "Sau khi tôi rót cà phê sáng, tôi sẽ học một chủ đề trong 25 phút."
+- Phiên bản tiny: "Sau khi cà phê, tôi sẽ mở note học tập và đọc một đoạn."
+- Môi trường: Bookmark tài liệu học ở tab trình duyệt đầu tiên.
+- Temptation bundle: Học ở quán cà phê yêu thích hoặc với playlist cụ thể.
+- Theo dõi: Đánh dấu hoàn thành trong learning dashboard.
+
+**Thói quen tập luyện:**
+- Xếp chồng thói quen: "Sau khi tôi đóng laptop ăn trưa, tôi sẽ thay quần áo tập."
+- Quy tắc 2 phút: "Tôi chỉ cần lái xe đến gym" (đến rồi sẽ tập).
+- Giảm ma sát: Túi gym chuẩn bị tối hôm trước, để gần cửa.
+- Bản sắc: "Tôi là người vận động mỗi ngày" (không phải "Tôi đang cố tập thể dục nhiều hơn").
+
+**Thói quen kỷ luật tài chính:**
+- Tự động hóa: Thiết lập chuyển khoản tự động vào ngày lương (loại bỏ quyết định hoàn toàn).
+- Implementation intention: "Khi tôi muốn mua thứ gì trên $50, tôi sẽ đợi 48 giờ."
+- Xếp chồng thói quen: "Sau khi xem lại ngân sách tuần, tôi sẽ chuyển phần dư vào đầu tư."
+- Tăng ma sát cho thói quen xấu: Xóa thẻ tín dụng đã lưu khỏi trang mua sắm. Thêm 2FA vào quy trình mua hàng.
+
+**Thói quen luyện code:**
+- Xếp chồng thói quen: "Sau cuộc họp đầu tiên trong ngày, tôi sẽ dành 20 phút cho dự án cá nhân."
+- Môi trường: Pin repo side project trong terminal. Có lệnh `make practice` mở đúng file.
+- Quy tắc 2 phút: "Tôi chỉ cần viết một function."
+
+### Phá bỏ thói quen xấu: Đảo ngược
+
+Để phá thói quen, đảo ngược 4 Quy luật:
+
+| Chiến lược | Ví dụ |
+|----------|---------|
+| Làm cho vô hình | Xóa app mạng xã hội khỏi màn hình chính |
+| Làm cho kém hấp dẫn | Hình dung hậu quả dài hạn (doomscrolling = mất giờ học) |
+| Làm cho khó khăn | Dùng website blocker trong giờ làm, để điện thoại phòng khác |
+| Làm cho không thỏa mãn | Nói với bạn "nếu tôi check Twitter trước buổi trưa, tôi nợ bạn $20" |
+
+**Thay thế hơn là loại bỏ:** Bạn không thể chỉ xóa thói quen xấu -- bạn phải thay thế routine trong khi giữ tín hiệu và phần thưởng. Nếu bạn ăn vặt khi căng thẳng, thay thế đồ ăn vặt bằng đi bộ 5 phút (cùng tín hiệu: căng thẳng, cùng phần thưởng: giải tỏa, routine khác).
+
+### Thiết bị cam kết
+
+Quyết định trước khóa hành vi tương lai:
+- **Hiệp ước Ulysses:** Xóa app đặt đồ ăn, không chỉ "quyết định nấu ăn nhiều hơn."
+- **Cam kết tài chính:** Trả trước một năm thẻ gym.
+- **Trách nhiệm xã hội:** Cam kết công khai về chuỗi học tập.
+- **Khóa kỹ thuật:** Cold Turkey Blocker cho website trong giờ tập trung.
+
+## Đánh đổi quan trọng
+
+**Theo dõi thói quen: Khi nào hữu ích vs có hại**
+- Hữu ích: Cung cấp phản hồi trực quan, duy trì nhận thức, gamify tính nhất quán.
+- Có hại: Có thể trở thành chỉ số để tối ưu thay vì hành vi. "Luật Goodhart cho thói quen" -- khi chuỗi trở thành mục tiêu, bạn bắt đầu làm mức tối thiểu để đánh dấu hoàn thành.
+- Nguyên tắc: Theo dõi trong 30-60 ngày đầu để hình thành thói quen, sau đó bỏ tracker khi thói quen cảm thấy tự động.
+
+**Tiny habit vs mục tiêu tham vọng:**
+- Tiny habit giỏi ở việc *bắt đầu* -- chúng vượt qua rào cản động lực hoàn toàn.
+- Rủi ro: Mãi ở mức tiny. Dùng nguyên tắc "tăng trưởng" của Fogg -- khi phiên bản tiny đã tự động, mở rộng dần.
+- Với kỹ sư quen tối ưu, sự thôi thúc bắt đầu lớn rất mạnh. Hãy chống lại. Hai phút luyện tập hàng ngày đánh bại hai giờ mà bạn bỏ qua.
+
+**Thay đổi bản sắc vs mục tiêu kết quả:**
+- "Tôi là người học mỗi ngày" (bản sắc) vs. "Tôi muốn học 50 chủ đề năm nay" (kết quả).
+- Thói quen dựa trên bản sắc bền hơn vì không phụ thuộc vào chỉ số cụ thể.
+- Rủi ro: Bản sắc có thể trở nên cứng nhắc. Sẵn sàng cập nhật bản sắc khi bạn phát triển.
+
+**Động lực vs hệ thống:**
+- Động lực giúp bạn bắt đầu; hệ thống giúp bạn tiếp tục.
+- Đừng đợi động lực để hành động. Thiết kế hệ thống hoạt động vào ngày tệ nhất.
+- Kết nối Khắc kỷ: bạn không thể kiểm soát cảm xúc (động lực), nhưng bạn có thể kiểm soát hệ thống (môi trường, prompt, ma sát).
+
+**Tư duy tất cả-hoặc-không:**
+- Bỏ lỡ một ngày không hủy thói quen. Bỏ lỡ hai ngày liên tiếp bắt đầu thói quen mới (xấu). "Không bao giờ bỏ lỡ hai lần" là quy tắc then chốt.
+- Hoàn hảo là kẻ thù của nhất quán.
+
+## Đọc thêm
+
+- **Atomic Habits** của James Clear -- Framework thực tế và toàn diện nhất. Bắt đầu từ đây.
+- **Tiny Habits** của BJ Fogg -- Tốt nhất để hiểu mô hình B=MAP và sức mạnh của ăn mừng.
+- **The Power of Habit** của Charles Duhigg -- Vòng lặp thói quen gốc (cue-routine-reward) với case study xuất sắc.
+- **Nudge** của Richard Thaler & Cass Sunstein -- Kinh thánh kiến trúc lựa chọn; thiết kế môi trường ở quy mô.
+- **Implementation Intentions** của Peter Gollwitzer (1999) -- Bài nghiên cứu học thuật tiên phong về lập kế hoạch if-then.
+- [Fogg Behavior Model](https://www.behaviormodel.org/) -- Giải thích tương tác B=MAP.
+- [James Clear's Articles](https://jamesclear.com/articles) -- Tài liệu miễn phí bổ sung cho Atomic Habits.
+- [Dopaminergic Mechanisms in Actions and Habits (NIH)](https://pmc.ncbi.nlm.nih.gov/articles/PMC6673057/) -- Khoa học thần kinh sâu về dopamine trong hình thành thói quen.
+
+## Cheatsheet
+
+- **Vòng lặp thói quen:** Tín hiệu -> Ham muốn -> Phản hồi -> Phần thưởng (lặp lại đến khi tự động)
+- **4 Quy luật (xây dựng):** Rõ ràng, Hấp dẫn, Dễ dàng, Thỏa mãn
+- **4 Quy luật (phá bỏ):** Vô hình, Kém hấp dẫn, Khó khăn, Không thỏa mãn
+- **B=MAP:** Hành vi = Động lực x Khả năng x Prompt (cả ba cần đồng thời)
+- **Implementation Intention:** "Khi [TÌNH HUỐNG], tôi sẽ [HÀNH VI]" (tăng 3x tỷ lệ thực hiện)
+- **Xếp chồng thói quen:** "Sau khi [THÓI QUEN HIỆN TẠI], tôi sẽ [THÓI QUEN MỚI]"
+- **Quy tắc 2 phút:** Thu nhỏ bất kỳ thói quen nào dưới 2 phút để bắt đầu
+- **Temptation Bundling:** Ghép việc cần-làm với việc muốn-làm
+- **Không bao giờ bỏ lỡ hai lần:** Một lần bỏ lỡ là tai nạn; hai lần là thói quen mới
+- **Bản sắc > Kết quả:** "Tôi là người..." đánh bại "Tôi muốn..."
+- **66 ngày trung bình** để tự động hóa (phạm vi: 18-254 ngày)
+- **Cải thiện 1% mỗi ngày** = 37.78x trong một năm
+- **Dopamine phát tại tín hiệu** (không phải phần thưởng) khi thói quen đã hình thành
+- **Ma sát là đòn bẩy:** Giảm ma sát cho thói quen tốt, tăng cho thói quen xấu
+- **Môi trường > Ý chí:** Thiết kế giá trị mặc định, đừng dựa vào kỷ luật
+- **Ăn mừng ngay** sau tiny habit để kết nối phần thưởng dopamine
+- **Theo dõi 30-60 ngày**, sau đó bỏ tracker khi tự động
+- **Thay thế > Loại bỏ:** Thay routine, giữ tín hiệu và phần thưởng

@@ -1,0 +1,372 @@
+---
+title: "RAG (Retrieval-Augmented Generation)"
+domain: "ai-engineering"
+tags: [rag, retrieval, llm, embeddings, vector-search, information-retrieval, production-ai]
+created: "2026-03-20"
+updated: "2026-04-12"
+sources:
+  - "https://arxiv.org/abs/2309.15217"
+  - "https://arxiv.org/html/2506.00054v1"
+  - "https://arxiv.org/html/2601.05264v1"
+  - "https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/"
+  - "https://superlinked.com/vectorhub/articles/optimizing-rag-with-hybrid-search-reranking"
+  - "https://weaviate.io/blog/chunking-strategies-for-rag"
+  - "https://ragflow.io/blog/rag-review-2025-from-rag-to-context"
+connections:
+  - "ai-agents-agentic-workflows"
+  - "prompt-engineering-llm-optimization"
+  - "docker-containerization"
+  - "llm-fine-tuning-model-customization"
+  - "model-context-protocol-mcp"
+  - "mlops-model-deployment-pipelines"
+  - "transformer-architecture-attention-mechanisms"
+  - "vector-databases-embeddings"
+  - "llm-evaluation-testing-strategies"
+  - "event-driven-architecture-message-queues"
+  - "graphrag-knowledge-graphs-ai"
+status: "draft"
+---
+
+## Overview
+
+Retrieval-Augmented Generation (RAG) is an architecture pattern that grounds LLM responses in external knowledge by retrieving relevant documents at inference time and injecting them into the generation context. Instead of relying solely on parametric knowledge baked into model weights during training, RAG systems dynamically fetch up-to-date, domain-specific information from a knowledge base. This makes them the dominant pattern for building production AI systems that need to answer questions over proprietary data, provide accurate customer support, or reason over documents that didn't exist when the model was trained.
+
+The core insight is simple: LLMs are good at reasoning and synthesis but unreliable as knowledge stores. By separating the knowledge retrieval concern from the generation concern, RAG systems achieve better factual accuracy, reduce hallucinations, and allow knowledge updates without retraining. The original RAG paper (Lewis et al., 2020) combined a pre-trained seq2seq model with a dense retrieval component (DPR), but modern RAG has evolved far beyond this into a rich ecosystem of architecture patterns, from naive single-step retrieval to multi-hop agentic systems.
+
+For an AI engineer building production systems, RAG is not just "embed + retrieve + prompt." A production RAG pipeline requires careful decisions about chunking strategy, embedding model selection, retrieval optimization, reranking, context window management, and systematic evaluation. Studies show that poorly evaluated RAG systems can hallucinate in up to 40% of responses even when correct information was retrieved -- the generation step can still go wrong. This note covers the full stack of decisions you need to make.
+
+<WhyPrompt
+  question="Why not just fine-tune the LLM on your domain data instead of building a RAG pipeline?"
+  answer="Fine-tuning bakes knowledge into weights — it's expensive to retrain, produces stale knowledge as data changes, and provides no source attribution. RAG lets you update your knowledge base in minutes (just re-index), cite sources for every answer, and scale to millions of documents without touching model weights. Fine-tuning is better for changing the model's behavior or output style, not for keeping it up-to-date on facts."
+/>
+
+## Core Concepts
+
+### The RAG Triad
+
+Every RAG system has three components that must work together:
+
+1. **Indexing** -- Ingest documents, chunk them, embed them, store in a vector database
+2. **Retrieval** -- Given a user query, find the most relevant chunks
+3. **Generation** -- Feed retrieved chunks + query to an LLM to produce a grounded response
+
+The quality of each stage compounds: if retrieval returns irrelevant chunks, the LLM either hallucinates or produces a confused response. If chunking destroys context, even perfect retrieval can't recover the information. At 95% accuracy per stage across retrieval, reranking, and generation, overall system reliability drops to ~81%.
+
+<Diagram steps="Documents -> Chunking -> Embedding -> Vector Store -> [Query] -> Retrieval -> Reranking -> LLM -> Grounded Answer" title="RAG Pipeline: Indexing and Query Flow" />
+
+### Architecture Patterns
+
+**Naive RAG** is the simplest pattern: embed query -> vector search -> top-k results -> stuff into prompt -> generate. It works for prototypes but breaks down with complex queries, large corpora, or quality-sensitive applications. Common failure modes: irrelevant retrieval, lost context from poor chunking, context window overflow.
+
+**Advanced RAG** adds pre-retrieval and post-retrieval optimizations:
+- Pre-retrieval: query rewriting, query decomposition, HyDE (Hypothetical Document Embeddings)
+- Retrieval: hybrid search (dense + sparse), multi-index querying
+- Post-retrieval: reranking, context compression, chunk filtering
+- This is the pattern most production systems use today.
+
+**Modular RAG** treats the pipeline as composable modules that can be mixed and matched. Each module (retriever, reranker, generator, router) is independent and swappable. This enables patterns like:
+- Adaptive RAG: route simple queries to direct LLM response, complex queries through full retrieval
+- Corrective RAG (CRAG): evaluate retrieval quality and trigger web search fallback if low confidence
+- Self-RAG: the LLM decides when to retrieve and self-evaluates its outputs
+
+**Agentic RAG** gives an LLM agent control over the retrieval process. The agent can:
+- Decide whether retrieval is needed
+- Choose which knowledge sources to query
+- Decompose multi-hop questions into sub-queries
+- Iterate on retrieval based on intermediate results
+- This is powerful but adds latency and failure modes (tool selection errors, compounding inaccuracies)
+
+<Quiz question="At 95% accuracy per stage, what is the approximate end-to-end accuracy of a 3-stage RAG pipeline (retrieval → reranking → generation)?">
+  <Option>95%</Option>
+  <Option>90%</Option>
+  <Option correct>81%</Option>
+  <Option>71%</Option>
+</Quiz>
+
+## How It Works
+
+### Chunking Strategies
+
+Chunking is the most underappreciated decision in RAG. There's a fundamental tension: smaller chunks (100-256 tokens) give precise semantic matching but lose context; larger chunks (1024+ tokens) preserve context but reduce retrieval precision. Studies show optimized semantic chunking achieves faithfulness scores of 0.79-0.82 compared to 0.47-0.51 for naive fixed-size chunking.
+
+**Fixed-size chunking** splits text into N-token windows with overlap. Simple, fast, works for uniform text. Use 256-512 tokens with 10-20% overlap as a baseline.
+
+```python
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=512,
+    chunk_overlap=64,
+    separators=["\n\n", "\n", ". ", " ", ""]
+)
+chunks = splitter.split_text(document_text)
+```
+
+**Recursive chunking** uses a hierarchy of separators (paragraphs -> sentences -> words) and recursively splits until chunks fit the target size. This respects document structure better than fixed-size.
+
+**Semantic chunking** groups sentences by embedding similarity. Adjacent sentences with similar embeddings stay together; a drop in similarity triggers a split. This produces chunks that are coherent in meaning, not just length.
+
+```python
+from langchain_experimental.text_splitter import SemanticChunker
+from langchain_openai import OpenAIEmbeddings
+
+splitter = SemanticChunker(
+    OpenAIEmbeddings(),
+    breakpoint_threshold_type="percentile",
+    breakpoint_threshold_amount=95
+)
+chunks = splitter.create_documents([document_text])
+```
+
+**Document-aware chunking** uses document structure (Markdown headers, HTML tags, code blocks, table boundaries) to split at natural boundaries. Critical for technical documentation, code, and structured data.
+
+**Parent-child chunking** (a.k.a. small-to-big) embeds small chunks for precise retrieval but returns the larger parent chunk for context. This solves the precision-vs-context tradeoff directly.
+
+```python
+# Index small chunks (256 tokens) for retrieval
+# But store a pointer to the parent chunk (1024 tokens)
+# At retrieval time: search small chunks, return parent chunks
+```
+
+**Late chunking** (emerging technique) embeds the full document first using a long-context embedding model, then chunks the embeddings. This preserves cross-chunk context that traditional chunk-then-embed destroys.
+
+<WhyPrompt
+  question="Why does parent-child chunking solve the precision-vs-context tradeoff?"
+  answer="Small chunks (256 tokens) match queries precisely because there's less noise — you get an exact semantic match. But a 256-token chunk often lacks the surrounding context needed to give a complete answer. By storing a pointer to the parent chunk (1024 tokens), you get precise retrieval with full context delivery. The embedding index never sees the large chunk — only the small one — so retrieval stays precise."
+/>
+
+### Embedding Models
+
+Embedding model choice directly impacts retrieval quality. Key selection criteria:
+
+| Model | Dimensions | Max Tokens | Strengths |
+|-------|-----------|------------|-----------|
+| OpenAI text-embedding-3-large | 3072 | 8191 | Good general-purpose, Matryoshka support |
+| Voyage-3-large | 1024 | 32000 | Best benchmarks, long context |
+| Cohere embed-v4 | 1024 | 512 | Good multilingual, compression |
+| BGE-M3 (open source) | 1024 | 8192 | Multi-lingual, multi-granularity |
+| Nomic-embed-text (open source) | 768 | 8192 | Good quality-to-cost ratio |
+
+Key considerations:
+- **Changing embedding models requires re-embedding your entire corpus** -- choose carefully upfront
+- Match embedding dimensions to your latency/cost budget (Matryoshka models let you truncate)
+- Test on YOUR domain data, not just MTEB benchmarks
+- Long-context embedding models (Voyage, Jina) enable late chunking and full-document embedding
+
+### Retrieval Optimization
+
+**Hybrid search** combines dense (vector) and sparse (BM25/keyword) retrieval. Dense search captures semantic meaning; sparse search catches exact terms, acronyms, and rare tokens that embeddings may miss. Merge results using Reciprocal Rank Fusion (RRF):
+
+```python
+# Reciprocal Rank Fusion
+def rrf(results_lists, k=60):
+    scores = {}
+    for results in results_lists:
+        for rank, doc in enumerate(results):
+            scores[doc.id] = scores.get(doc.id, 0) + 1 / (k + rank + 1)
+    return sorted(scores.items(), key=lambda x: x[1], reverse=True)
+
+# Combine dense and sparse results
+dense_results = vector_store.similarity_search(query, k=20)
+sparse_results = bm25_index.search(query, k=20)
+merged = rrf([dense_results, sparse_results])
+```
+
+**Query transformation** techniques improve retrieval by reformulating the user query:
+
+- **HyDE (Hypothetical Document Embeddings)**: Ask the LLM to generate a hypothetical answer, then embed THAT as the search query. This bridges the asymmetry between question-style queries and document-style content.
+- **Query decomposition**: Break complex questions into sub-queries, retrieve for each, merge results.
+- **Step-back prompting**: Generate a more abstract version of the query to retrieve broader context.
+- **RAG-Fusion**: Generate multiple query variations, retrieve for each, merge via RRF.
+
+```python
+# HyDE example
+hypothetical_answer = llm.generate(
+    f"Write a short passage that would answer: {user_query}"
+)
+results = vector_store.similarity_search(hypothetical_answer, k=10)
+```
+
+**Multi-index retrieval** searches across multiple vector stores or knowledge sources (documents, knowledge graphs, SQL databases) and merges results. Useful when your knowledge base is heterogeneous.
+
+<Quiz question="What problem does HyDE (Hypothetical Document Embeddings) solve in RAG retrieval?">
+  <Option>It compresses large chunks to reduce token costs</Option>
+  <Option correct>It bridges the asymmetry between question-style queries and document-style content by searching with a hypothetical answer embedding</Option>
+  <Option>It generates multiple chunks from a single document for better coverage</Option>
+  <Option>It replaces the vector database with a faster in-memory index</Option>
+</Quiz>
+
+### Reranking
+
+Initial retrieval (bi-encoder) is fast but approximate. Reranking with a cross-encoder is slower but far more accurate because it jointly processes query + document rather than comparing independent embeddings.
+
+**Cross-encoder reranking** passes each (query, document) pair through a model that outputs a relevance score. Much more accurate than bi-encoder similarity but O(n) per query.
+
+```python
+from sentence_transformers import CrossEncoder
+
+reranker = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-12-v2")
+pairs = [(query, doc.text) for doc in retrieved_docs]
+scores = reranker.predict(pairs)
+reranked = sorted(zip(retrieved_docs, scores), key=lambda x: x[1], reverse=True)
+```
+
+**ColBERT** uses "late interaction" -- encodes query and document independently (like bi-encoders) but computes token-level MaxSim scores. This gives cross-encoder-like accuracy with much better efficiency because document encodings can be precomputed.
+
+**Cohere Rerank** and **Jina Reranker** are API-based reranking services. Drop-in solutions for production when you don't want to host reranking models.
+
+**Production pattern**: Retrieve 20-50 candidates with hybrid search, rerank to top 5-10 with a cross-encoder, feed those to the LLM.
+
+### Context Window Management
+
+Even with good retrieval and reranking, you need to manage what goes into the LLM context:
+
+- **Context compression**: Use an LLM to summarize or extract only relevant sentences from each chunk before stuffing into the prompt.
+- **Lost-in-the-middle**: LLMs attend more to the beginning and end of their context. Place the most relevant chunks first or interleave important information.
+- **Token budgeting**: Reserve tokens for the system prompt, few-shot examples, and generation. Don't fill the entire context window with retrieved chunks.
+- **Metadata injection**: Include source attribution, timestamps, and confidence scores so the LLM can weigh information appropriately.
+
+## Practical Applications
+
+### Production RAG Pipeline Template
+
+```python
+class ProductionRAGPipeline:
+    def __init__(self, vector_store, bm25_index, reranker, llm):
+        self.vector_store = vector_store
+        self.bm25_index = bm25_index
+        self.reranker = reranker
+        self.llm = llm
+
+    def query(self, user_query: str) -> str:
+        # 1. Query transformation
+        expanded_queries = self._expand_query(user_query)
+
+        # 2. Hybrid retrieval
+        all_candidates = []
+        for q in expanded_queries:
+            dense = self.vector_store.search(q, k=20)
+            sparse = self.bm25_index.search(q, k=20)
+            all_candidates.extend(dense + sparse)
+
+        # 3. Deduplicate
+        unique = self._deduplicate(all_candidates)
+
+        # 4. Rerank
+        reranked = self.reranker.rerank(user_query, unique, top_k=5)
+
+        # 5. Context assembly
+        context = self._assemble_context(reranked, max_tokens=4000)
+
+        # 6. Generate
+        return self.llm.generate(
+            system="Answer based on the provided context. "
+                   "If the context doesn't contain the answer, say so.",
+            context=context,
+            query=user_query
+        )
+```
+
+### When to Use RAG vs. Fine-tuning vs. Long Context
+
+<CompareTable
+  items={["RAG", "Fine-tuning", "Long Context", "RAG + Fine-tuning"]}
+  dimensions={["Best For", "Key Limitation"]}
+  data={[
+    ["Dynamic knowledge, source attribution, large corpora", "Retrieval latency, chunking complexity"],
+    ["Style/behavior adaptation, consistent formatting", "Stale knowledge, no attribution, expensive"],
+    ["Small document sets, single-session analysis", "Cost scales linearly, no persistent index"],
+    ["Best accuracy when both knowledge and behavior matter", "Most complex to build and maintain"]
+  ]}
+/>
+
+### Real-World Use Cases
+
+- **Enterprise Q&A**: Search internal docs, wikis, Confluence, Slack. Hybrid search + reranking is essential.
+- **Customer support**: RAG over product docs + ticket history. Needs source attribution and confidence scores.
+- **Code assistant**: RAG over codebase + documentation. Requires code-aware chunking and code-specific embeddings.
+- **Legal/compliance**: RAG over contracts and regulations. Demands high faithfulness and auditability.
+- **Research synthesis**: Multi-document RAG with citation tracking. Benefits from agentic multi-hop retrieval.
+
+## Key Trade-offs
+
+**Pros**
+- No retraining needed to update knowledge -- just re-index documents
+- Provides source attribution -- users can verify answers
+- Works with any LLM (open-source or API)
+- Scales to millions of documents with proper infrastructure
+- Reduces hallucinations compared to pure LLM generation
+
+**Cons**
+- Retrieval quality is a hard bottleneck -- garbage in, garbage out
+- Latency: retrieval + reranking adds 200ms-2s per query
+- Chunking decisions significantly impact quality and are hard to get right
+- Embedding model lock-in: switching requires full re-embedding
+- Evaluation is difficult and requires domain-specific test sets
+
+**When NOT to use RAG**
+- When the LLM already knows the answer reliably (general knowledge)
+- When the corpus is small enough to fit in the context window directly
+- When you need sub-50ms latency (consider caching or pre-computation)
+- When the task is more about reasoning/style than knowledge retrieval
+
+### RAG Evaluation with RAGAS
+
+The RAGAS framework provides four key metrics for reference-free evaluation:
+
+| Metric | What it Measures | Formula Intuition |
+|--------|-----------------|-------------------|
+| **Faithfulness** | Are claims in the answer supported by retrieved context? | supported_claims / total_claims |
+| **Answer Relevancy** | Is the answer relevant to the question? | Mean cosine similarity of question vs. synthetic questions from answer |
+| **Context Precision** | Are relevant chunks ranked higher? | Weighted precision at each rank position |
+| **Context Recall** | Was all needed information retrieved? | Ground truth sentences attributable to context / total ground truth sentences |
+
+```python
+from ragas import evaluate
+from ragas.metrics import faithfulness, answer_relevancy, context_precision, context_recall
+
+result = evaluate(
+    dataset,  # HuggingFace Dataset with question, answer, contexts, ground_truth
+    metrics=[faithfulness, answer_relevancy, context_precision, context_recall]
+)
+print(result)  # {'faithfulness': 0.82, 'answer_relevancy': 0.91, ...}
+```
+
+Additional evaluation approaches:
+- **LLM-as-judge**: Use a strong LLM to rate answer quality on custom rubrics
+- **Human evaluation**: Essential for high-stakes domains; use inter-annotator agreement
+- **End-to-end testing**: Track answer accuracy on a golden test set over time
+- **Component-level testing**: Test retrieval recall/precision independently from generation
+
+<Quiz question="Which RAGAS metric measures whether the claims in the generated answer are supported by the retrieved context?">
+  <Option>Answer Relevancy</Option>
+  <Option>Context Precision</Option>
+  <Option correct>Faithfulness</Option>
+  <Option>Context Recall</Option>
+</Quiz>
+
+## Further Reading
+
+- [RAGAS: Automated Evaluation of Retrieval Augmented Generation](https://arxiv.org/abs/2309.15217) -- The foundational evaluation framework paper
+- [Retrieval-Augmented Generation: A Comprehensive Survey](https://arxiv.org/html/2506.00054v1) -- 2025 survey covering all RAG architecture variants
+- [Engineering the RAG Stack](https://arxiv.org/html/2601.05264v1) -- Architecture and trust frameworks for RAG systems
+- [Optimizing RAG with Hybrid Search and Reranking](https://superlinked.com/vectorhub/articles/optimizing-rag-with-hybrid-search-reranking) -- Practical guide to production retrieval
+- [Chunking Strategies for RAG](https://weaviate.io/blog/chunking-strategies-for-rag) -- Deep dive on chunking approaches
+- [Advanced RAG Techniques (Neo4j)](https://neo4j.com/blog/genai/advanced-rag-techniques/) -- Graph-augmented RAG patterns
+- [RAGAS Documentation](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) -- Full metrics reference
+
+## Cheatsheet
+
+- **RAG = Retrieve + Augment + Generate** -- ground LLM responses in external knowledge
+- **Architecture tiers**: Naive (embed/search/generate) -> Advanced (+ query transform, hybrid search, reranking) -> Modular (composable components) -> Agentic (LLM controls retrieval)
+- **Chunk sizes**: 256-512 tokens baseline; semantic chunking > fixed-size for faithfulness (0.79 vs 0.47)
+- **Parent-child chunking**: Embed small (256t), return large (1024t) -- solves precision vs. context tradeoff
+- **Hybrid search**: Dense (vector) + Sparse (BM25) merged with RRF -- always better than either alone
+- **HyDE**: Generate hypothetical answer -> embed as query -> bridges question/document asymmetry
+- **Reranking pipeline**: Retrieve 20-50 with bi-encoder -> rerank to top 5-10 with cross-encoder
+- **ColBERT**: Late interaction reranking -- cross-encoder accuracy with precomputed document encodings
+- **Lost-in-the-middle**: LLMs attend to start/end of context; place best chunks first
+- **Embedding lock-in**: Changing models = re-embed entire corpus; choose carefully
+- **RAGAS metrics**: Faithfulness (claims supported?), Answer Relevancy (on-topic?), Context Precision (good ranking?), Context Recall (all info found?)
+- **Compound error**: 95% accuracy per stage ^ 3 stages = 81% overall -- test each component independently
+- **When to skip RAG**: LLM already knows it, corpus fits in context, need &lt;50ms latency

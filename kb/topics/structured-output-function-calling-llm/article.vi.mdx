@@ -1,0 +1,508 @@
+---
+title: "Structured Output & Function Calling trong LLM"
+domain: "ai-engineering"
+tags: [structured-output, function-calling, tool-use, json-mode, pydantic, schema-enforcement, constrained-decoding, openai, anthropic, instructor]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://developers.openai.com/api/docs/guides/structured-outputs"
+  - "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+  - "https://python.useinstructor.com/"
+  - "https://vellum.ai/blog/when-should-i-use-function-calling-structured-outputs-or-json-mode"
+  - "https://www.aidancooper.co.uk/constrained-decoding/"
+  - "https://agenta.ai/blog/the-guide-to-structured-outputs-and-function-calling-with-llms"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+  - "llm-agents-frameworks-langgraph-crewai"
+  - "model-context-protocol-mcp"
+  - "api-design-developer-experience"
+  - "llm-evaluation-testing-strategies"
+status: "draft"
+---
+
+## Tổng quan
+
+Structured output và function calling là hai cơ chế nền tảng biến LLM từ bộ tạo văn bản thành các thành phần lập trình được trong hệ thống phần mềm. Không có chúng, mọi tích hợp LLM đều cần phân tích regex mong manh, vòng lặp retry, và hy vọng. Có chúng, bạn được JSON tuân thủ schema đảm bảo, gọi công cụ an toàn kiểu, và khả năng coi LLM như một hàm đáng tin cậy trong codebase.
+
+<WhyPrompt
+  question="Tại sao việc dùng regex để phân tích đầu ra LLM là anti-pattern vào năm 2026?"
+  answer="Regex dễ vỡ khi format thay đổi, model được cập nhật, và ở các edge case. Mọi nhà cung cấp lớn đều cung cấp structured output được enforce bằng schema qua constrained decoding — đảm bảo tuân thủ 100%. Dùng regex cho thấy bạn không tận dụng công cụ sẵn có, tạo gánh nặng bảo trì và lỗi giả."
+/>
+
+Bối cảnh đã phát triển nhanh chóng. OpenAI ra mắt Structured Outputs gốc (với constrained decoding) vào tháng 8/2024, đảm bảo tuân thủ schema 100%. Anthropic theo sau vào tháng 11/2025 với `output_config.format` cho enforcement JSON schema và `strict: true` cho tham số tool. Google Gemini cung cấp đảm bảo tương tự. Cách tiếp cận cũ là prompt-engineering JSON và cầu nguyện giờ đã lỗi thời. Năm 2026, nếu bạn đang phân tích đầu ra LLM bằng regex, bạn đang làm sai.
+
+Chủ đề này bao quát ba cơ chế riêng biệt nhưng liên quan -- JSON mode, structured outputs, và function calling -- cùng với công nghệ nền tảng (constrained decoding), các mẫu xuyên nhà cung cấp, thư viện trừu tượng (Instructor, Pydantic, Zod), và chiến lược đảm bảo độ tin cậy trong sản xuất. Trọng tâm là xây dựng pipeline AI tạo ra dữ liệu có cấu trúc mà bạn có thể tin cậy.
+
+## Các khái niệm cốt lõi
+
+### Ba cơ chế
+
+**JSON Mode** là dạng đơn giản nhất: mô hình đảm bảo JSON hợp lệ về cú pháp, nhưng không enforcement schema nào cả. Bạn nhận `{"random": "keys"}` thay vì cấu trúc mong muốn. OpenAI hiện coi JSON mode là "legacy" -- luôn ưu tiên structured outputs.
+
+**Structured Outputs** enforcement một JSON schema cụ thể thông qua constrained decoding. Bạn định nghĩa hình dạng chính xác (fields, types, required properties), và mô hình về mặt toán học không thể tạo ra đầu ra vi phạm. Được sử dụng khi phản hồi LLM CHÍNH LÀ dữ liệu có cấu trúc -- trích xuất, phân loại, tạo báo cáo.
+
+**Function Calling (Tool Use)** là khi mô hình quyết định gọi một hàm bạn đã định nghĩa, tạo ra tham số có cấu trúc cho hàm đó. Mô hình không thực thi hàm -- nó trả về khối tool_use với tên hàm và tham số, và mã của bạn xử lý việc thực thi. Được sử dụng khi LLM cần tương tác với hệ thống bên ngoài.
+
+<Quiz question="Bạn cần phân loại ticket hỗ trợ khách hàng vào các danh mục được định sẵn (billing, technical, refund, other). Cơ chế nào phù hợp nhất?">
+  <Option correct>Structured Output (response_format) -- phản hồi LLM CHÍNH LÀ kết quả phân loại</Option>
+  <Option>Function Calling -- định nghĩa một tool classify_ticket với tham số category</Option>
+  <Option>JSON Mode -- chỉ cần đảm bảo JSON hợp lệ</Option>
+  <Option>Function Calling hoặc Structured Output đều hoạt động như nhau</Option>
+</Quiz>
+
+### Khi nào sử dụng cơ chế nào
+
+| Trường hợp sử dụng | Cơ chế | Tại sao |
+|---------------------|--------|---------|
+| Trích xuất dữ liệu từ văn bản | Structured Output (response_format) | Đầu ra CHÍNH LÀ dữ liệu có cấu trúc |
+| Phân loại / gán nhãn | Structured Output (response_format) | Đầu ra enum cố định |
+| Agent gọi APIs | Function Calling (tool_use) | Mô hình chọn tool và tham số |
+| Suy luận nhiều bước với hành động | Function Calling (tool_use) | Mô hình cần tác động lên thế giới |
+| Định tuyến giữa các tool | Function Calling (tool_use) | Mô hình chọn từ N tools |
+| Tạo UI components | Structured Output (response_format) | Schema component cố định |
+| Text-to-SQL | Function Calling với Structured Output | Tool = bộ thực thi query, params = SQL |
+
+### Constrained Decoding: Cách nó thực sự hoạt động
+
+<Diagram
+  title="Pipeline Constrained Decoding"
+  steps={[
+    "JSON schema được biên dịch thành FSM hoặc CFG state machine",
+    "Tại mỗi bước sinh token, engine kiểm tra token hợp lệ cho trạng thái hiện tại",
+    "Token không hợp lệ bị đặt xác suất âm vô cùng",
+    "Mô hình chỉ lấy mẫu từ tập token hợp lệ",
+    "Đầu ra đảm bảo về mặt toán học khớp với schema"
+  ]}
+/>
+
+Ẩn bên dưới, structured outputs sử dụng **constrained decoding** -- sửa đổi phân phối xác suất token tại mỗi bước sinh để đưa về 0 các token vi phạm schema. Quy trình:
+
+1. Trước khi sinh bắt đầu, JSON schema được biên dịch thành state machine (finite-state automaton hoặc context-free grammar)
+2. Tại mỗi bước sinh token, engine kiểm tra token nào hợp lệ cho trạng thái hiện tại
+3. Token không hợp lệ được đặt xác suất thành âm vô cùng (bị loại)
+4. Mô hình chỉ lấy mẫu từ các token hợp lệ
+
+Đây là lý do structured outputs đảm bảo tuân thủ schema 100% -- về mặt toán học không thể tạo đầu ra không hợp lệ. Chi phí hiệu suất gần bằng không với các triển khai hiện đại như XGrammar (sử dụng bởi vLLM, SGLang) và llguidance.
+
+Phân biệt chính: engine **dựa trên FSM** (Outlines) xử lý schema phẳng hiệu quả nhưng không xử lý được cấu trúc đệ quy. Engine **dựa trên CFG** (XGrammar, llama.cpp grammar mode) xử lý được schema đệ quy và lồng sâu.
+
+## Cách hoạt động
+
+### OpenAI Structured Outputs
+
+OpenAI cung cấp structured outputs qua hai đường:
+
+**Đường 1: response_format với json_schema**
+
+```python
+from openai import OpenAI
+from pydantic import BaseModel
+
+class CalendarEvent(BaseModel):
+    name: str
+    date: str
+    participants: list[str]
+
+client = OpenAI()
+completion = client.beta.chat.completions.parse(
+    model="gpt-4o-2024-08-06",
+    messages=[
+        {"role": "system", "content": "Extract the event details."},
+        {"role": "user", "content": "Alice and Bob are meeting next Tuesday for lunch."},
+    ],
+    response_format=CalendarEvent,
+)
+event = completion.choices[0].message.parsed  # CalendarEvent instance
+```
+
+**Đường 2: Function calling với strict mode**
+
+```python
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "Get current weather for a location",
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "location": {"type": "string"},
+                "unit": {"type": "string", "enum": ["celsius", "fahrenheit"]}
+            },
+            "required": ["location", "unit"],
+            "additionalProperties": False
+        }
+    }
+}]
+
+response = client.chat.completions.create(
+    model="gpt-4o",
+    messages=[{"role": "user", "content": "What's the weather in Tokyo?"}],
+    tools=tools,
+)
+# response.choices[0].message.tool_calls[0].function.arguments is valid JSON
+```
+
+**Giới hạn schema (OpenAI):**
+- `additionalProperties: false` bắt buộc ở mọi cấp object
+- Tất cả fields phải nằm trong `required` (dùng nullable types cho fields tùy chọn)
+- Không hỗ trợ `$ref` đến schema bên ngoài (inline mọi thứ)
+- Hỗ trợ: `string`, `number`, `boolean`, `integer`, `object`, `array`, `enum`, `anyOf`
+- Độ sâu lồng tối đa: 5 cấp
+- Tối đa 100 properties mỗi object
+
+### Anthropic Structured Outputs
+
+Anthropic cung cấp hai tính năng bổ sung:
+
+**Đầu ra JSON qua output_config.format**
+
+```python
+from pydantic import BaseModel
+from anthropic import Anthropic
+
+class Analysis(BaseModel):
+    sentiment: str
+    confidence: float
+    key_topics: list[str]
+
+client = Anthropic()
+response = client.messages.parse(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Analyze: Great product, fast shipping!"}],
+    output_format=Analysis,
+)
+result = response.parsed_output  # Analysis instance
+```
+
+**Strict Tool Use**
+
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    tools=[{
+        "name": "record_summary",
+        "description": "Record a structured summary of the article",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "author": {"type": "string"},
+                "summary": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["title", "author", "summary", "tags"]
+        }
+    }],
+    tool_choice={"type": "tool", "name": "record_summary"},
+    messages=[{"role": "user", "content": article_text}],
+)
+# response.content[0].input is a dict matching the schema
+```
+
+**Chi tiết quan trọng Anthropic:**
+- `output_config.format` (trước đây là `output_format`) thay thế cách tiếp cận beta header
+- Phương thức `.parse()` của SDK xử lý chuyển đổi Pydantic/Zod tự động
+- `strict: true` trên tools bật constrained decoding cho tham số tool
+- Không có `strict`, tham số tool là best-effort (đôi khi có thể vi phạm schema)
+- GA trên Claude Sonnet 4.5, Opus 4.5, Haiku 4.5, Sonnet 4.6, Opus 4.6
+
+### Google Gemini
+
+```python
+from google import genai
+from pydantic import BaseModel
+
+class Recipe(BaseModel):
+    recipe_name: str
+    ingredients: list[str]
+
+client = genai.Client()
+response = client.models.generate_content(
+    model="gemini-2.0-flash",
+    contents="List a recipe for banana bread.",
+    config=genai.types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=Recipe,
+    ),
+)
+```
+
+### Thư viện Instructor (Không phụ thuộc nhà cung cấp)
+
+Instructor wrap bất kỳ LLM client nào để thêm structured output với validation tự động và retry:
+
+```python
+import instructor
+from openai import OpenAI
+from pydantic import BaseModel, field_validator
+
+class UserInfo(BaseModel):
+    name: str
+    age: int
+    email: str
+
+    @field_validator("age")
+    @classmethod
+    def validate_age(cls, v):
+        if v < 0 or v > 150:
+            raise ValueError("Age must be between 0 and 150")
+        return v
+
+# Patch client
+client = instructor.from_openai(OpenAI())
+
+# Hoạt động với mọi provider: instructor.from_anthropic(), instructor.from_gemini()
+user = client.chat.completions.create(
+    model="gpt-4o",
+    response_model=UserInfo,
+    max_retries=3,  # Tự động retry khi validation thất bại
+    messages=[{"role": "user", "content": "Extract: John is 25, john@example.com"}],
+)
+# user là instance UserInfo đã được validate
+```
+
+**Tại sao dùng Instructor thay vì SDK gốc?**
+- Tự động retry với phản hồi lỗi validation (mô hình thấy điều gì sai)
+- Hoạt động trên 15+ providers với API giống hệt nhau
+- Pydantic validators chạy SAU enforcement schema, bắt lỗi ngữ nghĩa
+- Hỗ trợ streaming cho partial objects
+- Hỗ trợ các mẫu phức tạp: union types, optional fields, nested models
+
+## Ứng dụng thực tế
+
+### Mẫu 1: Pipeline trích xuất
+
+```python
+from pydantic import BaseModel
+from anthropic import Anthropic
+
+class Invoice(BaseModel):
+    vendor: str
+    invoice_number: str
+    total_amount: float
+    line_items: list[dict]
+    due_date: str
+
+client = Anthropic()
+
+def extract_invoice(document_text: str) -> Invoice:
+    response = client.messages.parse(
+        model="claude-sonnet-4-5-20250514",
+        max_tokens=2048,
+        output_format=Invoice,
+        messages=[
+            {"role": "user", "content": f"Extract invoice details:\n\n{document_text}"}
+        ],
+    )
+    return response.parsed_output
+```
+
+### Mẫu 2: Router Agent với lựa chọn Tool
+
+```python
+tools = [
+    {"name": "search_docs", "description": "Search documentation", ...},
+    {"name": "query_database", "description": "Run SQL query", ...},
+    {"name": "send_email", "description": "Send an email", ...},
+]
+
+# Mô hình chọn tool nào dựa trên ý định người dùng
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    tools=tools,
+    messages=[{"role": "user", "content": user_query}],
+)
+
+for block in response.content:
+    if block.type == "tool_use":
+        result = execute_tool(block.name, block.input)
+        # Gửi kết quả lại cho lượt tiếp theo
+```
+
+### Mẫu 3: Streaming Structured Output
+
+```python
+import instructor
+from openai import OpenAI
+from pydantic import BaseModel
+
+class Report(BaseModel):
+    title: str
+    sections: list[str]
+    conclusion: str
+
+client = instructor.from_openai(OpenAI())
+
+# Stream partial objects khi chúng được tạo
+for partial in client.chat.completions.create_partial(
+    model="gpt-4o",
+    response_model=Report,
+    messages=[{"role": "user", "content": "Write a report on Q4 sales"}],
+):
+    # partial.title có thể được set trước sections
+    print(partial.model_dump())
+```
+
+### Mẫu 4: Validation với logic nghiệp vụ
+
+```python
+from pydantic import BaseModel, field_validator, model_validator
+
+class BookingRequest(BaseModel):
+    check_in: str
+    check_out: str
+    guests: int
+    room_type: str
+
+    @field_validator("guests")
+    @classmethod
+    def validate_guests(cls, v):
+        if v < 1 or v > 10:
+            raise ValueError("Guests must be between 1 and 10")
+        return v
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if self.check_in >= self.check_out:
+            raise ValueError("Check-out must be after check-in")
+        return self
+```
+
+## Các đánh đổi chính
+
+### Structured Outputs qua response_format
+
+| Ưu điểm | Nhược điểm |
+|----------|------------|
+| Tuân thủ schema 100% (constrained decoding) | Giới hạn schema (không hỗ trợ kiểu đệ quy ở một số provider) |
+| Không cần logic retry cho format | Chất lượng có thể giảm với schema rất phức tạp |
+| Hỗ trợ SDK gốc (Pydantic, Zod) | Request đầu tiên với schema mới có độ trễ biên dịch |
+| Phù hợp trích xuất dữ liệu, phân loại | Không phù hợp cho workflow gọi tool |
+
+### Function Calling / Tool Use
+
+| Ưu điểm | Nhược điểm |
+|----------|------------|
+| Mô hình có thể chọn tool nào để gọi | Luồng request/response phức tạp hơn |
+| Tự nhiên cho mẫu agent và agentic | Cần vòng lặp thực thi tool trong mã |
+| Tham số được validate schema (với strict) | Mô hình có thể ảo giác tool calls ở edge cases |
+| Hỗ trợ hội thoại nhiều lượt | Chi phí token từ định nghĩa tool trong context |
+
+### Instructor / Thư viện trừu tượng
+
+| Ưu điểm | Nhược điểm |
+|----------|------------|
+| Mã không phụ thuộc provider | Thêm dependency |
+| Tự động retry với phản hồi lỗi | Độ trễ hơi cao hơn từ các vòng validation |
+| Pydantic validators bắt lỗi ngữ nghĩa | Có thể chậm hơn so với tính năng đặc thù provider |
+| Đã được thử nghiệm trong sản xuất | Trừu tượng có thể che khuất hành vi đặc thù provider |
+
+### Xung đột chất lượng vs. ràng buộc
+
+Khi constrained decoding buộc mô hình xa khỏi các token ưa thích, **chất lượng** đầu ra có thể giảm. Nếu top-10 token của mô hình đều không hợp lệ theo schema, nó phải chọn từ các lựa chọn xác suất thấp hơn. Giải pháp:
+- Giữ schema đơn giản và phù hợp với mẫu ngôn ngữ tự nhiên
+- Sử dụng field `description` trong thuộc tính schema để hướng dẫn mô hình
+- Fine-tune trên format đầu ra cụ thể cho pipeline khối lượng lớn
+- Kiểm thử có và không có ràng buộc để đo tác động chất lượng
+
+<Quiz question="Khi constrained decoding buộc mô hình ra khỏi 10 token ưa thích hàng đầu, điều gì xảy ra?">
+  <Option>API trả về lỗi vì mô hình không thể tạo đầu ra hợp lệ</Option>
+  <Option>Mô hình tự động chuyển sang JSON mode</Option>
+  <Option correct>Chất lượng đầu ra có thể giảm khi mô hình phải chọn từ các lựa chọn xác suất thấp hơn</Option>
+  <Option>Mô hình thử lại với schema được nới lỏng</Option>
+</Quiz>
+
+### So sánh giữa các nhà cung cấp (Tháng 4/2026)
+
+| Tính năng | OpenAI | Anthropic | Google Gemini |
+|-----------|--------|-----------|---------------|
+| Enforcement JSON schema | response_format + strict | output_config.format | response_schema |
+| Tuân thủ schema | 100% (constrained decoding) | 100% (constrained decoding) | 100% (constrained decoding) |
+| Hỗ trợ SDK Pydantic/Zod | Có (.parse()) | Có (.parse()) | Có (response_schema) |
+| Tham số tool strict | strict: true trên tools | strict: true trên tools | Tự động |
+| Schema đệ quy | Không | Không | Không |
+| Độ sâu schema tối đa | 5 cấp | Chưa ghi chép | Chưa ghi chép |
+| Streaming structured | Có | Có | Có |
+| Độ trễ schema đầu tiên | ~10s biên dịch | Tối thiểu | Tối thiểu |
+
+## Đọc thêm
+
+- [OpenAI Structured Outputs Guide](https://developers.openai.com/api/docs/guides/structured-outputs) -- Tài liệu tham khảo chính thức với giới hạn schema và ví dụ
+- [Anthropic Structured Outputs Docs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) -- output_config.format và strict tool use
+- [Instructor Library](https://python.useinstructor.com/) -- Structured output không phụ thuộc provider với retry
+- [Constrained Decoding Deep Dive](https://www.aidancooper.co.uk/constrained-decoding/) -- Cách decoding dựa trên FSM/CFG hoạt động
+- [Vellum: When to Use Function Calling vs Structured Outputs vs JSON Mode](https://vellum.ai/blog/when-should-i-use-function-calling-structured-outputs-or-json-mode) -- Framework ra quyết định
+- [Pydantic for LLMs](https://pydantic.dev/articles/llm-intro) -- Mẫu thiết kế schema cho đầu ra LLM
+- [XGrammar Paper](https://arxiv.org/html/2501.10868v1) -- Benchmark về engine sinh structured output
+
+## Cheatsheet
+
+**Cây quyết định:**
+- Cần phản hồi LLM có cấu trúc? -> Structured Output (response_format / output_config)
+- Cần LLM gọi mã của bạn? -> Function Calling (tool_use)
+- Cần cả hai? -> Kết hợp: structured output cho phản hồi + tools cho hành động
+- Không bao giờ dùng JSON mode đơn lẻ trong sản xuất
+
+**Mẫu nhanh OpenAI:**
+```python
+# Structured output
+completion = client.beta.chat.completions.parse(
+    model="gpt-4o", response_format=MyPydanticModel, messages=[...]
+)
+result = completion.choices[0].message.parsed
+
+# Function calling
+response = client.chat.completions.create(
+    model="gpt-4o", tools=[...], messages=[...]
+)
+tool_call = response.choices[0].message.tool_calls[0]
+```
+
+**Mẫu nhanh Anthropic:**
+```python
+# Structured output
+response = client.messages.parse(
+    model="claude-sonnet-4-5-20250514", output_format=MyPydanticModel, messages=[...]
+)
+result = response.parsed_output
+
+# Tool use
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514", tools=[...], tool_choice={"type": "tool", "name": "x"},
+    messages=[...]
+)
+tool_input = response.content[0].input
+```
+
+**Quy tắc thiết kế Schema:**
+- Luôn đặt `additionalProperties: false`
+- Đặt tất cả fields vào `required`, dùng nullable types cho tùy chọn
+- Thêm `description` cho mọi property (hướng dẫn mô hình)
+- Giữ lồng dưới 5 cấp
+- Ưu tiên enums thay vì free-text cho fields phân loại
+- Dùng `anyOf` cho union types
+
+**Mẫu Instructor:**
+```python
+client = instructor.from_openai(OpenAI())  # hoặc from_anthropic, from_gemini
+result = client.chat.completions.create(
+    model="gpt-4o", response_model=MyModel, max_retries=3, messages=[...]
+)
+```
+
+**Checklist sản xuất:**
+- [ ] Dùng structured outputs (không phải JSON mode) cho mọi trích xuất
+- [ ] Bật `strict: true` trên tất cả định nghĩa tool
+- [ ] Thêm Pydantic validators cho logic nghiệp vụ ngoài schema
+- [ ] Đặt `max_retries` với Instructor cho lỗi validation
+- [ ] Log phản hồi LLM thô trước khi parse để gỡ lỗi
+- [ ] Giám sát độ trễ biên dịch schema ở lần gọi đầu (OpenAI)
+- [ ] Kiểm thử schema phức tạp về suy giảm chất lượng
+- [ ] Dùng streaming cho phản hồi có cấu trúc lớn

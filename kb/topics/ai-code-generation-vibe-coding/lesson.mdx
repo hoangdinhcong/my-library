@@ -1,0 +1,118 @@
+---
+title: "AI Code Generation & Vibe Coding - Exercises"
+topic: "ai-code-generation-vibe-coding"
+domain: "trending-tech"
+---
+
+## Exercise 1: The METR Study Paradox
+
+<Quiz question="The METR study (2025) found that experienced open-source developers using AI tools were:">
+  <Option>55% faster on average</Option>
+  <Option correct>19% slower on average</Option>
+  <Option>About the same speed as without AI</Option>
+  <Option>19% faster on average</Option>
+</Quiz>
+
+**Key insight:** Despite being 19% slower, the same developers *believed* they were 20% faster. This perception-reality gap is the central finding — AI tools can create false confidence while actually reducing throughput on tasks where developers already have deep expertise.
+
+---
+
+## Exercise 2: AI Code Security Risk
+
+<Quiz question="According to Veracode research, what percentage of AI-generated code contains security flaws?">
+  <Option>15%</Option>
+  <Option>25%</Option>
+  <Option>35%</Option>
+  <Option correct>45%</Option>
+</Quiz>
+
+**Key insight:** Nearly half of AI-generated code has security vulnerabilities, and AI code was 2.74x more likely to have XSS vulnerabilities than human-written code. Critically, newer and larger models did NOT improve this metric — more capable models are not inherently more secure.
+
+---
+
+## Exercise 3: Choosing the Right Prompting Technique
+
+<Quiz question="You need to implement a new feature in a production SaaS application. Which prompting technique is most effective?">
+  <Option>Vibe coding — describe intent, let the AI run autonomously</Option>
+  <Option correct>Spec-driven development — write detailed requirements first, then ask for implementation</Option>
+  <Option>Chain-of-thought — ask the AI to reason step by step before writing code</Option>
+  <Option>Test-first prompting — generate tests, then ask the AI to implement to pass them</Option>
+</Quiz>
+
+**Key insight:** Spec-driven development eliminates ambiguity and provides explicit success criteria. The AI produces significantly better code when requirements, constraints, interfaces, and edge cases are spelled out upfront. Vibe coding optimizes for speed over correctness — appropriate for throwaway prototypes, not production features.
+
+---
+
+## Exercise 4: When AI Coding Hurts More Than It Helps
+
+<Quiz question="According to the METR study, AI coding assistance is LEAST effective when:">
+  <Option>Working on greenfield projects with unfamiliar frameworks</Option>
+  <Option>Exploring an unfamiliar codebase for the first time</Option>
+  <Option correct>The developer is an expert in a familiar codebase</Option>
+  <Option>Writing boilerplate and scaffolding code</Option>
+</Quiz>
+
+**Key insight:** This is the METR paradox: AI is least helpful — and potentially harmful — precisely where developers feel most confident using it. Experts on familiar code write correct code faster than they can review AI output. AI shines on unfamiliar territory where the review cost is offset by the exploration benefit.
+
+---
+
+## Exercise 5: Picking the Right Tool Architecture
+
+<Scenario
+  title="Choosing an AI Coding Tool"
+  context="Your team is adopting AI coding tools. You write code in multiple editors (VS Code, Neovim, occasionally a remote SSH terminal), work on complex multi-file refactors, and need to run shell commands as part of the workflow. Which tool architecture fits best?"
+>
+  <Decision label="IDE Extension (e.g., GitHub Copilot)">
+    <Outcome quality="suboptimal">Extensions integrate tightly with one editor and may not work in remote SSH or Neovim. They are great for inline completions but limited for complex multi-file agentic tasks that require running shell commands.</Outcome>
+  </Decision>
+  <Decision label="IDE Fork (e.g., Cursor or Windsurf)">
+    <Outcome quality="suboptimal">IDE forks give strong agentic modes and visual diffing but lock you into a single editor. Cross-editor or SSH workflows are not supported. Good for teams standardized on one tool.</Outcome>
+  </Decision>
+  <Decision label="CLI Agent (e.g., Claude Code or Aider)">
+    <Outcome quality="optimal">CLI agents work with any editor, run in any terminal including remote SSH, can execute shell commands natively, and manage git. They offer maximum flexibility for multi-editor workflows and complex orchestration tasks.</Outcome>
+  </Decision>
+  <Decision label="Autonomous Cloud Agent (e.g., Devin)">
+    <Outcome quality="suboptimal">Autonomous agents are best for delegating well-specified, bounded tasks asynchronously. They run in their own sandboxed cloud environment — excellent for isolated tasks but not suited for tight interactive developer workflows.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 6: Autonomy Level Decision
+
+<Scenario
+  title="Assessing Vibe Coding Readiness"
+  context="You are building a payment processing service that will handle real financial transactions. The codebase is large and mature. Your team has a formal code review process with CI/CD, comprehensive tests, and a security audit requirement. How should you position AI in this workflow?"
+>
+  <Decision label="Full vibe mode — write intent prompts, let an autonomous agent implement entire features end-to-end">
+    <Outcome quality="suboptimal">High-stakes, security-critical financial systems are the worst context for autonomous AI coding. The 45% security flaw rate in AI code is unacceptable for payment processing. Autonomous agents cannot meet formal security audit requirements.</Outcome>
+  </Decision>
+  <Decision label="Chat-assisted with caution — use AI for boilerplate and suggestions, write critical logic manually, review every line">
+    <Outcome quality="optimal">This is the correct level for security-critical production systems. Use AI for scaffolding, documentation, and test generation — not for authentication, authorization, or payment logic. Every AI-generated line must be manually reviewed against your threat model. The formal review process and CI/CD pipeline act as safety nets, not substitutes for human judgment.</Outcome>
+  </Decision>
+  <Decision label="Agentic mode with careful review — use Claude Code or Cursor Composer, review every diff before committing">
+    <Outcome quality="suboptimal">Even with careful review, agentic modes can make subtle security errors in distributed financial systems. The complexity of coordinating multi-file changes in security-critical code raises the risk of missing vulnerabilities in the diff review step.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 7: The Acceptance Rate Reality
+
+<Quiz question="In the METR study, what was the observed acceptance rate for AI-generated code suggestions?">
+  <Option>Over 75% — developers accepted most AI output</Option>
+  <Option>About 60% — slightly more accepted than rejected</Option>
+  <Option correct>Less than 44% — more than half of AI-generated code was rejected</Option>
+  <Option>About 50% — roughly even split</Option>
+</Quiz>
+
+**Key insight:** Developers reviewed, tested, and then rejected more than half of the code the AI generated. This rejection overhead is why experienced developers were net slower — the time spent evaluating unusable output exceeded the time saved on accepted suggestions. Acceptance rate is a critical input when estimating real productivity gains.
+
+---
+
+## Exercise 8: Explain the Autonomy Spectrum
+
+<TeachBack
+  concept="The AI Coding Autonomy Spectrum (Levels 0-5)"
+  referenceAnswer="The autonomy spectrum describes how much decision-making and code execution you delegate to AI, ranging from Level 0 (manual coding with no AI) to Level 5 (fully autonomous agents like Devin). The appropriate level depends on four factors: (1) stakes — security-critical and financial systems warrant Level 0-1, prototypes can be Level 4-5; (2) familiarity — unfamiliar codebases benefit more from AI exploration; (3) maintenance horizon — throwaway code can tolerate more AI autonomy than long-lived infrastructure; (4) task complexity — boilerplate and CRUD fit high autonomy, distributed systems and concurrency require manual control. The key insight from the METR study is that higher autonomy is not always better — experts on familiar code often perform worse with high-autonomy AI. Effective agentic engineering means matching the autonomy level to the specific context rather than defaulting to maximum automation."
+/>

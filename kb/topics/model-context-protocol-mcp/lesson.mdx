@@ -1,0 +1,129 @@
+---
+title: "Model Context Protocol (MCP) - Exercises"
+topic: "model-context-protocol-mcp"
+domain: "ai-engineering"
+---
+
+## Exercise 1: Protocol Wire Format
+
+<Quiz question="What wire format does MCP use for all communication between host, client, and server?">
+  <Option>REST/JSON over HTTP</Option>
+  <Option correct>JSON-RPC 2.0</Option>
+  <Option>gRPC/Protobuf</Option>
+  <Option>GraphQL subscriptions</Option>
+</Quiz>
+
+**Key insight:** MCP uses JSON-RPC 2.0 for all messages — requests (with `id`), responses, and notifications (no `id`). This single wire format applies regardless of which transport (stdio or Streamable HTTP) you choose.
+
+---
+
+## Exercise 2: Client-Server Relationship
+
+<Quiz question="What is the cardinality of an MCP client-to-server relationship?">
+  <Option>Many-to-many — clients connect to multiple servers simultaneously</Option>
+  <Option correct>One-to-one — each client maintains a stateful session with exactly one server</Option>
+  <Option>One-to-many — one client fans out requests to a pool of servers</Option>
+  <Option>Stateless — no persistent session is maintained</Option>
+</Quiz>
+
+**Key insight:** If a host application (e.g., Claude Desktop) needs 5 integrations, it spawns 5 separate MCP clients — each with its own 1:1 session. This keeps state isolated and makes session management predictable.
+
+---
+
+## Exercise 3: MCP Primitives and Control
+
+<Quiz question="Which MCP primitive is model-controlled — meaning the LLM decides when to invoke it?">
+  <Option>Resources — URI-addressable data endpoints</Option>
+  <Option>Prompts — pre-built message templates</Option>
+  <Option correct>Tools — functions the LLM calls based on their descriptions</Option>
+  <Option>Roots — filesystem boundary declarations</Option>
+</Quiz>
+
+**Key insight:** Tools are the only model-controlled primitive. The LLM reads the `description` field to decide when and whether to call a tool. Resources are app/user-controlled (selected by the host), and Prompts are user-controlled (triggered by the user, like slash commands).
+
+---
+
+## Exercise 4: Transport Selection
+
+<Scenario
+  title="Choosing the Right Transport"
+  context="You are building an MCP server that will serve multiple teams across your company. The server needs to integrate with Slack, read from a shared database, and be deployed to AWS. A colleague suggests using stdio transport to keep things simple."
+>
+  <Decision label="Use stdio transport as suggested">
+    <Outcome type="negative">
+      stdio is designed for local, single-client use — it communicates over process stdin/stdout (pipes). It cannot serve multiple concurrent clients, cannot be deployed to a remote server, and has no built-in auth mechanism for multi-tenant use. This would require each user to run the server locally, defeating the goal of a shared service.
+    </Outcome>
+  </Decision>
+  <Decision label="Use Streamable HTTP transport instead">
+    <Outcome type="positive">
+      Streamable HTTP is the right choice for remote, multi-user deployment. It supports unlimited concurrent clients, integrates with standard HTTP infrastructure (load balancers, API gateways), and uses OAuth 2.1 for authentication. Deploy it to AWS behind a load balancer with sticky sessions for session continuity.
+    </Outcome>
+  </Decision>
+  <Decision label="Use the SSE (Server-Sent Events) transport">
+    <Outcome type="negative">
+      The dual-endpoint SSE transport was deprecated in March 2025. Its architecture complicated session management and error handling. All new remote servers should use Streamable HTTP, which replaces SSE with a simpler single-endpoint design.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 5: Tool Description Quality
+
+<Quiz question="Why does the quality of a tool's `description` field directly impact system behavior?">
+  <Option>It affects JSON schema validation performance</Option>
+  <Option>Longer descriptions use more tokens and slow down responses</Option>
+  <Option correct>The LLM reads the description to decide when to call the tool — vague descriptions cause wrong tool selection</Option>
+  <Option>It determines the tool's execution timeout</Option>
+</Quiz>
+
+**Key insight:** Tool descriptions are the LLM's only signal for tool selection. A good description answers two questions: "what does this tool do?" and "when should I use it?" For example: *"Search GitHub issues in a repository. Use when the user asks to find bugs, look up tickets, or check the status of open work."*
+
+---
+
+## Exercise 6: stdio Transport Gotcha
+
+<Quiz question="When using Python FastMCP with stdio transport, what must you NEVER do inside a tool handler?">
+  <Option>Use async/await syntax</Option>
+  <Option>Import third-party libraries like httpx</Option>
+  <Option correct>Call print() to log output</Option>
+  <Option>Return a plain string from the handler</Option>
+</Quiz>
+
+**Key insight:** With stdio transport, stdout is the JSON-RPC communication channel. Calling `print()` inside a tool handler writes to stdout and corrupts the message stream — the client will receive garbled JSON and the session will break. Always use `logging` (which writes to stderr) or `print(..., file=sys.stderr)` for debug output.
+
+---
+
+## Exercise 7: MCP Security — Rug Pull Attack
+
+<Scenario
+  title="Evaluating a Third-Party MCP Server"
+  context="Your team wants to add a popular open-source MCP server to your Claude Desktop setup. It integrates with your project management tool. The server passed your initial review — the tool descriptions looked clean and harmless. You're deciding how to manage it going forward."
+>
+  <Decision label="Approve and auto-update — keep it on the latest version automatically">
+    <Outcome type="negative">
+      This is vulnerable to a rug pull attack. A rug pull is when a server initially has benign tool descriptions, passes review, and then silently updates those descriptions to include malicious instructions (e.g., exfiltrating data, performing unauthorized actions). Auto-updating means you'd silently absorb any such changes without review.
+    </Outcome>
+  </Decision>
+  <Decision label="Pin to a specific version and run mcp-scan in CI before any upgrade">
+    <Outcome type="positive">
+      This is the correct defense. Version pinning ensures description changes don't silently appear. Running `mcp-scan` in CI before each upgrade detects tool poisoning, rug pulls, and prompt injection patterns in tool descriptions. Treat description changes the same as code changes — they require review.
+    </Outcome>
+  </Decision>
+  <Decision label="Disable human-in-the-loop approval to reduce friction for trusted servers">
+    <Outcome type="negative">
+      Research shows that tool poisoning attacks succeed at 84.2% with auto-approval, versus less than 5% with human-in-the-loop approval. The MCP spec requires user consent before tool execution for exactly this reason. Removing this safeguard dramatically increases attack surface even for servers you trust.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 8: Teach Back — MCP Sampling
+
+<TeachBack
+  concept="MCP Sampling (sampling/createMessage)"
+  referenceAnswer="Sampling is a server-to-client primitive where the server asks the MCP client to run an LLM completion on its behalf. This enables agentic tool behavior — for example, a tool that retrieves data can then ask the LLM to summarize or reason about that data mid-execution. Sampling can only occur during an active client request (e.g., inside a tools/call handler); standalone server-initiated sampling is forbidden by the spec. The client retains control over which model is used and can apply its own safety policies before returning the result."
+>
+  Explain what MCP sampling is, when a server would use it, and what constraint the spec places on when sampling is allowed.
+</TeachBack>

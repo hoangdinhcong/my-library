@@ -1,0 +1,259 @@
+---
+title: "Vector Databases & Embedding Systems"
+domain: "ai-engineering"
+tags: [vector-database, embeddings, similarity-search, HNSW, ANN, hybrid-search, RAG-infrastructure]
+created: "2026-03-20"
+updated: "2026-04-12"
+sources:
+  - "https://www.firecrawl.dev/blog/best-vector-databases"
+  - "https://milvus.io/ai-quick-reference/how-does-indexing-work-in-a-vector-db-ivf-hnsw-pq-etc"
+  - "https://huggingface.co/spaces/mteb/leaderboard"
+  - "https://weaviate.io/blog/hybrid-search-explained"
+  - "https://qdrant.tech/articles/vector-search-resource-optimization/"
+  - "https://huggingface.co/blog/matryoshka"
+  - "https://towardsdatascience.com/649627-2/"
+  - "https://www.pinecone.io/learn/series/faiss/hnsw/"
+  - "https://milvus.io/blog/matryoshka-embeddings-detail-at-multiple-scales.md"
+  - "https://encore.dev/articles/best-vector-databases"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "llm-fine-tuning-model-customization"
+  - "ai-agents-agentic-workflows"
+status: "draft"
+---
+
+## Tổng quan
+
+Vector database là hệ thống lưu trữ và truy xuất được xây dựng chuyên biệt cho biểu diễn vector nhiều chiều (embedding) của dữ liệu. Trong khi database truyền thống đánh index hàng theo khoá hoặc cột, vector database đánh index các điểm trong không gian nhiều chiều và trả lời câu hỏi "cái gì giống nhất với cái này?" bằng thuật toán approximate nearest neighbor (ANN). Chúng là tầng hạ tầng bên dưới mọi pipeline RAG, hệ thống semantic search, recommendation engine, và ứng dụng AI multimodal mà bạn sẽ xây dựng.
+
+Hiểu pipeline embedding-đến-retrieval end-to-end -- từ cách embedding model ánh xạ ngữ nghĩa vào không gian hình học, qua thuật toán indexing giúp tìm kiếm tỷ vector khả thi, đến tuning production giữ p99 latency dưới 50ms -- là điều phân biệt kỹ sư AI "sử dụng" vector search với người có thể thiết kế kiến trúc, tối ưu, và debug nó.
+
+Nếu bạn đã xây dựng pipeline RAG trước đó (xem [ghi chú RAG](../rag-retrieval-augmented-generation/article.mdx)), chủ đề này cho bạn mô hình tư duy để hiểu *tại sao* chất lượng retrieval của bạn thay đổi, *cách* tune nó, và *khi nào* chọn vector database này thay vì cái kia cho workload production.
+
+<WhyPrompt
+  question="Tại sao database quan hệ truyền thống không thể xử lý vector similarity search hiệu quả?"
+  answer="Database truyền thống đánh index dữ liệu theo giá trị chính xác (B-tree) hoặc keyword (inverted index). Chúng không có khái niệm về khoảng cách hình học trong không gian nhiều chiều. Query 'tìm 10 tài liệu ngữ nghĩa tương tự nhất' sẽ yêu cầu tính khoảng cách giữa query vector và mọi vector đã lưu — O(n) mỗi query. Ở 10M vector, đó là 10 triệu phép tính khoảng cách mỗi lần tìm kiếm. Vector database dùng ANN index (HNSW, IVF) cấu trúc không gian trước trong quá trình nhập dữ liệu, giúp mỗi query chỉ duyệt qua phần nhỏ các vector, đạt tìm kiếm dưới mili-giây ở quy mô lớn."
+/>
+
+## Khái niệm Cốt lõi
+
+### Embedding Biểu diễn Gì
+
+Embedding là ánh xạ học được từ đầu vào rời rạc (văn bản, hình ảnh, âm thanh) sang không gian vector liên tục nơi khoảng cách hình học mã hoá sự tương đồng ngữ nghĩa. Các thuộc tính chính:
+
+- **Số chiều**: Số toạ độ trong vector. Phạm vi phổ biến: 384 (nhẹ), 768 (chuẩn), 1024-1536 (độ trung thực cao), 3072 (OpenAI text-embedding-3-large). Chiều cao hơn nắm bắt nhiều sắc thái hơn nhưng tốn kém hơn để lưu trữ và tìm kiếm.
+- **Hình học không gian embedding**: Model đã train tổ chức vector sao cho khái niệm liên quan tụ lại gần nhau.
+- **Dense so với sparse**: Dense embedding (từ model neural) có giá trị khác không ở hầu hết chiều. Sparse embedding (BM25, SPLADE) hầu hết là số không, biểu diễn trọng số thuật ngữ. Hệ thống production ngày càng kết hợp cả hai.
+
+### Similarity Metric
+
+Cách bạn đo "độ gần" giữa vector rất quan trọng. Lựa chọn không chỉ là sở thích toán học -- nó ảnh hưởng cấu trúc index, tốc độ truy vấn, và chất lượng kết quả.
+
+| Metric | Công thức | Phạm vi | Phù hợp cho | Ghi chú |
+|--------|---------|-------|----------|-------|
+| **Cosine similarity** | `cos(a,b) = (a . b) / (\|a\| \|b\|)` | [-1, 1] | Text embedding | Chỉ hướng, bỏ qua độ lớn. Phổ biến nhất cho NLP. |
+| **Dot product** | `a . b = sum(a_i * b_i)` | (-inf, +inf) | Embedding chuẩn hoá, MIPS | Tương đương cosine khi vector đã unit-normalize. Nhanh hơn. |
+| **Euclidean (L2)** | `sqrt(sum((a_i - b_i)^2))` | [0, +inf) | Image embedding, clustering | Nhạy với độ lớn. Thấp hơn = giống hơn. |
+| **Manhattan (L1)** | `sum(\|a_i - b_i\|)` | [0, +inf) | Dữ liệu sparse chiều cao | Bền vững hơn với outlier so với L2 ở chiều cao. |
+
+**Quy tắc thực hành**: Nếu embedding model chuẩn hoá vector đầu ra (hầu hết model text đều làm), cosine similarity và dot product tương đương -- dùng dot product vì nó nhanh hơn (ít một phép chia). Nếu vector không chuẩn hoá (một số model ảnh), dùng cosine.
+
+<Quiz question="Bạn đang xây dựng hệ thống tìm kiếm văn bản. Embedding model xuất ra vector đã unit-normalize. Metric nào cho hiệu suất tốt nhất mà không mất chất lượng?">
+  <Option>Euclidean (L2) — đo khoảng cách không gian giữa điểm cuối vector</Option>
+  <Option correct>Dot product — tương đương cosine similarity cho vector đã chuẩn hoá, bỏ được một phép chia</Option>
+  <Option>Manhattan (L1) — bền vững hơn với outlier ở chiều cao</Option>
+  <Option>Cosine similarity — luôn an toàn nhất bất kể chuẩn hoá</Option>
+</Quiz>
+
+### Pipeline Embedding
+
+Kiến trúc end-to-end từ dữ liệu thô đến index có thể truy vấn:
+
+```
+Raw Data -> Chunking -> Embedding Model -> Vectors -> Indexing -> Vector DB
+                                                                    |
+User Query -> Embedding Model -> Query Vector -> ANN Search -> Top-K Results
+                                                                    |
+                                                            -> Reranking (optional)
+                                                            -> LLM Generation
+```
+
+Mỗi giai đoạn có tham số tuỳ chỉnh tích luỹ:
+1. **Chunking**: Kích thước (256-1024 token), chồng lấp (10-20%), chiến lược (semantic, recursive, sentence-level)
+2. **Embedding**: Chọn model, số chiều, instruction prefix
+3. **Indexing**: Thuật toán (HNSW, IVF), tham số (M, ef_construction)
+4. **Querying**: ef_search, top-k, metadata filter, reranking
+
+<Diagram
+  title="Pipeline Embedding: Từ Dữ liệu Thô đến Kết quả Tìm kiếm"
+  steps={[
+    "Dữ liệu thô (tài liệu, ảnh, âm thanh)",
+    "Dịch vụ Chunking — chia thành đoạn 256-1024 token có chồng lấp",
+    "Embedding Model — mã hoá mỗi đoạn thành vector dày đặc",
+    "Vector Index — HNSW/IVF xây đồ thị hoặc cấu trúc cụm",
+    "Vector Database — lưu vector + metadata payload",
+    "Query Embedding — mã hoá câu hỏi người dùng bằng cùng model",
+    "ANN Search — duyệt index để tìm top-K vector tương tự",
+    "Reranker (tuỳ chọn) — cross-encoder chấm điểm lại top ứng viên",
+    "LLM Generation — bổ sung context đã truy xuất vào prompt"
+  ]}
+/>
+
+## Thuật toán Vector Indexing
+
+Thách thức cốt lõi: cho query vector, tìm k vector giống nhất trong hàng triệu hoặc hàng tỷ. Brute-force là O(n) và chính xác, nhưng không khả thi ở quy mô lớn. Thuật toán ANN đánh đổi một lượng nhỏ độ chính xác (recall) để cải thiện tốc độ đáng kể.
+
+### HNSW (Hierarchical Navigable Small World)
+
+Thuật toán ANN được triển khai rộng rãi nhất trong vector database production (Qdrant, Weaviate, pgvector, Milvus, Pinecone đều dùng nội bộ).
+
+- **Cách thức**: Xây đồ thị đa tầng. Mỗi tầng là đồ thị small-world điều hướng được, nơi node kết nối với nearest neighbor xấp xỉ. Tầng trên thưa (liên kết tầm xa cho điều hướng nhanh), tầng dưới dày (kết nối mịn cho độ chính xác).
+
+```
+Layer 3:  A -------- D                    (sparse, long jumps)
+Layer 2:  A --- C -- D --- F              (medium density)
+Layer 1:  A - B - C - D - E - F - G       (denser)
+Layer 0:  A B C D E F G H I J K L M N     (all nodes, densest)
+```
+
+- **Tham số chính**:
+  - `M`: Kết nối tối đa mỗi node (16=mặc định, 32=production, 48+=recall tối đa)
+  - `ef_construction`: Độ rộng tìm kiếm khi build (200=mặc định, 256-512=production)
+  - `ef_search`: Nút chỉnh recall/latency khi truy vấn — thay đổi được không cần rebuild index
+
+### IVF (Inverted File Index)
+
+Phân cụm vector thành `nlist` nhóm bằng k-means. Khi truy vấn, tìm `nprobe` centroid cụm gần nhất và chỉ tìm kiếm vector trong các cụm đó. Recall: 85-99% tuỳ nprobe. Tốt nhất cho dataset tĩnh lớn và workload batch.
+
+### DiskANN (Microsoft)
+
+Xây đồ thị Vamana với vector nén PQ trong bộ nhớ và vector full-precision trên SSD. Đạt 95%+ recall với 5-10ms latency trên dataset tỷ vector dùng &lt;64GB RAM. Lý tưởng cho dataset quá lớn cho bộ nhớ.
+
+### Hướng dẫn Chọn Thuật toán
+
+```
+Vector < 100K?          --> Flat (tìm kiếm chính xác)
+Vector < 10M, real-time --> HNSW (latency + recall tốt nhất)
+Vector 10M-100M         --> HNSW + scalar/binary quantization
+Vector 100M-1B          --> IVF-PQ hoặc HNSW-PQ
+Vector > 1B             --> DiskANN hoặc IVF-PQ trên đĩa
+Dataset tĩnh            --> IVF (build nhanh hơn, ít bộ nhớ hơn)
+Chèn liên tục           --> HNSW (hỗ trợ chèn online)
+```
+
+## So sánh Vector Database
+
+<CompareTable
+  items={["Pinecone", "Qdrant", "Weaviate", "Milvus", "pgvector"]}
+  dimensions={["Mã nguồn mở", "Tự Host", "Hybrid Search", "Quy mô tối đa", "Phù hợp nhất"]}
+  data={[
+    ["Không", "Chỉ cloud", "Tích hợp (sparse-dense)", "~100M vector", "Zero-ops, không có team hạ tầng"],
+    ["Có (Apache 2.0)", "Có + Cloud", "ACORN filtered HNSW", ">1B (distributed)", "RAG production, tự host"],
+    ["Có (BSD-3)", "Có + Cloud", "BlockMax WAND + RSF", "~50M vector", "Multi-tenant, hybrid search"],
+    ["Có (Apache 2.0)", "Có + Zilliz Cloud", "Sparse-BM25 native", "Hàng tỷ (GPU)", "Quy mô tỷ vector, GPU"],
+    ["Có (PostgreSQL)", "Bất kỳ host Postgres", "Hạn chế (thủ công)", "<5M vector", "Ứng dụng Postgres hiện có"]
+  ]}
+/>
+
+**Ma trận Quyết định**:
+```
+Đã dùng Postgres?           --> pgvector (đường dễ nhất)
+Prototype / quy mô nhỏ?    --> Chroma hoặc LanceDB
+Zero-ops, managed?          --> Pinecone
+Production RAG, tự host?    --> Qdrant
+Hybrid search là cốt lõi?  --> Weaviate
+Tỷ vector?                  --> Milvus / Zilliz Cloud
+Multimodal + disk-native?   --> LanceDB
+```
+
+## Hybrid Search: Dense + Sparse
+
+Pure dense vector search bỏ lỡ khớp keyword chính xác. Pure keyword search bỏ lỡ ý nghĩa ngữ nghĩa. Hybrid search kết hợp cả hai cho recall cao hơn, đặc biệt trong hệ thống RAG production.
+
+- **BM25**: Baseline thống kê. TF-IDF với length normalization. Không cần ML, xuất sắc cho thuật ngữ kỹ thuật chính xác và tên riêng.
+- **SPLADE**: Model sparse học được. Transformer mở rộng thuật ngữ ngữ nghĩa, xử lý vocabulary mismatch.
+- **RRF (Reciprocal Rank Fusion)**: `score = sum(1/(k + rank_i))` với k=60. Đơn giản, bền vững, không cần chuẩn hoá điểm.
+
+## Tối ưu Chi phí
+
+### Quantization
+
+| Phương pháp | Giảm bộ nhớ | Recall | Khi nào dùng |
+|--------|-----------|-----------------|-------------|
+| Float16 | 2x | ~99.9% | Hầu như luôn là cải thiện miễn phí |
+| Scalar (int8) | 4x | ~99% | Mặc định production |
+| Binary | 32x | ~90-95% | Kết hợp với rescoring |
+| Product (PQ) | 10-50x | 90-97% | Tỷ vector |
+
+**Pattern hai giai đoạn**: Binary quantization cho sinh ứng viên nhanh (32x tiết kiệm bộ nhớ), rồi rescore top ứng viên với vector full-precision. Qdrant hỗ trợ native.
+
+### Matryoshka Embedding (Giảm Số chiều)
+
+Model train với MRL tập trung ngữ nghĩa vào các chiều đầu. Có thể cắt ngắn vector không mất chất lượng nghiêm trọng:
+
+| Model | Chiều đầy đủ | Cắt xuống | Delta MTEB | Tiết kiệm |
+|-------|-----------|-------------|------------|---------------|
+| text-embedding-3-large | 3072 | 256 | -5.1% | 12x |
+| Cohere embed-v4 | 1024 | 512 | -1.2% | 2x |
+
+**Kết hợp MRL + quantization**: Cắt ngắn 3072 -> 256 chiều (12x) + binary quantize (32x) = **384x tổng giảm** với ~90% recall gốc.
+
+<WhyPrompt
+  question="Tại sao binary quantization vẫn đạt recall cao (90-95%) dù mỗi vector bị nén từ 32 bit xuống 1 bit mỗi chiều?"
+  answer="Binary quantization chỉ dùng cho giai đoạn sinh ứng viên đầu tiên, không phải chấm điểm cuối cùng. Bạn truy xuất tập ứng viên lớn (ví dụ: top-200) bằng vector binary nén, rồi chỉ chấm điểm lại 200 ứng viên đó bằng vector float32 đầy đủ. Vector binary đủ tốt để tìm vùng lân cận của nearest neighbor thực sự. Bước rescore sau đó tạo ra bảng xếp hạng cuối chính xác. Pattern 'funnel search' này khai thác thực tế là vector binary nhỏ hơn 32x và song song SIMD để so sánh, làm giai đoạn đầu cực nhanh, trong khi giai đoạn full-precision đắt tiền chỉ chạy trên phần nhỏ corpus."
+/>
+
+## Các Lỗi Thường gặp
+
+1. **Bị khoá embedding model**: Đổi model nghĩa là re-embed toàn bộ corpus. Thiết kế cho điều này: lưu text thô cạnh vector, version embedding model.
+2. **Embedding cũ**: Tài liệu nguồn thay đổi nhưng embedding không được cập nhật. Triển khai pipeline phát hiện thay đổi.
+3. **Không khớp số chiều**: Truy vấn bằng model khác với model indexing. Luôn embed query bằng cùng model.
+4. **Quá dựa vào similarity score**: Cosine similarity 0.85 không có nghĩa 85% liên quan. Điểm là tương đối trong model, không tuyệt đối.
+5. **Bỏ qua quantization**: Chạy float32 trong production khi int8 quantization cho tiết kiệm 4x bộ nhớ với ~1% mất recall.
+6. **Kích thước chunking sai**: Quá lớn = embedding bị pha loãng, quá nhỏ = mất ngữ cảnh.
+7. **Tối ưu quá sớm**: Bắt đầu với setup distributed phức tạp khi pgvector với 500K vector là đủ.
+
+## Tài liệu Đọc thêm
+
+- [Pinecone Learning Center: HNSW](https://www.pinecone.io/learn/series/faiss/hnsw/) -- Giải thích trực quan tốt nhất về thuật toán HNSW
+- [Qdrant Resource Optimization Guide](https://qdrant.tech/articles/vector-search-resource-optimization/) -- Tuning production cho Qdrant
+- [MTEB Leaderboard](https://huggingface.co/spaces/mteb/leaderboard) -- Benchmark embedding model hiện tại
+- [Matryoshka Representation Learning](https://huggingface.co/blog/matryoshka) -- Hướng dẫn HuggingFace về MRL
+- [Milvus Documentation](https://milvus.io/docs) -- Tài liệu kỹ thuật tốt nhất về loại index
+
+## Cheatsheet
+
+**Similarity Metric**:
+- Cosine similarity: dựa hướng, dùng cho text embedding
+- Dot product: nhanh nhất, tương đương cosine khi vector chuẩn hoá
+- Euclidean (L2): nhạy độ lớn, dùng cho image embedding
+
+**Chọn Index**:
+- &lt;100K vector: Flat (chính xác)
+- &lt;10M, real-time: HNSW (M=32, ef_construction=256)
+- 10M-1B: HNSW + quantization hoặc IVF-PQ
+- >1B: DiskANN
+
+**Tuning HNSW** (ba nút chỉnh):
+- `M`: kết nối đồ thị (16=mặc định, 32=production)
+- `ef_construction`: chất lượng build (200=mặc định, 256-512=production)
+- `ef_search`: đánh đổi recall/latency (tune lúc truy vấn, bắt đầu 128)
+
+**Chọn Database Nhanh**:
+- Đã có Postgres? pgvector
+- Zero-ops? Pinecone
+- Production tự host? Qdrant
+- Tỷ vector? Milvus
+- Hybrid search cốt lõi? Weaviate
+- Prototype? Chroma
+
+**Stack Tối ưu Chi phí** (tích luỹ):
+1. Cắt Matryoshka: 3072 -> 256 dim = tiết kiệm 12x
+2. Scalar quantization: float32 -> int8 = tiết kiệm 4x
+3. Mmap / disk storage: chuyển dữ liệu lạnh khỏi RAM
+4. Tự host embedding: loại bỏ chi phí API per-token ở quy mô lớn
+
+**Ước tính Bộ nhớ** (float32, HNSW M=16):
+- 1M vector x 768 dim = ~3GB vector + ~0.5GB đồ thị = ~3.5GB
+- Với int8 quantization: ~1.25GB
+- Với binary quantization: ~0.2GB (+ full vectors trên đĩa để rescore)

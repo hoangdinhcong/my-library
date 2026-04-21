@@ -1,0 +1,95 @@
+{
+  "nodes": [
+    { "id": "plg", "label": "Product-Led Growth", "group": "core" },
+    { "id": "flywheel", "label": "Growth Flywheel", "group": "core" },
+    { "id": "selfserve", "label": "Self-Serve Model", "group": "core" },
+    { "id": "bottomup", "label": "Bottom-Up Adoption", "group": "core" },
+
+    { "id": "aarrr", "label": "AARRR Pirate Metrics", "group": "metrics" },
+    { "id": "nsm", "label": "North Star Metric", "group": "metrics" },
+    { "id": "kfactor", "label": "K-Factor", "group": "metrics" },
+    { "id": "nrr", "label": "Net Revenue Retention", "group": "metrics" },
+    { "id": "ttv", "label": "Time-to-Value", "group": "metrics" },
+
+    { "id": "viralloop", "label": "Viral Loop", "group": "loops" },
+    { "id": "contentloop", "label": "Content Loop", "group": "loops" },
+    { "id": "networkeffect", "label": "Network Effects", "group": "loops" },
+    { "id": "referralloop", "label": "Referral Program", "group": "loops" },
+
+    { "id": "aha", "label": "Aha Moment", "group": "activation" },
+    { "id": "onboarding", "label": "Onboarding Optimization", "group": "activation" },
+    { "id": "hookmodel", "label": "Hook Model", "group": "activation" },
+    { "id": "retention", "label": "Retention Loops", "group": "activation" },
+    { "id": "resurrection", "label": "Resurrection Flows", "group": "activation" },
+
+    { "id": "freemium", "label": "Freemium", "group": "monetization" },
+    { "id": "freetrial", "label": "Free Trial", "group": "monetization" },
+    { "id": "featuregating", "label": "Feature Gating", "group": "monetization" },
+    { "id": "usagebased", "label": "Usage-Based Pricing", "group": "monetization" },
+    { "id": "hybrid", "label": "Hybrid Pricing", "group": "monetization" },
+    { "id": "expansion", "label": "Expansion Revenue", "group": "monetization" },
+
+    { "id": "eventtracking", "label": "Event Tracking", "group": "engineering" },
+    { "id": "featureflags", "label": "Feature Flags", "group": "engineering" },
+    { "id": "abtesting", "label": "A/B Testing", "group": "engineering" },
+    { "id": "lifecycle", "label": "Lifecycle Emails", "group": "engineering" },
+
+    { "id": "slack", "label": "Slack", "group": "playbooks" },
+    { "id": "notion", "label": "Notion", "group": "playbooks" },
+    { "id": "figma", "label": "Figma", "group": "playbooks" },
+    { "id": "calendly", "label": "Calendly", "group": "playbooks" },
+    { "id": "dropbox", "label": "Dropbox", "group": "playbooks" }
+  ],
+  "edges": [
+    { "source": "plg", "target": "flywheel" },
+    { "source": "plg", "target": "selfserve" },
+    { "source": "plg", "target": "bottomup" },
+    { "source": "plg", "target": "aarrr" },
+    { "source": "plg", "target": "nsm" },
+    { "source": "flywheel", "target": "viralloop" },
+    { "source": "flywheel", "target": "contentloop" },
+    { "source": "flywheel", "target": "networkeffect" },
+
+    { "source": "aarrr", "target": "aha" },
+    { "source": "aarrr", "target": "retention" },
+    { "source": "aarrr", "target": "kfactor" },
+    { "source": "aarrr", "target": "nrr" },
+    { "source": "aarrr", "target": "ttv" },
+    { "source": "nsm", "target": "retention" },
+
+    { "source": "viralloop", "target": "kfactor" },
+    { "source": "viralloop", "target": "referralloop" },
+    { "source": "contentloop", "target": "viralloop" },
+    { "source": "networkeffect", "target": "viralloop" },
+
+    { "source": "aha", "target": "onboarding" },
+    { "source": "aha", "target": "ttv" },
+    { "source": "hookmodel", "target": "retention" },
+    { "source": "retention", "target": "resurrection" },
+    { "source": "onboarding", "target": "selfserve" },
+
+    { "source": "plg", "target": "freemium" },
+    { "source": "plg", "target": "freetrial" },
+    { "source": "freemium", "target": "featuregating" },
+    { "source": "freetrial", "target": "featuregating" },
+    { "source": "usagebased", "target": "expansion" },
+    { "source": "hybrid", "target": "usagebased" },
+    { "source": "expansion", "target": "nrr" },
+
+    { "source": "eventtracking", "target": "abtesting" },
+    { "source": "featureflags", "target": "abtesting" },
+    { "source": "abtesting", "target": "onboarding" },
+    { "source": "lifecycle", "target": "retention" },
+    { "source": "lifecycle", "target": "resurrection" },
+    { "source": "eventtracking", "target": "nsm" },
+
+    { "source": "slack", "target": "viralloop" },
+    { "source": "slack", "target": "networkeffect" },
+    { "source": "notion", "target": "contentloop" },
+    { "source": "figma", "target": "networkeffect" },
+    { "source": "calendly", "target": "viralloop" },
+    { "source": "dropbox", "target": "referralloop" },
+    { "source": "slack", "target": "freemium" },
+    { "source": "notion", "target": "freemium" }
+  ]
+}

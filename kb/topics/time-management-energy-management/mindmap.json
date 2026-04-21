@@ -1,0 +1,78 @@
+{
+  "nodes": [
+    { "id": "time-energy-management", "label": "Time & Energy Management", "group": "core" },
+
+    { "id": "eisenhower-matrix", "label": "Eisenhower Matrix", "group": "core" },
+    { "id": "chronotype-scheduling", "label": "Chronotype Scheduling", "group": "core" },
+    { "id": "energy-audit", "label": "Energy Audit", "group": "core" },
+    { "id": "para-method", "label": "PARA Method", "group": "core" },
+
+    { "id": "ultradian-rhythms", "label": "Ultradian Rhythms", "group": "science" },
+    { "id": "cortisol-cycle", "label": "Cortisol Cycle", "group": "science" },
+    { "id": "adenosine-accumulation", "label": "Adenosine Accumulation", "group": "science" },
+    { "id": "four-energy-dimensions", "label": "Four Energy Dimensions", "group": "science" },
+    { "id": "circadian-rhythm", "label": "Circadian Rhythm", "group": "science" },
+
+    { "id": "time-blocking", "label": "Time Blocking", "group": "system" },
+    { "id": "weekly-review", "label": "Weekly Review", "group": "system" },
+    { "id": "shutdown-ritual", "label": "Shutdown Ritual", "group": "system" },
+    { "id": "meeting-protocol", "label": "Meeting Protocol", "group": "system" },
+    { "id": "caffeine-strategy", "label": "Caffeine Strategy", "group": "system" },
+    { "id": "daily-energy-template", "label": "Daily Energy Template", "group": "system" },
+
+    { "id": "burnout-prevention", "label": "Burnout Prevention", "group": "risk" },
+    { "id": "decision-fatigue", "label": "Decision Fatigue", "group": "risk" },
+    { "id": "context-switching-cost", "label": "Context Switching Cost", "group": "risk" },
+    { "id": "burnout-signals", "label": "Burnout Signals", "group": "risk" },
+
+    { "id": "deep-work", "label": "Deep Work", "group": "connected" },
+    { "id": "sleep-science", "label": "Sleep Science", "group": "connected" },
+    { "id": "habit-formation", "label": "Habit Formation", "group": "connected" },
+    { "id": "stoicism", "label": "Stoicism", "group": "connected" }
+  ],
+  "edges": [
+    { "source": "time-energy-management", "target": "eisenhower-matrix" },
+    { "source": "time-energy-management", "target": "chronotype-scheduling" },
+    { "source": "time-energy-management", "target": "energy-audit" },
+    { "source": "time-energy-management", "target": "para-method" },
+    { "source": "time-energy-management", "target": "four-energy-dimensions" },
+    { "source": "time-energy-management", "target": "time-blocking" },
+    { "source": "time-energy-management", "target": "weekly-review" },
+    { "source": "time-energy-management", "target": "burnout-prevention" },
+
+    { "source": "eisenhower-matrix", "target": "time-blocking" },
+    { "source": "chronotype-scheduling", "target": "time-blocking" },
+    { "source": "chronotype-scheduling", "target": "daily-energy-template" },
+    { "source": "energy-audit", "target": "daily-energy-template" },
+    { "source": "energy-audit", "target": "chronotype-scheduling" },
+    { "source": "para-method", "target": "eisenhower-matrix" },
+    { "source": "para-method", "target": "weekly-review" },
+
+    { "source": "ultradian-rhythms", "target": "time-blocking" },
+    { "source": "cortisol-cycle", "target": "caffeine-strategy" },
+    { "source": "cortisol-cycle", "target": "circadian-rhythm" },
+    { "source": "adenosine-accumulation", "target": "caffeine-strategy" },
+    { "source": "adenosine-accumulation", "target": "cortisol-cycle" },
+    { "source": "four-energy-dimensions", "target": "energy-audit" },
+    { "source": "four-energy-dimensions", "target": "burnout-prevention" },
+    { "source": "circadian-rhythm", "target": "chronotype-scheduling" },
+
+    { "source": "weekly-review", "target": "eisenhower-matrix" },
+    { "source": "weekly-review", "target": "energy-audit" },
+    { "source": "shutdown-ritual", "target": "weekly-review" },
+    { "source": "meeting-protocol", "target": "time-blocking" },
+    { "source": "daily-energy-template", "target": "shutdown-ritual" },
+
+    { "source": "burnout-prevention", "target": "burnout-signals" },
+    { "source": "decision-fatigue", "target": "four-energy-dimensions" },
+    { "source": "context-switching-cost", "target": "ultradian-rhythms" },
+    { "source": "context-switching-cost", "target": "meeting-protocol" },
+
+    { "source": "deep-work", "target": "time-energy-management" },
+    { "source": "sleep-science", "target": "circadian-rhythm" },
+    { "source": "sleep-science", "target": "cortisol-cycle" },
+    { "source": "habit-formation", "target": "weekly-review" },
+    { "source": "habit-formation", "target": "shutdown-ritual" },
+    { "source": "stoicism", "target": "four-energy-dimensions" }
+  ]
+}

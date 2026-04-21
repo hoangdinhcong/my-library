@@ -1,0 +1,407 @@
+---
+title: "OAuth2, Authentication & Authorization Patterns"
+domain: "system-design"
+tags: [oauth2, authentication, authorization, jwt, openid-connect, pkce, rbac, session-management]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://auth0.com/docs/get-started/authentication-and-authorization-flow/which-oauth-2-0-flow-should-i-use"
+  - "https://blog.doyensec.com/2025/01/30/oauth-common-vulnerabilities.html"
+  - "https://oauth.net/2/pkce/"
+  - "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"
+  - "https://portswigger.net/web-security/oauth"
+  - "https://workos.com/blog/oauth-common-attacks-and-how-to-prevent-them"
+  - "https://www.osohq.com/learn/rbac-vs-abac"
+  - "https://phasetwo.io/articles/jwts/jwt-security-best-practices/"
+connections:
+  - "api-design-developer-experience"
+  - "microservices-communication-patterns"
+status: "draft"
+---
+
+## Overview
+
+OAuth2 is the industry-standard authorization framework (RFC 6749) that enables third-party applications to obtain scoped access to HTTP services without exposing user credentials. It is not an authentication protocol — that layer is provided by OpenID Connect (OIDC), which extends OAuth2 with identity tokens. Together, they form the backbone of modern identity architecture across web apps, mobile apps, SPAs, APIs, and machine-to-machine communication.
+
+For a senior engineer building SaaS products, the challenge is not understanding that OAuth2 exists — it is knowing which flow to deploy in which context, how to store and rotate tokens safely, how to structure authorization (RBAC vs. ABAC) in a microservices architecture, and how to avoid the security pitfalls that have caused real-world breaches at companies like Booking.com, Salesforce, and Microsoft. The January 2025 publication of RFC 9700 codified years of hard-won lessons into updated security best practices, and the emerging OAuth 2.1 specification consolidates the protocol by removing deprecated flows (implicit, ROPC) and mandating PKCE for all clients.
+
+This note covers the full auth stack: OAuth2 grant types and when to use each, OpenID Connect's identity layer, JWT structure and gotchas, token lifecycle management, session strategies, API key patterns, authorization models (RBAC/ABAC), and the most critical security vulnerabilities to defend against.
+
+<Quiz question="OAuth2 is primarily an authentication protocol. True or false?">
+  <Option>True — it verifies user identity via access tokens</Option>
+  <Option correct>False — OAuth2 is an authorization framework; authentication is provided by OpenID Connect (OIDC) on top of it</Option>
+  <Option>True — OAuth2 handles both AuthN and AuthZ</Option>
+  <Option>False — OAuth2 handles neither; it only issues API keys</Option>
+</Quiz>
+
+## Core Concepts
+
+### Authentication vs. Authorization
+
+These are distinct concerns that are frequently conflated:
+
+- **Authentication (AuthN)**: Verifying *who* you are. "Prove your identity." Handled by OIDC, SAML, passwordless, WebAuthn.
+- **Authorization (AuthZ)**: Verifying *what you can do*. "Do you have permission?" Handled by OAuth2, RBAC, ABAC, policy engines.
+
+OAuth2 is an authorization framework. It issues access tokens that represent delegated permissions, not identity. OIDC adds the identity layer by introducing the ID token (a JWT containing user claims like `sub`, `email`, `name`).
+
+### OAuth2 Roles
+
+Four actors in every OAuth2 flow:
+
+| Role | Description | Example |
+|------|-------------|---------|
+| **Resource Owner** | The user who owns the data | End user |
+| **Client** | The app requesting access | Your SaaS frontend |
+| **Authorization Server** | Issues tokens after authentication | Auth0, Keycloak, Okta |
+| **Resource Server** | Hosts the protected API | Your backend API |
+
+### Token Types
+
+| Token | Purpose | Format | Lifetime |
+|-------|---------|--------|----------|
+| **Access Token** | Authorize API calls | Opaque string or JWT | 15-60 min |
+| **Refresh Token** | Obtain new access tokens | Opaque string | 7-90 days |
+| **ID Token** (OIDC) | Convey user identity | JWT (always) | Session-bound |
+| **Authorization Code** | One-time exchange for tokens | Opaque string | 30-60 sec |
+
+## How It Works
+
+### OAuth2 Grant Types: Decision Tree
+
+<Diagram
+  title="OAuth2 Flow Selection"
+  steps={[
+    "Is there a user involved?",
+    "NO → Client Credentials Flow (M2M): microservices, cron jobs, CI/CD",
+    "YES + server-side web app → Authorization Code Flow",
+    "YES + SPA or mobile/native app → Authorization Code Flow + PKCE",
+    "YES + input-constrained device (TV, CLI) → Device Authorization Flow",
+    "YES + backchannel (call center, POS) → CIBA Flow"
+  ]}
+/>
+
+### 1. Authorization Code Flow (with PKCE)
+
+The gold standard for user-facing applications. PKCE (Proof Key for Code Exchange) is now mandatory per OAuth 2.1.
+
+```
+┌──────┐       ┌───────────┐       ┌──────────────────┐       ┌──────────┐
+│ User │──────→│  Client   │──────→│ Auth Server       │──────→│ Resource │
+│      │       │  (App)    │       │ /authorize        │       │ Server   │
+└──────┘       └───────────┘       └──────────────────┘       └──────────┘
+
+Step 1: Client generates code_verifier (random 43-128 chars)
+        and code_challenge = BASE64URL(SHA256(code_verifier))
+
+Step 2: Client redirects user to Auth Server:
+        GET /authorize?
+          response_type=code&
+          client_id=CLIENT_ID&
+          redirect_uri=https://app.com/callback&
+          scope=openid profile email&
+          state=RANDOM_STATE&
+          code_challenge=CHALLENGE&
+          code_challenge_method=S256
+
+Step 3: User authenticates + consents
+Step 4: Auth Server redirects back with authorization code:
+        GET /callback?code=AUTH_CODE&state=RANDOM_STATE
+
+Step 5: Client exchanges code for tokens (back-channel):
+        POST /token
+          grant_type=authorization_code&
+          code=AUTH_CODE&
+          redirect_uri=https://app.com/callback&
+          client_id=CLIENT_ID&
+          code_verifier=ORIGINAL_VERIFIER
+
+Step 6: Auth Server returns access_token, refresh_token, id_token
+```
+
+**Why PKCE matters**: Without PKCE, if an attacker intercepts the authorization code (via redirect URI manipulation, custom scheme hijacking on mobile, or network sniffing), they can exchange it for tokens. PKCE binds the code to the original requester — the attacker cannot produce the correct `code_verifier`.
+
+<WhyPrompt
+  question="Why is PKCE required even when the client secret is present?"
+  answer="Client secrets can be extracted from native apps and SPAs (they are not truly confidential). PKCE provides a cryptographic proof that does not depend on a static secret — the code_verifier is generated fresh per request and never transmitted until exchange. Even if the authorization code is stolen, the attacker cannot produce the original code_verifier, making the code useless."
+/>
+
+### 2. Client Credentials Flow
+
+For machine-to-machine (M2M) communication with no user involved.
+
+```
+POST /token
+  grant_type=client_credentials&
+  client_id=SERVICE_A_ID&
+  client_secret=SERVICE_A_SECRET&
+  scope=api:read api:write
+```
+
+Use cases: microservice-to-microservice calls, cron jobs, CI/CD pipelines, backend batch processing.
+
+**Key consideration**: The client IS the resource owner. There is no user delegation. Scope should be tightly constrained per service identity.
+
+### 3. Device Authorization Flow (RFC 8628)
+
+For devices with limited input (smart TVs, CLIs, IoT):
+
+```
+Step 1: Device requests device code
+        POST /device/code → { device_code, user_code, verification_uri }
+
+Step 2: Device displays: "Go to https://auth.example.com/device
+         and enter code: ABCD-1234"
+
+Step 3: User visits URL on their phone/laptop, enters code, authenticates
+
+Step 4: Device polls /token until user completes auth
+        POST /token
+          grant_type=urn:ietf:params:oauth:grant-type:device_code&
+          device_code=DEVICE_CODE
+```
+
+**Security warning**: Device code phishing is a growing attack vector (2025). Attackers send phishing emails with device codes they generated, tricking users into authorizing attacker-controlled sessions. Mitigation: require user to confirm the device identity, use short-lived device codes, rate-limit polling.
+
+### 4. OpenID Connect (OIDC)
+
+OIDC is a thin identity layer on top of OAuth2. It adds:
+
+- **ID Token**: A JWT containing identity claims (`sub`, `email`, `name`, `iss`, `aud`, `exp`, `nonce`)
+- **UserInfo endpoint**: GET /userinfo with an access token to retrieve full profile
+- **Discovery**: `.well-known/openid-configuration` for auto-discovery of endpoints
+- **Standard scopes**: `openid` (required), `profile`, `email`, `address`, `phone`
+
+**Critical rule**: Always use the `sub` (subject) claim as the user identifier — never `email` or other mutable claims. The mutable claims attack allows account takeover when applications use changeable fields for identity binding.
+
+### JWT Structure and Best Practices
+
+A JWT has three base64url-encoded parts: `header.payload.signature`
+
+```json
+// Header
+{ "alg": "RS256", "typ": "JWT", "kid": "key-id-123" }
+
+// Payload
+{
+  "iss": "https://auth.example.com",
+  "sub": "user-123",
+  "aud": "https://api.example.com",
+  "exp": 1712764800,
+  "iat": 1712761200,
+  "scope": "read:orders write:orders",
+  "jti": "unique-token-id"
+}
+
+// Signature
+RSASHA256(base64UrlEncode(header) + "." + base64UrlEncode(payload), privateKey)
+```
+
+**JWT Gotchas (must-know)**:
+
+<CompareTable
+  items={["alg: none", "alg confusion (HS256 on RS256)", "Missing aud", "Missing iss", "No exp check", "Secrets in payload", "JWTs as sessions"]}
+  dimensions={["Problem", "Mitigation"]}
+  data={[
+    ["Attacker strips signature entirely", "Reject none algorithm; whitelist allowed algorithms"],
+    ["Attacker signs with public key as HMAC secret", "Enforce expected algorithm per key type"],
+    ["Token for Service A accepted by Service B", "Always validate aud matches your service"],
+    ["Token from rogue issuer accepted", "Validate iss against trusted issuer list"],
+    ["Expired tokens accepted indefinitely", "Always check exp with clock skew tolerance (≤30s)"],
+    ["JWTs are base64-encoded, not encrypted", "Never put sensitive data in JWT claims"],
+    ["Cannot revoke individual JWTs", "Keep access tokens short-lived; use refresh token rotation"]
+  ]}
+/>
+
+**Signing algorithm choice**:
+- **RS256** (asymmetric): Auth server signs with private key, resource servers verify with public key. Best for distributed systems — resource servers never need the private key.
+- **HS256** (symmetric): Single shared secret. Only use when the signer and verifier are the same system.
+- **ES256** (ECDSA): Smaller keys than RSA, similar security. Growing adoption.
+
+## Practical Applications
+
+### Token Storage Strategies
+
+| Environment | Recommended Storage | Avoid |
+|-------------|-------------------|-------|
+| Server-side web app | Server-side session (access token never reaches browser) | — |
+| SPA | HttpOnly, Secure, SameSite=Strict cookie (BFF pattern) | localStorage, sessionStorage |
+| Mobile (iOS) | Keychain | UserDefaults, plain files |
+| Mobile (Android) | EncryptedSharedPreferences / Keystore | SharedPreferences |
+| CLI tools | OS credential store (keyring) | Plain text config files |
+
+**The Backend-for-Frontend (BFF) pattern** is the recommended approach for SPAs: the SPA communicates with a thin backend that holds tokens in server-side sessions and proxies API calls. The browser only sees an HttpOnly session cookie — never a raw access token.
+
+<WhyPrompt
+  question="Why does storing tokens in localStorage create an XSS vulnerability even if the token is short-lived?"
+  answer="Any JavaScript running on the page — including third-party analytics scripts, injected ads, or XSS payloads — can read localStorage. A 15-minute access token is plenty of time for an attacker to exfiltrate it, use it, and cause harm. HttpOnly cookies are inaccessible to JavaScript by definition, which eliminates this entire attack surface. The BFF pattern goes further: the browser never receives the token at all."
+/>
+
+### Refresh Token Rotation
+
+```
+1. Client uses refresh_token_1 to get new access token
+2. Auth server returns new access_token AND refresh_token_2
+3. Auth server invalidates refresh_token_1
+4. If refresh_token_1 is ever used again → REUSE DETECTED
+   → Revoke entire token family (all refresh tokens for that grant)
+   → Force re-authentication
+```
+
+This is critical for detecting token theft. If an attacker steals a refresh token and both the attacker and legitimate user attempt to use it, the reuse detection triggers a security response.
+
+### Session Management Patterns
+
+| Pattern | How it works | Best for |
+|---------|-------------|----------|
+| **Stateful sessions** | Server stores session data, client holds session ID cookie | Traditional web apps, when you need instant revocation |
+| **Stateless (JWT)** | All data in the token, no server state | Microservices, API gateways |
+| **Hybrid** | Short-lived JWT + server-side refresh tracking | Best of both worlds |
+
+**For SaaS applications**, the hybrid approach is typically best: short-lived JWTs (15 min) for API authorization (avoiding per-request DB lookups) combined with server-tracked refresh tokens (enabling revocation and rotation).
+
+### API Key Strategies
+
+API keys are not OAuth2, but they coexist in real systems:
+
+| Use Case | Mechanism | Notes |
+|----------|-----------|-------|
+| Public API rate limiting | API key in header | Not a security boundary — identifies the caller for quotas |
+| Server-to-server auth | API key + secret | Acceptable for simple integrations; prefer OAuth2 client credentials for complex ones |
+| User-scoped API access | Personal access tokens (PATs) | Scoped, revocable; store hashed (SHA-256) in DB |
+
+**Rule of thumb**: API keys identify the calling application. OAuth2 tokens represent delegated user authorization. Do not use API keys where you need user-level permissions.
+
+### RBAC vs. ABAC
+
+**Role-Based Access Control (RBAC)**:
+```
+User → Role → Permissions
+alice → admin → [create, read, update, delete]
+bob → viewer → [read]
+```
+
+- Simple to implement and audit
+- Struggles at scale: "role explosion" when you need fine-grained control
+- Works well when access patterns are static and predictable
+
+**Attribute-Based Access Control (ABAC)**:
+```
+IF user.department == "engineering"
+   AND resource.classification != "restricted"
+   AND environment.time BETWEEN 09:00 AND 18:00
+   AND user.clearance_level >= resource.required_clearance
+THEN allow
+```
+
+- Dynamic, context-aware access decisions
+- Handles complex multi-tenant, multi-attribute scenarios
+- Higher implementation and operational complexity
+- Policy engines: OPA (Open Policy Agent), Cedar (AWS), Casbin
+
+**Practical recommendation for SaaS**: Start with RBAC for coarse-grained access (tenant admin, member, viewer). Layer ABAC on top for fine-grained, context-dependent rules (e.g., "can only access records in their own region during business hours"). This hybrid approach is the industry standard.
+
+<CompareTable
+  items={["RBAC", "ABAC", "Hybrid (RBAC + ABAC)"]}
+  dimensions={["How it works", "Strengths", "Weaknesses", "Best for"]}
+  data={[
+    ["User → Role → Permissions", "Simple, auditable, easy to implement", "Role explosion at scale; can't handle dynamic context", "Static permission sets, small teams, predictable access patterns"],
+    ["Policy: if user.attr AND resource.attr AND env.attr THEN allow", "Dynamic, context-aware, fine-grained", "Complex to implement and audit; requires policy engine", "Multi-tenant systems, compliance-heavy, time/region constraints"],
+    ["RBAC base + ABAC overlay for context rules", "Simple base + flexible exceptions", "More complexity than pure RBAC", "SaaS products with a few roles but complex per-resource rules"]
+  ]}
+/>
+
+<Quiz question="Your multi-tenant SaaS needs: 3 roles (admin/member/viewer) AND a rule that members can only edit records in their own region during business hours. What authorization approach fits best?">
+  <Option>Pure RBAC with 6 roles: member-region-a-daytime, member-region-b-daytime, etc.</Option>
+  <Option>Pure ABAC — replace all roles with attribute policies</Option>
+  <Option correct>Hybrid: RBAC for the base roles, ABAC policy overlay for the region + time constraint</Option>
+  <Option>Application-level if/else checks in each service</Option>
+</Quiz>
+
+### Authorization in Microservices
+
+```
+                    ┌──────────────┐
+                    │  API Gateway │ ← Validates JWT signature + exp
+                    │              │   Extracts claims
+                    └──────┬───────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+        ┌─────▼──┐  ┌─────▼──┐  ┌─────▼──┐
+        │ Svc A  │  │ Svc B  │  │ Svc C  │
+        │        │  │        │  │        │
+        │ RBAC   │  │ ABAC   │  │ OPA    │
+        │ check  │  │ check  │  │ policy │
+        └────────┘  └────────┘  └────────┘
+```
+
+**Pattern**: Gateway handles authentication (JWT validation). Individual services handle authorization (permission checks against their own domain rules). This separates concerns and allows each service to evolve its authorization model independently.
+
+**Token propagation**: Forward the JWT downstream. Do NOT re-authenticate between services. For service-to-service calls that aren't on behalf of a user, use client credentials with service-specific scopes.
+
+## Key Trade-offs
+
+| Decision | Option A | Option B | Guidance |
+|----------|----------|----------|----------|
+| Token format | JWT (stateless) | Opaque (stateful) | JWT for microservices scale; opaque when you need instant revocation |
+| Token lifetime | Short (5 min) | Long (1 hour) | Shorter = more secure, more refresh overhead. 15 min is a good default. |
+| Session storage | Cookie-based | Token-based | Cookies for web (HttpOnly, Secure); tokens for APIs and mobile |
+| AuthZ model | RBAC | ABAC | RBAC for simplicity; ABAC when you need dynamic/contextual rules |
+| Auth server | Managed (Auth0, Okta) | Self-hosted (Keycloak) | Managed for speed-to-market; self-hosted for data sovereignty/cost control |
+| SPA auth | BFF pattern | Direct PKCE | BFF is more secure (tokens never in browser); direct PKCE is simpler |
+
+## Further Reading
+
+- [OAuth 2.0 Security Best Practices (RFC 9700)](https://datatracker.ietf.org/doc/html/rfc9700) — The canonical security reference, published January 2025
+- [OAuth 2.1 Draft Specification](https://oauth.net/2.1/) — Consolidated spec removing deprecated flows
+- [Auth0: Which OAuth 2.0 Flow Should I Use?](https://auth0.com/docs/get-started/authentication-and-authorization-flow/which-oauth-2-0-flow-should-i-use) — Decision tree for flow selection
+- [Doyensec: Common OAuth Vulnerabilities](https://blog.doyensec.com/2025/01/30/oauth-common-vulnerabilities.html) — Detailed attack taxonomy
+- [PortSwigger: OAuth 2.0 Authentication Vulnerabilities](https://portswigger.net/web-security/oauth) — Hands-on labs for each vulnerability
+- [Oso: RBAC vs ABAC vs PBAC](https://www.osohq.com/learn/rbac-vs-abac-vs-pbac) — Authorization model comparison
+- [WorkOS: OAuth Common Attacks](https://workos.com/blog/oauth-common-attacks-and-how-to-prevent-them) — Practical defense guide
+
+## Cheatsheet
+
+**Flow Selection Quick Reference**:
+- Server-side web app → Authorization Code
+- SPA → Authorization Code + PKCE (via BFF preferred)
+- Mobile/native → Authorization Code + PKCE
+- M2M / microservice → Client Credentials
+- Smart TV / CLI → Device Authorization Flow
+- No browser at all → CIBA
+
+**JWT Validation Checklist**:
+- [ ] Verify signature with correct algorithm (whitelist, don't blacklist)
+- [ ] Check `exp` (with ≤30s clock skew)
+- [ ] Validate `iss` against trusted issuers
+- [ ] Validate `aud` matches your service
+- [ ] Check `nbf` (not before) if present
+- [ ] Reject `alg: none`
+- [ ] Use `sub` for identity (never mutable claims like `email`)
+
+**Token Lifetime Defaults**:
+- Access token: 15 minutes
+- Refresh token: 7-14 days (with rotation)
+- Authorization code: 30-60 seconds
+- ID token: session-bound
+
+**Security Non-Negotiables**:
+- PKCE on every authorization code flow
+- Exact `redirect_uri` matching (no wildcards, no partial paths)
+- `state` parameter on every authorization request
+- Refresh token rotation with reuse detection
+- HttpOnly + Secure + SameSite=Strict for cookies
+- Store refresh tokens hashed (SHA-256) server-side
+- Never store tokens in localStorage
+
+**RBAC vs ABAC Decision**:
+- Few roles, static permissions → RBAC
+- Need time/location/resource-attribute conditions → ABAC
+- Multi-tenant SaaS → Hybrid (RBAC base + ABAC overlay)
+
+**Authorization in Microservices**:
+- Gateway: validate JWT, extract claims
+- Service: enforce domain-specific permissions
+- Service-to-service: client credentials, not user tokens
+- Propagate user context via JWT, not re-authentication

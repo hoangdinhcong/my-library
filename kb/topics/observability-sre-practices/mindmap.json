@@ -1,0 +1,105 @@
+{
+  "nodes": [
+    { "id": "observability-sre", "label": "Observability & SRE", "group": "core" },
+
+    { "id": "logs", "label": "Logs", "group": "pillars" },
+    { "id": "metrics", "label": "Metrics", "group": "pillars" },
+    { "id": "traces", "label": "Traces", "group": "pillars" },
+
+    { "id": "opentelemetry", "label": "OpenTelemetry", "group": "instrumentation" },
+    { "id": "otel-sdk", "label": "OTel SDK", "group": "instrumentation" },
+    { "id": "otel-collector", "label": "OTel Collector", "group": "instrumentation" },
+    { "id": "genai-semconv", "label": "GenAI Semantic Conventions", "group": "instrumentation" },
+    { "id": "otlp-protocol", "label": "OTLP Protocol", "group": "instrumentation" },
+    { "id": "auto-instrumentation", "label": "Auto-Instrumentation", "group": "instrumentation" },
+
+    { "id": "lgtm-stack", "label": "LGTM Stack", "group": "stack" },
+    { "id": "prometheus", "label": "Prometheus", "group": "stack" },
+    { "id": "grafana", "label": "Grafana", "group": "stack" },
+    { "id": "loki", "label": "Loki", "group": "stack" },
+    { "id": "tempo", "label": "Tempo", "group": "stack" },
+    { "id": "mimir", "label": "Mimir", "group": "stack" },
+    { "id": "alertmanager", "label": "Alertmanager", "group": "stack" },
+
+    { "id": "sli-slo-sla", "label": "SLI / SLO / SLA", "group": "sre" },
+    { "id": "error-budgets", "label": "Error Budgets", "group": "sre" },
+    { "id": "burn-rate-alerting", "label": "Burn Rate Alerting", "group": "sre" },
+    { "id": "toil-reduction", "label": "Toil Reduction", "group": "sre" },
+    { "id": "progressive-rollouts", "label": "Progressive Rollouts", "group": "sre" },
+    { "id": "capacity-planning", "label": "Capacity Planning", "group": "sre" },
+
+    { "id": "llm-observability", "label": "LLM Observability", "group": "ai" },
+    { "id": "langfuse", "label": "Langfuse", "group": "ai" },
+    { "id": "agent-trace-debugging", "label": "Agent Trace Debugging", "group": "ai" },
+    { "id": "token-cost-tracking", "label": "Token Cost Tracking", "group": "ai" },
+    { "id": "model-drift-detection", "label": "Model Drift Detection", "group": "ai" },
+    { "id": "openllmetry", "label": "OpenLLMetry", "group": "ai" },
+
+    { "id": "incident-management", "label": "Incident Management", "group": "incident" },
+    { "id": "severity-classification", "label": "Severity Classification", "group": "incident" },
+    { "id": "incident-commander", "label": "Incident Commander", "group": "incident" },
+    { "id": "blameless-postmortems", "label": "Blameless Postmortems", "group": "incident" },
+    { "id": "runbooks", "label": "Runbooks", "group": "incident" },
+
+    { "id": "red-method", "label": "RED Method", "group": "methods" },
+    { "id": "use-method", "label": "USE Method", "group": "methods" },
+    { "id": "trace-sampling", "label": "Trace Sampling", "group": "methods" },
+    { "id": "five-whys", "label": "Five Whys", "group": "methods" }
+  ],
+  "edges": [
+    { "source": "observability-sre", "target": "logs" },
+    { "source": "observability-sre", "target": "metrics" },
+    { "source": "observability-sre", "target": "traces" },
+    { "source": "observability-sre", "target": "opentelemetry" },
+    { "source": "observability-sre", "target": "sli-slo-sla" },
+    { "source": "observability-sre", "target": "incident-management" },
+    { "source": "observability-sre", "target": "llm-observability" },
+    { "source": "observability-sre", "target": "red-method" },
+    { "source": "observability-sre", "target": "use-method" },
+
+    { "source": "logs", "target": "loki" },
+    { "source": "metrics", "target": "prometheus" },
+    { "source": "traces", "target": "tempo" },
+
+    { "source": "opentelemetry", "target": "otel-sdk" },
+    { "source": "opentelemetry", "target": "otel-collector" },
+    { "source": "opentelemetry", "target": "genai-semconv" },
+    { "source": "opentelemetry", "target": "otlp-protocol" },
+    { "source": "otel-sdk", "target": "auto-instrumentation" },
+    { "source": "otel-collector", "target": "lgtm-stack" },
+
+    { "source": "lgtm-stack", "target": "prometheus" },
+    { "source": "lgtm-stack", "target": "grafana" },
+    { "source": "lgtm-stack", "target": "loki" },
+    { "source": "lgtm-stack", "target": "tempo" },
+    { "source": "lgtm-stack", "target": "mimir" },
+    { "source": "prometheus", "target": "alertmanager" },
+    { "source": "grafana", "target": "alertmanager" },
+
+    { "source": "sli-slo-sla", "target": "error-budgets" },
+    { "source": "error-budgets", "target": "burn-rate-alerting" },
+    { "source": "sli-slo-sla", "target": "toil-reduction" },
+    { "source": "sli-slo-sla", "target": "progressive-rollouts" },
+    { "source": "sli-slo-sla", "target": "capacity-planning" },
+    { "source": "burn-rate-alerting", "target": "alertmanager" },
+
+    { "source": "llm-observability", "target": "langfuse" },
+    { "source": "llm-observability", "target": "agent-trace-debugging" },
+    { "source": "llm-observability", "target": "token-cost-tracking" },
+    { "source": "llm-observability", "target": "model-drift-detection" },
+    { "source": "llm-observability", "target": "openllmetry" },
+    { "source": "openllmetry", "target": "genai-semconv" },
+    { "source": "agent-trace-debugging", "target": "traces" },
+
+    { "source": "incident-management", "target": "severity-classification" },
+    { "source": "incident-management", "target": "incident-commander" },
+    { "source": "incident-management", "target": "blameless-postmortems" },
+    { "source": "incident-management", "target": "runbooks" },
+    { "source": "blameless-postmortems", "target": "five-whys" },
+    { "source": "alertmanager", "target": "incident-management" },
+
+    { "source": "red-method", "target": "metrics" },
+    { "source": "use-method", "target": "metrics" },
+    { "source": "trace-sampling", "target": "traces" }
+  ]
+}

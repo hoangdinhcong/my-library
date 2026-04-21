@@ -1,0 +1,85 @@
+---
+title: "EQ for Engineering Leadership — Interactive Lesson"
+topic: "emotional-intelligence-leadership"
+domain: "career"
+---
+
+## Exercise 1: Identifying the EQ Component
+
+<Quiz question="A staff engineer notices their heart rate spike when a colleague challenges their architecture proposal in a design review. They pause, take a breath, and say 'That's an interesting point -- let me think through your concern.' Which EQ component is most directly at work?">
+  <Option>Empathy -- they are modeling their colleague's perspective</Option>
+  <Option>Social Skills -- they are managing the group dynamic</Option>
+  <Option correct>Self-Regulation -- they chose a deliberate response instead of reacting defensively</Option>
+  <Option>Self-Awareness -- they noticed the physical sensation</Option>
+</Quiz>
+
+## Exercise 2: The Amygdala Hijack
+
+<Quiz question="Which of the following is the most effective first step when you notice signs of an amygdala hijack during a heated Slack thread (chest tight, urge to fire back immediately)?">
+  <Option>Write a detailed response explaining why you are right</Option>
+  <Option>Escalate the thread to your manager so they can mediate</Option>
+  <Option>Close the tab and ignore the thread until tomorrow</Option>
+  <Option correct>Name what you are feeling internally, then buy time -- 'Let me think on this and get back to you'</Option>
+</Quiz>
+
+## Exercise 3: Code Review Feedback Quality
+
+<Scenario
+  title="The Defensive Author"
+  context="You leave a code review comment: 'This approach will cause performance issues at scale. Rewrite using a connection pool.' The author replies: 'This works fine in local tests. I think you're overthinking it.' You feel a flash of frustration."
+>
+  <Decision option="Reply immediately: 'Local tests don't reflect production load. This is a blocking issue -- please fix it.'">
+    <Outcome type="negative">
+      Technically you may be correct, but the blunt tone triggers defensiveness. The author now feels attacked rather than helped. This escalates into a back-and-forth that slows the review and damages trust. You addressed the code but missed the person.
+    </Outcome>
+  </Decision>
+  <Decision option="Pause, then reply: 'Good point that it passes local tests. Can I share some load data that might be useful context? Happy to jump on a quick call if that's easier than async.'">
+    <Outcome type="positive">
+      You acknowledge their perspective (cognitive empathy), share your reasoning with data rather than authority, and offer a collaborative path. This de-escalates the situation, maintains trust, and is far more likely to result in the change being made well -- and the author learning something.
+    </Outcome>
+  </Decision>
+  <Decision option="Approve the PR to avoid conflict and mention it at the next architecture sync instead.">
+    <Outcome type="negative">
+      This is ruinous empathy -- avoiding short-term discomfort at the cost of a real production risk. You failed the team's standards and missed an opportunity to grow the engineer. Radical Candor requires both care AND challenge.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Applying the SBI Framework
+
+<Quiz question="A junior engineer regularly goes quiet during sprint planning and never raises blockers until they are critical. You want to address this in your 1:1. Which of these is the best SBI-structured feedback opener?">
+  <Option correct>"In our last three sprint plannings, you haven't raised any concerns, and twice I only heard about blockers after they had already delayed the sprint -- which puts the team in a reactive position. Can you help me understand what's going on?"</Option>
+  <Option>"You need to speak up more in meetings. It's causing problems for the team."</Option>
+  <Option>"I've noticed you seem a bit disengaged lately. Is everything okay personally?"</Option>
+  <Option>"The team has been struggling with late-surfacing blockers. What do you think the cause is?"</Option>
+</Quiz>
+
+## Exercise 5: SCARF Diagnosis
+
+<Scenario
+  title="The Resistant Senior"
+  context="Your team is migrating to a new CI/CD pipeline. You announce the switch in the team channel with a clear timeline, emphasizing it's already decided. Your most experienced engineer -- who has run the old system for 3 years -- starts pushback in the thread, questioning every technical detail. In a 1:1, they seem uncharacteristically irritable."
+>
+  <Decision option="Address their technical concerns point by point in the thread to show the decision is well-reasoned.">
+    <Outcome type="negative">
+      You're solving the surface issue (technical questions) while missing the root cause. The real threat is likely to their Autonomy (no input on a system they own) and Status (their 3 years of expertise feels dismissed). Winning the technical argument doesn't resolve the SCARF threat.
+    </Outcome>
+  </Decision>
+  <Decision option="In the 1:1, acknowledge their deep ownership of the system and ask: 'I want to make sure your expertise shapes how we do this migration. What concerns do you have that I might have missed?'">
+    <Outcome type="positive">
+      You address the SCARF threats directly: you restore their Status (expert whose input matters) and Autonomy (they have a real role in the migration). The technical concerns will likely dissolve or become productive contributions once the underlying threat is acknowledged. This is cognitive empathy in action.
+    </Outcome>
+  </Decision>
+  <Decision option="Let it play out -- senior engineers need to learn to accept top-down decisions.">
+    <Outcome type="negative">
+      Ignoring unaddressed SCARF threats causes them to fester. A resistant senior engineer will slow down the migration through passive non-cooperation, create a negative team dynamic, and may eventually disengage or leave. The cost of a 20-minute empathetic 1:1 is far lower than the cost of this outcome.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Influence Without Authority
+
+<TeachBack
+  concept="Influence Without Authority"
+  referenceAnswer="Influence without authority is the ability to shape decisions and behaviors without relying on positional power. For senior engineers, it's built through: technical credibility (consistent good judgment, publicly owning mistakes), teaching rather than telling (explaining reasoning so others learn), asking powerful questions that guide thinking rather than dictating answers, building relationships before you need them, using data to support proposals, and making others more successful. The currency is trust plus clarity -- people follow those they trust and who make the path forward clear."
+/>

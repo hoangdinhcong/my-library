@@ -1,0 +1,67 @@
+---
+title: "RAG: Retrieval-Augmented Generation — Interactive Lesson"
+topic: "rag-retrieval-augmented-generation"
+domain: "ai-engineering"
+---
+
+## Exercise 1: The RAG Triad
+
+<Quiz question="What happens to overall system accuracy when each of 3 RAG pipeline stages operates at 95% accuracy?">
+  <Option>Stays at 95% — stages are independent</Option>
+  <Option>Drops to 90% — one stage dominates</Option>
+  <Option correct>Drops to ~81% — errors compound multiplicatively</Option>
+  <Option>Drops to 57% — three independent failure points</Option>
+</Quiz>
+
+## Exercise 2: Chunking Strategy Selection
+
+<Scenario title="Choosing a Chunking Strategy" context="You are building a RAG system over a large codebase of Python files mixed with Markdown documentation. A colleague suggests fixed-size chunking with 512 tokens since it's simple. You need to decide on the best approach.">
+  <Decision option="Use fixed-size chunking (512 tokens, 10% overlap)">
+    <Outcome type="suboptimal">Fixed-size chunking will split code functions in the middle, breaking semantic units. Documentation will have paragraphs split arbitrarily. Retrieval will return partial code snippets that lack context. This works as a quick prototype but hurts production quality significantly for structured content.</Outcome>
+  </Decision>
+  <Decision option="Use document-aware chunking that respects code block and Markdown header boundaries">
+    <Outcome type="correct">Document-aware chunking keeps functions and classes intact, splits documentation at heading boundaries, and preserves tables and code blocks as units. This directly maps to how developers think about the codebase and dramatically improves retrieval precision for technical content.</Outcome>
+  </Decision>
+  <Decision option="Use semantic chunking based on embedding similarity">
+    <Outcome type="suboptimal">Semantic chunking works well for natural language but is expensive (requires embedding every sentence) and may not respect code syntax boundaries. It would mix prose and code in unintuitive ways. Better for pure documentation, not mixed codebases.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 3: Retrieval Architecture
+
+<Quiz question="Why is hybrid search (dense + sparse) consistently better than pure vector search for production RAG systems?">
+  <Option>Hybrid search is faster because it parallelizes retrieval</Option>
+  <Option correct>Dense search captures semantic meaning while sparse (BM25) catches exact terms, acronyms, and rare tokens that embeddings may miss — each covers the other's blind spots</Option>
+  <Option>Hybrid search reduces embedding costs by using BM25 for most queries</Option>
+  <Option>Sparse search is more accurate than dense search for all query types</Option>
+</Quiz>
+
+## Exercise 4: Query Transformation
+
+<Scenario title="HyDE vs. Direct Search" context="Your RAG system answers questions about medical research papers. Users ask questions like 'What are the side effects of drug X?' but your documents are written in academic style: 'Adverse events observed in clinical trials included...'. Retrieval quality is poor because of this vocabulary mismatch.">
+  <Decision option="Apply HyDE: ask the LLM to generate a hypothetical answer, then use that as the search query">
+    <Outcome type="correct">HyDE generates text that looks like a medical paper answer, bridging the vocabulary gap. The search now compares document-style text against document-style text instead of question-style against document-style. This is the exact problem HyDE was designed to solve and typically gives a significant retrieval lift in domain-specific settings.</Outcome>
+  </Decision>
+  <Decision option="Add keyword expansion: extract medical terms from the query and add synonyms">
+    <Outcome type="suboptimal">Keyword expansion helps but requires a medical ontology/thesaurus and still operates at term-level. It doesn't capture the full stylistic gap between questions and academic prose. Better than nothing, but HyDE is more systematic for this class of problem.</Outcome>
+  </Decision>
+  <Decision option="Fine-tune the embedding model on your medical corpus">
+    <Outcome type="suboptimal">Fine-tuning the embedding model is the most powerful long-term fix — it teaches the model domain-specific semantic similarity. However, it requires labeled pairs, GPU compute, and ongoing maintenance. HyDE is a simpler first step that can deliver significant gains without infrastructure investment.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5: Reranking Pipeline
+
+<Quiz question="What is the correct production retrieval pipeline order for a high-quality RAG system?">
+  <Option>Cross-encoder rerank (top 5) → vector search (full corpus) → LLM generation</Option>
+  <Option>BM25 search only → LLM generation (vector search is too slow)</Option>
+  <Option correct>Hybrid search (retrieve 20-50 candidates) → cross-encoder rerank (top 5-10) → LLM generation</Option>
+  <Option>Vector search → LLM generation → post-hoc reranking of answers</Option>
+</Quiz>
+
+## Exercise 6: RAG Evaluation
+
+<TeachBack
+  concept="RAGAS Evaluation Metrics"
+  referenceAnswer="RAGAS provides four key metrics for evaluating RAG systems without needing manual labels for every answer. Faithfulness measures whether the claims in the generated answer are actually supported by the retrieved context (supported_claims / total_claims) — this catches hallucinations where the LLM adds information not in the retrieved chunks. Answer Relevancy measures whether the answer addresses the question, using cosine similarity between the original question and synthetic questions generated from the answer. Context Precision measures whether the relevant chunks are ranked higher than irrelevant ones. Context Recall measures whether all the information needed to answer was actually retrieved, comparing against a ground truth answer. Together, these four metrics let you diagnose which part of your pipeline is failing: low Context Recall means retrieval is missing relevant docs; low Faithfulness means the LLM is hallucinating even when given the right context."
+/>

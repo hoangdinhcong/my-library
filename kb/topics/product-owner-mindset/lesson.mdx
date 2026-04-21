@@ -1,0 +1,84 @@
+---
+title: "Product Owner Mindset — Lesson"
+topic: "product-owner-mindset"
+domain: "career"
+---
+
+## Exercise 1: Outcomes vs. Outputs
+
+<Quiz question="Your sprint review shows 10 stories completed and velocity at an all-time high. Which additional data point is most critical before declaring the sprint a success?">
+  <Option>The number of pull requests merged during the sprint</Option>
+  <Option>Whether every story met its acceptance criteria</Option>
+  <Option correct>Whether the sprint goal moved the target user behavior metric</Option>
+  <Option>The total story points delivered vs. estimated</Option>
+</Quiz>
+
+<Quiz question="A product team ships a redesigned onboarding flow in Q1. Three weeks later, the PM reports: '4,200 users completed onboarding, up from 3,100.' What outcome metric is missing before this can be called a success?">
+  <Option>The total number of sign-ups in Q1</Option>
+  <Option correct>Day-7 and Day-30 retention for users who went through the new onboarding vs. the old one</Option>
+  <Option>Whether the redesign was delivered on time and on budget</Option>
+  <Option>How many support tickets were filed during rollout</Option>
+</Quiz>
+
+---
+
+## Exercise 2: Prioritization Framework Selection
+
+<Scenario
+  title="The Backlog Triage"
+  context="You are a tech lead joining a sprint planning session. The backlog contains 40 items. The team has capacity for 5. Three candidates are debated: (A) AI-powered search — affects all 8,000 users, high impact, 4 person-weeks effort. (B) SSO login — affects 15 enterprise accounts (200 users), contract renewal deadline in 6 weeks, 1 person-week effort. (C) Mobile push notifications — affects top 500 power users, medium impact, 2 person-weeks effort. The PM wants to use ICE to score all three quickly."
+>
+  <Decision>Use ICE to score all three items and pick the highest scorer.</Decision>
+  <Outcome>Risky. ICE has no reach dimension, so it cannot distinguish between a feature that affects 200 users vs. 8,000 users. More importantly, ICE misses time-criticality entirely — the SSO deadline (B) could lose a contract if missed. Use RICE for comparing items by audience size, and overlay WSJF to surface the contract deadline before it becomes a crisis.</Outcome>
+
+  <Decision>Use RICE for a fair quantitative comparison, then flag the SSO item's time sensitivity separately.</Decision>
+  <Outcome>Good approach. RICE scores: (A) AI Search = (8000 x 2 x 0.8) / 4 = 3200. (B) SSO = (200 x 3 x 1.0) / 1 = 600. (C) Push = (500 x 1.5 x 0.8) / 2 = 300. RICE ranks AI Search first, but SSO's contract deadline makes its Cost of Delay extremely high. The right call is: ship SSO now (it's small and time-critical), then start AI Search.</Outcome>
+
+  <Decision>Skip scoring and defer all three to next sprint to gather more data first.</Decision>
+  <Outcome>Wrong. The SSO contract deadline does not wait. Deferral IS a decision — it defaults to losing the renewal. "Not deciding" has a cost of delay. Use available data to decide now; you can always revisit if significant new information emerges.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 3: One-Way vs. Two-Way Doors
+
+<Quiz question="Your team is debating whether to migrate from REST to GraphQL for your public API. Existing mobile apps and third-party integrations use the current REST endpoints. How should this decision be treated?">
+  <Option>Two-way door — just ship it and roll back if needed</Option>
+  <Option correct>One-way door — public API contracts are hard to break once external developers depend on them</Option>
+  <Option>Two-way door — because you can keep REST endpoints running in parallel indefinitely</Option>
+  <Option>One-way door only if more than 10 third-party integrations exist</Option>
+</Quiz>
+
+<Quiz question="A developer suggests switching the team's internal PR review tool from GitHub to GitLab. Nobody outside the team depends on this choice. How should the PO treat this decision?">
+  <Option correct>Two-way door — internal tooling is reversible and should be decided fast to avoid analysis paralysis</Option>
+  <Option>One-way door — tooling migrations always create legacy costs</Option>
+  <Option>One-way door — because the team will build habits around whatever tool is chosen</Option>
+  <Option>Two-way door only after a formal cost-benefit analysis</Option>
+</Quiz>
+
+---
+
+## Exercise 4: Stakeholder Management
+
+<Scenario
+  title="Conflicting Stakeholder Demands"
+  context="Your team is 3 weeks into a sprint. A VP of Sales escalates directly to you (a developer): 'We need a white-label export feature by next Friday — I promised it to our biggest prospect. This is a $200K deal.' The feature is not in the current sprint, and your PO is on a flight for 6 hours. It would take at least 10 days of dev work."
+>
+  <Decision>Start building the feature immediately to show responsiveness and protect the deal.</Decision>
+  <Outcome>Wrong. You have just enabled the Stakeholder Puppet anti-pattern by letting the loudest voice bypass the backlog process. Even if the intent is good, this breaks the sprint boundary, creates scope creep, and sets a precedent that escalation wins over process. Wait for your PO and bring the data: 10 days of effort, what needs to drop, what the trade-off is.</Outcome>
+
+  <Decision>Tell the VP you cannot help and to wait until the PO is available.</Decision>
+  <Outcome>Partially right on boundaries, but too abrupt. A better response: "I hear you — a $200K deal is significant. I cannot commit dev capacity without the PO's input. I'll brief them the moment they land (6 hours) and we will evaluate the trade-off. In the meantime, can you share the exact prospect requirements so we can assess scope accurately?" You hold the boundary while demonstrating urgency and care.</Outcome>
+
+  <Decision>Acknowledge the urgency, gather the spec, and prepare a trade-off analysis for when your PO lands — do not start building.</Decision>
+  <Outcome>Best approach. You respect the process, protect the sprint, and give your PO the information they need to make a fast, data-driven decision: feature scope, effort estimate, what would be displaced, and deal value. The PO decides, not you and not the VP. This is product-minded behavior — you own the information, not the decision.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 5: TeachBack — Opportunity vs. Solution
+
+<TeachBack
+  concept="Distinguishing Opportunities from Solutions in an Opportunity Solution Tree"
+  referenceAnswer="An opportunity is a customer need, pain point, or desire that can be addressed by multiple different solutions. A solution is a specific mechanism for addressing an opportunity. The key test: if you can only think of one way to address it, you are probably looking at a solution disguised as an opportunity. For example, 'users struggle to find past conversations' is an opportunity — it could be solved by search, smart folders, tagging, or AI summarization. 'Add a search bar' is a solution. OSTs require opportunities at the middle layer because they force you to explore the solution space before committing, reducing the risk of building the wrong thing."
+/>

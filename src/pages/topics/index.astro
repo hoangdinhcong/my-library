@@ -1,0 +1,25 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { AppShell } from '@/components/layout/AppShell';
+import { TopicGrid } from '@/components/topics/TopicGrid';
+import { getCollection } from 'astro:content';
+
+const allTopics = await getCollection('topics');
+const topicData = allTopics.map(t => ({
+  slug: t.id.replace(/\/(article|note)$/, ''),
+  title: t.data.title,
+  domain: t.data.domain,
+  tags: t.data.tags,
+  status: t.data.status,
+  excerpt: '', // will be filled from note content in Plan 3
+}));
+
+const domainCount = new Set(topicData.map(t => t.domain)).size;
+---
+<BaseLayout title="Topics">
+  <AppShell currentPath="/topics" client:load>
+    <div class="mx-auto animate-screen-in" style="max-width: 1200px; padding: 32px 40px;">
+      <TopicGrid topics={topicData} totalCount={allTopics.length} domainCount={domainCount} client:load />
+    </div>
+  </AppShell>
+</BaseLayout>

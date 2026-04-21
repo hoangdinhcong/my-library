@@ -1,0 +1,304 @@
+---
+title: "Terraform & Infrastructure as Code (IaC)"
+domain: "devops"
+tags: [terraform, iac, infrastructure-as-code, hcl, aws, devops, cloud, provisioning, state-management]
+created: "2026-03-20"
+updated: "2026-04-12"
+sources:
+  - "https://developer.hashicorp.com/terraform"
+  - "https://developer.hashicorp.com/terraform/language/backend/s3"
+  - "https://developer.hashicorp.com/terraform/language/expressions/dynamic-blocks"
+  - "https://spacelift.io/blog/terraform-best-practices"
+  - "https://www.runatlantis.io/"
+  - "https://aws.amazon.com/blogs/machine-learning/deploy-and-manage-machine-learning-pipelines-with-terraform-using-amazon-sagemaker/"
+connections:
+  - "ci-cd-pipelines"
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "system-design-ai-systems"
+status: "draft"
+---
+
+## Tổng quan
+
+Terraform là công cụ Infrastructure as Code (IaC) mã nguồn mở do HashiCorp tạo ra, cho phép bạn định nghĩa, cung cấp và quản lý hạ tầng cloud bằng ngôn ngữ cấu hình khai báo gọi là HCL (HashiCorp Configuration Language). Thay vì click qua giao diện cloud console hoặc viết script mệnh lệnh, bạn mô tả trạng thái mong muốn -- VPC, subnet, EC2 instance, Kubernetes cluster, DNS record -- và Terraform tìm ra các API call cần thiết để biến thực tế khớp với khai báo của bạn. Đây là sự chuyển đổi mô hình tương tự như Dockerfile mang lại cho việc đóng gói ứng dụng: hạ tầng có thể tái tạo, kiểm soát phiên bản, và review được.
+
+<WhyPrompt
+  question="Tại sao Infrastructure as Code quan trọng hơn click-ops trên cloud console?"
+  answer="Thay đổi trên console không thể audit, không thể tái tạo chính xác, và âm thầm bị drift theo thời gian. IaC làm cho hạ tầng có thể kiểm tra, test được, và idempotent -- cùng một config apply nhiều lần cho ra cùng kết quả, cho phép CI/CD đáng tin cậy cho hạ tầng giống như cho code ứng dụng."
+/>
+
+Đối với kỹ sư AI đã triển khai container trên Kubernetes với pipeline CI/CD, Terraform lấp đầy khoảng trống quan trọng bên dưới tầng ứng dụng. Pipeline CI/CD triển khai ứng dụng, nhưng ai cung cấp EKS cluster, RDS database, S3 bucket cho model artifact, IAM role? Terraform làm điều đó. Nó là tầng nền tảng giúp mọi thứ phía trên có thể tái tạo và kiểm toán được. Với Terraform, bạn có thể khởi tạo toàn bộ môi trường ML training -- GPU instance, SageMaker endpoint, VPC networking, security group -- từ một lệnh `terraform apply`, và phá hủy dễ dàng không kém với `terraform destroy`.
+
+Sức mạnh của Terraform đến từ hệ sinh thái provider (4800+ provider bao gồm AWS, GCP, Azure, Kubernetes, Datadog, GitHub, và nhiều hơn), hệ thống quản lý state theo dõi những gì tồn tại trong thế giới thực, và workflow plan-trước-apply cho bạn thấy chính xác những gì sẽ thay đổi trước khi bất cứ điều gì bị sửa đổi. Việc thay đổi giấy phép BSL năm 2023 đã sinh ra OpenTofu như fork mã nguồn mở, nhưng Terraform vẫn là công cụ chủ đạo với hệ sinh thái lớn nhất và hỗ trợ enterprise thông qua Terraform Cloud/Enterprise.
+
+## Khái niệm Cốt lõi
+
+### Nguyên tắc IaC
+
+**Khai báo so với Mệnh lệnh**: Terraform là khai báo -- bạn mô tả *cái bạn muốn*, không phải *cách để đạt được*. So sánh với cách tiếp cận mệnh lệnh (Bash script, Ansible playbook với shell command) nơi bạn chỉ định từng bước hành động. Code khai báo có tính idempotent tự nhiên: chạy hai lần cho ra cùng kết quả.
+
+**Idempotency**: Áp dụng cùng cấu hình Terraform 10 lần -- sau lần apply đầu tiên tạo tài nguyên, các lần apply tiếp theo không thay đổi gì (giả sử không có drift bên ngoài). Điều này quan trọng cho CI/CD: bạn có thể an toàn chạy `terraform apply` trên mỗi merge mà không lo bị trùng lặp.
+
+**Phát hiện Drift**: `terraform plan` so sánh trạng thái khai báo với thế giới thực (qua provider API) và hiển thị khác biệt. Nếu ai đó thay đổi thủ công một security group rule trong AWS console, Terraform phát hiện drift và đề xuất hoà giải.
+
+**Hạ tầng Bất biến**: Thay vì vá server đang chạy (mutable), Terraform khuyến khích thay thế tài nguyên hoàn toàn. Đổi AMI? Terraform huỷ instance cũ và tạo instance mới. Điều này loại bỏ drift cấu hình và "snowflake server."
+
+### Cú pháp HCL Cơ bản
+
+```hcl
+# Provider configuration -- tells Terraform which cloud API to talk to
+provider "aws" {
+  region = "us-west-2"
+}
+
+# Resource -- the fundamental building block
+resource "aws_instance" "ml_training" {
+  ami           = "ami-0c55b159cbfafe1f0"
+  instance_type = "p3.2xlarge"  # GPU instance for ML
+
+  tags = {
+    Name        = "ml-training-server"
+    Environment = "dev"
+    ManagedBy   = "terraform"
+  }
+}
+
+# Variable -- parameterize your config
+variable "environment" {
+  type        = string
+  default     = "dev"
+  description = "Deployment environment"
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "Environment must be dev, staging, or prod."
+  }
+}
+
+# Output -- expose values after apply
+output "instance_ip" {
+  value       = aws_instance.ml_training.public_ip
+  description = "Public IP of the ML training server"
+}
+
+# Local -- computed intermediate values
+locals {
+  common_tags = {
+    Project     = "ml-platform"
+    Environment = var.environment
+    ManagedBy   = "terraform"
+  }
+}
+
+# Data source -- read existing infrastructure (not managed by this config)
+data "aws_ami" "ubuntu" {
+  most_recent = true
+  owners      = ["099720109477"]  # Canonical
+
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
+  }
+}
+```
+
+**Phân biệt chính**:
+- `resource` = Terraform quản lý vòng đời (tạo, cập nhật, huỷ)
+- `data` = Tra cứu chỉ đọc hạ tầng hiện có
+- `variable` = Tham số đầu vào (đặt qua CLI, `.tfvars`, biến môi trường)
+- `output` = Giá trị được xuất ra (dùng bởi module khác hoặc hiển thị)
+- `locals` = Giá trị được tính trong module (helper DRY)
+
+### Provider
+
+Provider là plugin dịch HCL thành API call cloud. Bạn khai báo chúng và ghim phiên bản:
+
+```hcl
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"  # Any 5.x version
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = ">= 2.25.0"
+    }
+  }
+}
+```
+
+**Ràng buộc phiên bản**: `~> 5.0` nghĩa là >= 5.0, &lt; 6.0. `>= 2.25.0` nghĩa là bất kỳ phiên bản 2.25.0 trở lên. Luôn ghim provider để tránh thay đổi phá vỡ trong CI/CD.
+
+## Cách Hoạt động
+
+### Workflow của Terraform
+
+<Diagram
+  title="Workflow Cốt lõi của Terraform"
+  steps={[
+    "terraform init — Tải provider và khởi tạo backend",
+    "terraform plan — Tính diff giữa trạng thái mong muốn và thực tế",
+    "terraform apply — Thực thi plan (tạo/cập nhật/huỷ tài nguyên)",
+    "terraform destroy — Xoá tất cả tài nguyên do config này quản lý"
+  ]}
+/>
+
+**init**: Download plugin provider, khởi tạo backend (state local hoặc remote), download module. Chạy một lần cho mỗi config mới hoặc sau khi thêm provider/module.
+
+**plan**: Bước quan trọng nhất. Terraform đọc file `.tf`, truy vấn thế giới thực qua provider API, so sánh với state file, và xuất diff cho thấy chính xác cái gì sẽ được tạo (+), thay đổi (~), hoặc huỷ (-). Trong CI/CD, luôn lưu plan: `terraform plan -out=tfplan` và apply plan đã lưu: `terraform apply tfplan`. Điều này ngăn drift giữa plan và apply.
+
+**apply**: Thực thi plan. Tạo tài nguyên theo thứ tự phụ thuộc (VPC trước subnet trước EC2), cập nhật tại chỗ khi có thể, huỷ và tạo lại khi cần. Terraform tự động xây dựng đồ thị phụ thuộc (DAG) từ tham chiếu tài nguyên.
+
+### Quản lý State
+
+State là bộ nhớ của Terraform về những gì nó đã tạo. File `terraform.tfstate` ánh xạ tài nguyên HCL với ID tài nguyên cloud thực.
+
+**Tại sao state tồn tại**: Cloud API không có endpoint "diff". Terraform cần biết rằng `aws_instance.ml_training` tương ứng với `i-0abc123def456` để kiểm tra nó còn tồn tại không và thuộc tính có khớp config không.
+
+<WhyPrompt
+  question="Tại sao Terraform cần file state? Không thể chỉ query cloud API mỗi lần sao?"
+  answer="Cloud API cho phép đọc tài nguyên nhưng không có endpoint 'diff'. Terraform cần nhớ tài nguyên HCL nào (aws_instance.ml_training) ánh xạ đến ID cloud thực nào (i-0abc123def456) để tính toán thay đổi. Không có state, Terraform không thể phát hiện đổi tên, tính diff tối thiểu, hoặc biết tài nguyên nào nó chịu trách nhiệm quản lý."
+/>
+
+**Remote backend** (yêu cầu cho production):
+
+```hcl
+# S3 backend with native locking (Terraform >= 1.10)
+terraform {
+  backend "s3" {
+    bucket       = "my-company-terraform-state"
+    key          = "prod/ml-platform/terraform.tfstate"
+    region       = "us-west-2"
+    encrypt      = true
+    use_lockfile = true  # Native S3 locking, replaces DynamoDB
+  }
+}
+```
+
+**Quy tắc quan trọng**: Không bao giờ sửa thủ công state file. Không bao giờ commit vào Git (nó chứa secret như mật khẩu database, API key). Luôn dùng remote backend với mã hoá.
+
+### Module
+
+Module là gói Terraform configuration có thể tái sử dụng. Hãy nghĩ chúng như hàm cho hạ tầng.
+
+```hcl
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "5.5.0"
+
+  name = "ml-platform-vpc"
+  cidr = "10.0.0.0/16"
+
+  azs             = ["us-west-2a", "us-west-2b", "us-west-2c"]
+  private_subnets = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+  public_subnets  = ["10.0.101.0/24", "10.0.102.0/24", "10.0.103.0/24"]
+
+  enable_nat_gateway = true
+  single_nat_gateway = var.environment != "prod"
+
+  tags = local.common_tags
+}
+```
+
+## Pattern Nâng cao
+
+### for_each so với count
+
+```hcl
+# for_each -- PREFERRED: dùng khi mỗi instance khác nhau
+variable "instances" {
+  default = {
+    web    = "t3.medium"
+    api    = "t3.large"
+    worker = "c5.xlarge"
+  }
+}
+
+resource "aws_instance" "app" {
+  for_each      = var.instances
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = each.value
+  tags = { Name = each.key }
+}
+```
+
+**Tại sao nên dùng for_each**: Với `count`, xoá item [1] từ danh sách 3 phần tử buộc item [2] trở thành [1], kích hoạt huỷ/tạo lại. Với `for_each` dùng map key, xoá "api" chỉ ảnh hưởng tài nguyên đó. Điều này rất quan trọng trong production.
+
+<Quiz question="Bạn có 3 EC2 instance tạo bằng count = 3. Bạn xoá item ở index 1 khỏi list. Điều gì xảy ra?">
+  <Option>Chỉ instance ở index 1 bị xoá</Option>
+  <Option correct>Instance ở index 1 bị xoá và instance ở index 2 bị huỷ rồi tạo lại với index mới</Option>
+  <Option>Terraform báo lỗi vì không thể xoá từ giữa list count</Option>
+  <Option>Không có gì thay đổi -- Terraform theo dõi instance theo giá trị, không phải index</Option>
+</Quiz>
+
+## Đánh đổi Quan trọng
+
+### So sánh các công cụ IaC
+
+<CompareTable
+  items={["Terraform", "OpenTofu", "Pulumi", "CloudFormation/CDK", "Crossplane"]}
+  dimensions={["Giấy phép", "Ngôn ngữ", "Phạm vi cloud", "Phù hợp nhất cho"]}
+  data={[
+    ["BSL 1.1", "HCL", "Multi-cloud", "Team multi-cloud, hệ sinh thái trưởng thành"],
+    ["MPL 2.0 (mã nguồn mở)", "HCL", "Multi-cloud", "Giống Terraform nhưng cần giấy phép mở hoàn toàn"],
+    ["SDK mã nguồn mở", "Python/TypeScript/Go/C#", "Multi-cloud", "Team developer cần logic ngôn ngữ thực sự"],
+    ["Proprietary (AWS)", "JSON/YAML hoặc TS/Python", "Chỉ AWS", "Chỉ AWS, cần tích hợp dịch vụ AWS chặt"],
+    ["Apache 2.0", "YAML/Go", "Multi-cloud qua K8s", "Team Kubernetes-native muốn GitOps cho cloud"]
+  ]}
+/>
+
+### Điểm mạnh của Terraform
+- **Multi-cloud**: Một công cụ cho AWS + GCP + Azure + Kubernetes + SaaS
+- **Hệ sinh thái trưởng thành**: 4800+ provider, module đã được thử nghiệm
+- **Plan-trước-apply**: Không bất ngờ trong production
+- **Dựa trên state**: Theo dõi chính xác tài nguyên thế giới thực
+
+### Điểm yếu của Terraform
+- **Phức tạp state file**: Nguồn vấn đề lớn nhất (xung đột, hỏng, lộ secret)
+- **Hạn chế HCL**: Không có vòng lặp thực sự, xử lý lỗi hạn chế
+- **Giấy phép BSL**: Không còn hoàn toàn mã nguồn mở (dùng OpenTofu nếu quan trọng)
+- **Không rollback**: Apply thất bại để lại state không hoàn chỉnh
+
+## Các Lỗi Thường gặp
+
+1. **State file trong Git**: State chứa secret (mật khẩu, token). Không bao giờ commit. Dùng remote backend với mã hoá.
+2. **Không khoá state**: Hai người chạy `apply` đồng thời làm hỏng state. Luôn bật locking.
+3. **Không ghim phiên bản provider**: Luôn dùng `version = "~> 5.0"`.
+4. **State monolithic**: Chia theo thành phần/service cho blast radius nhỏ hơn.
+5. **`count` với danh sách**: Dùng `for_each` với map thay thế.
+6. **Secret trong biến**: Dùng biến môi trường, Vault, hoặc AWS Secrets Manager.
+7. **Thay đổi thủ công**: Chạy `plan` thường xuyên để phát hiện drift.
+8. **Bỏ qua output plan**: Luôn đọc plan trước khi apply.
+
+## Cheatsheet
+
+### Lệnh Thiết yếu
+```bash
+terraform init              # Initialize, download providers/modules
+terraform plan              # Show what will change (DRY RUN)
+terraform plan -out=tfplan  # Save plan for exact apply
+terraform apply tfplan      # Apply saved plan
+terraform destroy           # Destroy all managed resources
+terraform fmt -recursive    # Format all .tf files
+terraform validate          # Check syntax and provider schemas
+```
+
+### Lệnh State
+```bash
+terraform state list                     # List all resources
+terraform state show <resource>          # Show resource details
+terraform import <resource> <id>         # Import existing resource
+terraform state mv <old> <new>           # Rename in state
+terraform state rm <resource>            # Remove from state (no destroy)
+terraform state pull > backup.tfstate    # Backup remote state
+```
+
+### Cú pháp Ràng buộc Phiên bản
+```
+~> 5.0      # >= 5.0, < 6.0 (pessimistic)
+~> 5.0.0    # >= 5.0.0, < 5.1.0
+>= 5.0, < 6.0  # Khoảng cụ thể
+```

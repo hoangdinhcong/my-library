@@ -1,0 +1,424 @@
+---
+title: "Stock Options & Equity Compensation Strategy"
+domain: "personal-finance"
+tags: [stock-options, equity-compensation, iso, nso, rsu, espp, 83b-election, amt, vesting, startup-equity]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://carta.com/learn/equity/stock-options/taxes/"
+  - "https://darrowwealthmanagement.com/blog/how-are-stock-options-taxed/"
+  - "https://secfi.com/learn/83b-election"
+  - "https://carta.com/learn/equity/stock-options/taxes/83b-election/"
+  - "https://summitry.com/blog/how-to-calculate-amt-on-your-isos/"
+  - "https://darrowwealthmanagement.com/blog/tax-isos-amt-credits/"
+  - "https://secfi.com/learn/409a-valuation-stock-options-startup"
+  - "https://darrowwealthmanagement.com/blog/should-you-sell-stock-options-after-the-ipo-lockup-period/"
+  - "https://www.schwab.com/learn/story/espp-taxes"
+connections:
+  - "index-fund-investing-portfolio-strategy"
+  - "personal-budgeting-cash-flow"
+  - "financial-independence-wealth-building"
+  - "negotiation-salary-strategy"
+status: "draft"
+---
+
+## Overview
+
+Equity compensation is the single largest wealth-creation mechanism available to tech employees, yet most people leave tens or hundreds of thousands of dollars on the table through poor tax planning, premature exercises, or failure to understand their grant types. Whether you hold ISOs at an early-stage startup, RSUs at a public company, or are negotiating an offer that mixes cash and equity, the decisions you make around exercise timing, holding periods, and diversification directly determine your after-tax outcome.
+
+This note covers the four primary equity compensation vehicles (ISOs, NSOs, RSUs, ESPPs), the tax machinery that governs each (AMT, ordinary income, capital gains), and the strategic frameworks for maximizing value at every company stage — from pre-seed startup through IPO and beyond. The focus is on decision frameworks with real numbers, not abstract theory.
+
+Understanding equity compensation is not optional if you work in tech. A single mistake — exercising ISOs in December instead of January, missing the 83(b) filing deadline by one day, or holding concentrated stock through a lockup expiration — can cost more than an entire year's salary in unnecessary taxes or lost value.
+
+<WhyPrompt
+  question="Why does the same stock grant result in dramatically different tax outcomes depending on when and how you exercise?"
+  answer="The tax treatment depends on the grant type (ISO vs NSO vs RSU), your actions (when you exercise, how long you hold), and timing relative to IRS elections like the 83(b). ISOs defer regular income tax but expose you to AMT; NSOs trigger ordinary income immediately at exercise; RSUs trigger income at vesting. The same 10,000 shares can produce a $30K or $180K tax bill depending purely on these choices."
+/>
+
+## Core Concepts
+
+### The Four Equity Vehicles
+
+<CompareTable
+  items={["ISO", "NSO", "RSU", "ESPP"]}
+  dimensions={["Who can receive", "Tax at exercise/vest", "AMT exposure", "Can go underwater", "Best stage"]}
+  data={[
+    ["Employees only", "None (AMT only)", "Yes", "Yes", "Early startup"],
+    ["Anyone", "Ordinary income on spread", "No", "Yes", "Any stage"],
+    ["Anyone", "Ordinary income on full FMV", "No", "No", "Public company"],
+    ["Employees only", "Depends on disposition", "No", "No", "Public company"]
+  ]}
+/>
+
+**Incentive Stock Options (ISOs)**
+- Available only to employees (not contractors or advisors)
+- Strike price set at 409A fair market value (FMV) at grant
+- No regular income tax at exercise — but the spread triggers AMT
+- If you hold 2+ years from grant AND 1+ year from exercise: entire gain taxed as long-term capital gains (15-20%)
+- Annual exercise limit: only the first $100K of ISOs vesting in any calendar year (based on FMV at grant) qualifies for ISO treatment; excess converts to NSO treatment
+- Best for: early-stage employees where the spread at exercise is small
+
+**Non-Qualified Stock Options (NSOs)**
+- Available to anyone (employees, contractors, advisors, board members)
+- Strike price set at 409A FMV at grant
+- At exercise: spread (FMV - strike) is taxed as ordinary income (up to 37% federal + state)
+- Company withholds taxes at exercise (federal, state, FICA up to wage base)
+- After exercise, subsequent gains taxed as capital gains (short-term if held &lt; 1 year, long-term if held 1+ year)
+- No AMT implications
+- Best for: high-income earners already in top bracket, or when AMT exposure from ISOs would be severe
+
+**Restricted Stock Units (RSUs)**
+- No purchase required — shares delivered automatically at vesting
+- Taxed as ordinary income at vesting based on full FMV
+- Company withholds taxes (often "sell-to-cover" — selling shares to pay tax)
+- After vesting, subsequent gains taxed as capital gains
+- No exercise decision, no expiration risk, no AMT
+- Value is never zero (unlike options that can go underwater)
+- Best for: public companies, risk-averse employees, predictable compensation
+
+**Employee Stock Purchase Plans (ESPPs)**
+- Buy company stock at up to 15% discount via payroll deductions
+- Often includes a "lookback" provision: price is the lower of start-of-period or end-of-period price, minus the discount
+- Maximum $25K in stock per year (based on FMV at offering date)
+- Qualifying disposition (hold 2+ years from offering, 1+ year from purchase): ordinary income limited to the lesser of the actual gain or the discount at offering; remainder is LTCG
+- Disqualifying disposition: ordinary income = FMV at purchase minus purchase price (the full discount realized)
+- Almost always worth maxing out — the 15% discount alone is a guaranteed return
+
+<Quiz question="You join a late-stage startup as a contractor (not a W-2 employee). Which equity type can you NOT receive?">
+  <Option>NSOs</Option>
+  <Option correct>ISOs</Option>
+  <Option>RSUs</Option>
+  <Option>Phantom equity</Option>
+</Quiz>
+
+### 409A Valuations
+
+The 409A valuation is an independent appraisal of a private company's common stock FMV, required under IRC Section 409A to set compliant strike prices. Key points:
+
+- **409A vs. investor valuation**: 409A values common stock; investors price preferred stock. Common stock typically trades at a 60-80% discount to preferred in early-stage companies due to liquidation preferences and lack of control
+- **Update triggers**: Must be updated at least annually, or after any material event (funding round, significant revenue change, M&A activity)
+- **Why it matters to you**: A low 409A means a low strike price, which means less cash to exercise and less AMT exposure. Joining right after a 409A update (before a new funding round raises it) can save tens of thousands
+- **Safe harbor**: Companies using qualified independent appraisals get "safe harbor" protection — the IRS must prove the valuation unreasonable rather than the company proving it reasonable
+
+### Vesting Schedules
+
+**Standard 4-year with 1-year cliff**: 25% vests at 12 months, then monthly/quarterly thereafter. Most common in startups.
+
+**Graded (even) vesting**: Equal portions vest each period (e.g., 25% per year). Common at Google, Meta.
+
+**Back-loaded vesting**: Amazon's 5/15/40/40 schedule — only 20% vests in years 1-2, 80% in years 3-4. Designed for retention. Creates massive "golden handcuffs" effect.
+
+**Cliff-only vesting**: 100% vests at a single date. Rare for employees, common for advisors.
+
+**Acceleration clauses**: "Single trigger" (accelerate on acquisition) or "double trigger" (accelerate on acquisition + termination). Double trigger is standard; single trigger is a negotiation win.
+
+## How It Works
+
+### The ISO Exercise Decision Tree
+
+```
+Should I exercise my ISOs now?
+
+1. Is the company public?
+   YES → Consider exercise + immediate sell (no AMT) or exercise + hold for LTCG
+   NO → Continue to step 2
+
+2. What is the current spread (FMV - strike)?
+   SMALL (< $20K) → Exercise now, low AMT risk
+   LARGE (> $50K) → Calculate AMT carefully, continue to step 3
+
+3. Does the company allow early exercise?
+   YES → Early exercise + 83(b) election (see below)
+   NO → Continue to step 4
+
+4. What is your AMT exposure?
+   Calculate: AMTI = Regular taxable income + ISO spread
+   AMT exemption (2026): $90,100 single / $140,200 MFJ
+   If AMTI - exemption is low → exercise more
+   If AMT bill exceeds your cash reserves → exercise fewer shares
+
+5. When do you expect liquidity?
+   < 1 year → Exercise now to start capital gains clock
+   > 3 years → Consider waiting (time value of money, risk)
+   Unknown → Spread exercises across multiple tax years
+```
+
+<Diagram
+  title="ISO Exercise Decision Flow"
+  steps={[
+    "Is the company public? YES → exercise + sell (no AMT) or hold for LTCG",
+    "NO: What is the spread (FMV - strike)? Small (&lt;$20K) → low AMT risk, exercise now",
+    "Large (&gt;$50K): Does the company allow early exercise? YES → early exercise + 83(b)",
+    "NO: Calculate AMT exposure — AMTI = regular income + spread. Check vs exemption",
+    "If AMT manageable → exercise this year. If AMT too large → split across multiple tax years",
+    "When is liquidity expected? &lt;1 year → exercise now to start LTCG clock. Unknown → spread exercises"
+  ]}
+/>
+
+### The 83(b) Election: Freezing Your Tax Basis
+
+The 83(b) election applies when you receive stock subject to vesting (early-exercised options or restricted stock awards). By filing, you elect to be taxed on the current value at grant/exercise rather than at each vesting date.
+
+**When to file 83(b):**
+- You early-exercise ISOs or NSOs at a startup
+- The spread at exercise is zero or minimal (strike = FMV)
+- You believe the company will appreciate significantly
+
+**The math that matters:**
+```
+Scenario: 10,000 shares, strike $0.10, current FMV $0.10 (day-1 employee)
+
+WITHOUT 83(b) — taxed at each vesting tranche:
+  Year 1 cliff (2,500 shares): FMV now $2.00
+  Ordinary income: 2,500 x ($2.00 - $0.10) = $4,750
+  Tax at 37%: $1,757
+
+  Year 2 vest (2,500 shares): FMV now $5.00
+  Ordinary income: 2,500 x ($5.00 - $0.10) = $12,250
+  Tax at 37%: $4,532
+
+  Total tax through year 2: $6,289 (and shares still can't be sold)
+
+WITH 83(b) filed within 30 days:
+  Tax at exercise: 10,000 x ($0.10 - $0.10) = $0
+  All future appreciation taxed as LTCG (15-20%) when sold
+  If sold at $5.00: 10,000 x $4.90 = $49,000 x 20% = $9,800
+
+  WITHOUT 83(b) total tax at $5.00 sale: ~$18,500+ ordinary income
+  WITH 83(b) total tax at $5.00 sale: $9,800 LTCG
+  Savings: ~$8,700+
+```
+
+**Critical rules:**
+- Must file with IRS within 30 days of exercise/grant. NO EXCEPTIONS. NO EXTENSIONS.
+- Send via certified mail; keep proof of mailing
+- If the company fails and stock becomes worthless, you cannot recoup the tax paid
+- For ISOs: 83(b) doesn't change AMT treatment at exercise, but it starts the capital gains holding period clock immediately
+
+### AMT Deep Dive
+
+The Alternative Minimum Tax creates a parallel tax system. For ISOs, the spread at exercise is added to your AMT income even though it's not regular income.
+
+**2026 AMT parameters:**
+- Exemption: $90,100 (single) / $140,200 (MFJ)
+- Exemption phaseout: begins at $609,350 (single) / $1,218,700 (MFJ)
+- Rates: 26% on first $244,500 of AMTI above exemption; 28% on excess
+
+**AMT calculation example:**
+```
+Regular taxable income:          $200,000
+ISO spread (10K shares x $20):  $200,000
+AMTI:                            $400,000
+AMT exemption (single):         - $90,100
+Taxable AMTI:                    $309,900
+
+AMT on first $244,500:   $244,500 x 26% = $63,570
+AMT on remaining $65,400: $65,400 x 28% = $18,312
+Tentative minimum tax:                     $81,882
+
+Regular tax on $200,000:                   ~$42,000
+
+AMT owed: $81,882 - $42,000 = $39,882 ADDITIONAL TAX
+```
+
+**The AMT credit recovery mechanism:**
+- AMT paid on ISO exercises generates an AMT credit
+- This credit carries forward indefinitely
+- In future years where regular tax > tentative minimum tax, you recover the credit
+- Typical recovery: 3-7 years depending on income trajectory
+- Important: if you do a qualifying disposition (hold long enough), the AMT credit recovery partially offsets the overall tax burden
+
+**Strategies to manage AMT:**
+1. **Spread exercises across years**: Exercise $50K-$100K of spread per year instead of all at once
+2. **Exercise early in the year**: If the stock drops, you can do a same-year "disqualifying disposition" to eliminate the AMT event
+3. **Pair with high-deduction years**: Bunch deductions (charitable, state taxes up to SALT cap) into the exercise year
+4. **Calculate your "AMT crossover point"**: The amount of ISO spread you can exercise before triggering AMT — this is free money
+
+<Quiz question="You exercise ISOs in December and the stock drops 60% in January. What is your AMT situation?">
+  <Option>You owe AMT only on the current (lower) stock value</Option>
+  <Option>You can reverse the exercise and owe no AMT</Option>
+  <Option correct>You owe AMT on the spread at the time of exercise, regardless of the stock's current price</Option>
+  <Option>The IRS automatically adjusts AMT for market losses in the following year</Option>
+</Quiz>
+
+<WhyPrompt
+  question="Why does AMT credit recovery take 3-7 years even after a qualifying ISO disposition?"
+  answer="AMT credit offsets your regular tax only in years where regular tax exceeds your tentative minimum tax. If your income stays high, tentative minimum tax also stays high, shrinking the gap. It takes years of gradually recovering the credit — often only a few thousand dollars per year — before the full AMT paid is recouped."
+/>
+
+### ESPP Optimization
+
+**The math of a 15% discount with lookback:**
+```
+Offering date stock price: $100
+Purchase date stock price: $130
+
+Purchase price = min($100, $130) x 0.85 = $85
+Immediate paper gain: $130 - $85 = $45 (52.9% return!)
+
+Even if stock FALLS to $90:
+Purchase price = min($100, $90) x 0.85 = $76.50
+Paper gain: $90 - $76.50 = $13.50 (17.6% return)
+```
+
+**Strategy**: Always max ESPP contributions. Even with an immediate sell (disqualifying disposition), the 15% discount is a guaranteed ~17.6% return on a 6-month holding period — annualized, that's 35%+. No other investment offers this risk/return profile.
+
+## Practical Applications
+
+### By Company Stage
+
+**Early Startup (Pre-Series A)**
+- Likely receiving ISOs with very low strike price (409A might be $0.01-$0.50)
+- If early exercise is available: exercise immediately + file 83(b)
+- Cost is minimal (10,000 shares x $0.10 = $1,000)
+- AMT exposure is negligible
+- Starts the clock on both capital gains holding periods
+- Risk: company may fail, losing your exercise cost
+
+**Growth Stage (Series B-D)**
+- 409A valuations rising with each round ($2-$20+)
+- Spread at exercise can be substantial
+- Calculate AMT exposure before exercising
+- Consider exercising in tranches across tax years
+- Ask about secondary market opportunities (Forge, EquityZen, Nasdaq Private Market)
+- Negotiate for double-trigger acceleration
+
+**Late Stage / Pre-IPO**
+- 409A may be $20-$100+ per share
+- Exercise cost and AMT exposure can be very high
+- Consider non-recourse loans (ESO Fund, Quid) to finance exercises
+- Start LTCG holding period clock: exercise at least 1 year before expected IPO
+- Evaluate tender offers carefully — often priced below expected IPO price but offer certainty
+
+**Public Company**
+- RSUs are the primary vehicle — tax at vesting is unavoidable
+- Exercise any remaining options before expiration (typically 10-year life, or 90 days post-departure)
+- Max ESPP contributions
+- Implement systematic diversification (sell RSUs at vesting, redeploy to index funds)
+- Use 10b5-1 trading plans for automated, compliance-friendly selling
+
+### Concentration Risk Management
+
+**The single-stock problem**: If >10% of your net worth is in one company's stock, you have dangerous concentration risk.
+
+**Diversification framework:**
+1. **Immediate sell-at-vest for RSUs**: Treat RSU income like cash compensation; sell and invest in diversified index funds
+2. **10b5-1 plans**: Pre-scheduled selling plans that work during blackout periods
+3. **Collar strategies**: Buy protective puts + sell covered calls to lock in a price range (costs vary, typically 2-5% of position)
+4. **Exchange funds**: Pool concentrated stock with other holders to achieve diversification without a taxable sale (requires $1M+ position, 7-year lockup)
+5. **Charitable giving**: Donate appreciated shares to a donor-advised fund — deduct FMV, avoid capital gains entirely
+6. **Gradual reduction target**: Aim to reduce single-stock exposure to &lt;5% of net worth over 2-3 years
+
+### IPO Lockup Strategy
+
+**Timeline:**
+- IPO day: shares become "public" but you cannot sell (180-day lockup typically)
+- Day 91-180: Some companies do early lockup releases for employees
+- Day 180+: Full lockup expiration — expect 5-15% stock price decline as insiders sell
+
+**Strategy:**
+- Do NOT plan to sell everything on day 181
+- Use the lockup period to plan: calculate tax lots, model scenarios, set price targets
+- Sell in tranches: 25% at lockup, 25% at 30 days post, 25% at 90 days post, hold 25% (adjust based on conviction)
+- Reserve 35-45% of proceeds for taxes (federal + state)
+- If ISO-based: ensure you've held 1+ year from exercise to get LTCG treatment
+
+### Negotiating Equity in an Offer
+
+**Questions to ask:**
+1. How many total shares outstanding (fully diluted)?
+2. What is the current 409A valuation per share?
+3. What is the latest preferred price per share (last funding round)?
+4. What is the vesting schedule? Any acceleration on change of control?
+5. What happens to my options if I leave? (90-day exercise window is standard, but some companies offer extended windows of 5-10 years)
+6. Is early exercise available?
+7. What is the post-termination exercise period?
+
+**Evaluation framework:**
+```
+Equity value = Number of shares x (Expected exit price - Strike price) x (1 - Dilution estimate) x (1 - Tax rate) x Probability of exit
+
+Example:
+  50,000 shares x ($10 exit - $1 strike) x 0.7 dilution factor x 0.80 tax factor x 0.25 probability
+  = 50,000 x $9 x 0.7 x 0.80 x 0.25
+  = $63,000 expected value
+
+Compare this against the cash compensation difference from your alternative offer.
+```
+
+## Key Trade-offs
+
+| Decision | Upside | Downside |
+|----------|--------|----------|
+| Early exercise + 83(b) | LTCG treatment on all appreciation, minimal AMT | Cash at risk if company fails, illiquidity |
+| Exercise ISOs and hold | LTCG rates (15-20% vs 37%) | AMT cash burden, concentration risk, stock could drop |
+| Same-year exercise+sell | No AMT, immediate liquidity | Taxed as ordinary income (no ISO benefit) |
+| Hold RSUs after vesting | Potential further appreciation | Already taxed at vesting; holding = doubling down |
+| Max ESPP | Guaranteed 15%+ return | Cash flow reduction, more single-stock exposure |
+| Negotiate more equity vs cash | Higher upside if company succeeds | Lower guaranteed compensation, liquidity delay |
+
+### Common Expensive Mistakes
+
+1. **Missing the 83(b) deadline** — 30 days, no exceptions. Cost: potentially $50K-$500K+ in extra taxes
+2. **Exercising ISOs in December** — If stock drops in January, you owe AMT on phantom gains with no ability to do a same-year disqualifying disposition. Exercise early in the year instead.
+3. **Not exercising before leaving** — Most companies give 90 days post-departure. Miss it and your options expire worthless.
+4. **Ignoring AMT** — Exercising $500K of ISO spread without calculating AMT first. Surprise $100K+ tax bill.
+5. **Holding concentrated stock post-IPO** — Emotional attachment to "your" company stock. The market doesn't care about your feelings.
+6. **Not maxing ESPP** — Free money left on the table. Even an immediate sell is a 15%+ return.
+7. **Assuming preferred price = your share value** — Preferred stock has liquidation preferences. In a down-round or modest exit, common stockholders may get nothing.
+8. **Not planning for exercise costs** — ISO exercises require cash. Build an "exercise fund" from your cash compensation.
+
+## Further Reading
+
+- [Carta: How Stock Options Are Taxed](https://carta.com/learn/equity/stock-options/taxes/) — Comprehensive overview of ISO/NSO tax treatment
+- [Secfi: 83(b) Election Guide](https://secfi.com/learn/83b-election) — Deep dive on early exercise and 83(b) elections
+- [Darrow Wealth: ISO AMT Credits](https://darrowwealthmanagement.com/blog/tax-isos-amt-credits/) — How AMT credits work and recovery strategies
+- [Summitry: How to Calculate AMT on ISOs](https://summitry.com/blog/how-to-calculate-amt-on-your-isos/) — Step-by-step AMT calculation walkthrough
+- [Schwab: ESPP Taxes](https://www.schwab.com/learn/story/espp-taxes) — ESPP qualifying vs disqualifying dispositions
+- [Darrow Wealth: IPO Lockup Strategy](https://darrowwealthmanagement.com/blog/should-you-sell-stock-options-after-the-ipo-lockup-period/) — Post-IPO selling strategies
+- [Secfi: 409A Valuations](https://secfi.com/learn/409a-valuation-stock-options-startup) — Understanding 409A and its impact on your options
+- [ESO Fund: AMT Overview](https://www.esofund.com/blog/alternative-minimum-tax-amt) — AMT calculation and planning tools
+
+## Cheatsheet
+
+**Equity Types at a Glance:**
+- **ISO**: No tax at exercise (but AMT); LTCG if hold 2yr from grant + 1yr from exercise; employees only; $100K/yr limit
+- **NSO**: Ordinary income at exercise on spread; anyone eligible; no AMT; simpler but higher immediate tax
+- **RSU**: Ordinary income at vesting on full FMV; no exercise needed; never worthless; common at public cos
+- **ESPP**: Up to 15% discount; lookback provision; $25K/yr; always max it; immediate sell still profitable
+
+**Key Tax Rates (2026):**
+- Ordinary income: up to 37% federal (+ state)
+- LTCG: 0% / 15% / 20% (+ 3.8% NIIT above $200K single / $250K MFJ)
+- AMT: 26% / 28% with exemption of $90,100 (single) / $140,200 (MFJ)
+
+**Critical Deadlines:**
+- 83(b) election: 30 days from exercise/grant (NO EXCEPTIONS)
+- ISO qualifying disposition: 2 years from grant + 1 year from exercise
+- ESPP qualifying disposition: 2 years from offering + 1 year from purchase
+- Post-termination exercise: typically 90 days (ask for extended window)
+- Option expiration: typically 10 years from grant
+
+**Decision Rules of Thumb:**
+- Early startup + low strike → early exercise + 83(b)
+- ISO spread > $50K → calculate AMT before exercising
+- Exercise ISOs early in the calendar year (January-March)
+- RSUs at public company → sell at vest, invest in index funds
+- Single stock > 10% net worth → start diversifying immediately
+- Always max ESPP — it's free money
+- Post-IPO lockup → sell in tranches, not all at once
+- Reserve 35-45% of equity proceeds for taxes
+
+**Quick AMT Calculation:**
+```
+AMTI = Regular income + ISO spread
+AMT = max(0, (AMTI - Exemption) x 26/28% - Regular tax)
+AMT credit = carried forward to offset future regular tax
+```
+
+**Equity Valuation Shortcut:**
+```
+Expected value = Shares x (Exit - Strike) x (1 - Dilution) x (1 - Tax) x P(exit)
+Typical dilution: 20-40% from grant to exit
+Typical P(exit) by stage: Seed 10%, Series A 20%, Series B 30%, Late 50%+
+```

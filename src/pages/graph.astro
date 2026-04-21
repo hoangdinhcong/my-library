@@ -1,0 +1,225 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { getCollection } from 'astro:content';
+
+const topics = await getCollection('topics');
+
+// Build graph data — strip '/article' suffix from Astro content IDs to get the topic slug
+const toSlug = (id: string) => id.replace(/\/article$/, '');
+
+const nodes = topics.map(t => ({
+  id: toSlug(t.id),
+  name: t.data.title,
+  domain: t.data.domain,
+  connections: t.data.connections?.length ?? 0,
+}));
+
+const nodeIds = new Set(nodes.map(n => n.id));
+
+const links: { source: string; target: string }[] = [];
+for (const topic of topics) {
+  const slug = toSlug(topic.id);
+  for (const conn of topic.data.connections ?? []) {
+    // Only add link if target exists and avoid duplicates
+    if (nodeIds.has(conn) && slug < conn) {
+      links.push({ source: slug, target: conn });
+    }
+  }
+}
+
+const graphData = JSON.stringify({ nodes, links });
+---
+<BaseLayout title="The Observatory">
+  <div id="graph-container" style="width: 100vw; height: 100vh; position: relative; overflow: hidden; background: var(--bg-root, #0a0a0f);">
+
+    <!-- Header overlay -->
+    <div style="position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; padding: 16px 24px; background: linear-gradient(to bottom, rgba(10,10,15,0.85) 0%, transparent 100%); pointer-events: none;">
+      <a href="/" style="color: var(--text-secondary, #94a3b8); text-decoration: none; font-size: 14px; pointer-events: all; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.08)'" onmouseout="this.style.background='rgba(255,255,255,0.04)'">← Back</a>
+      <div style="flex: 1; text-align: center;">
+        <h1 style="font-family: var(--font-display, 'Georgia', serif); font-size: 1.5rem; font-weight: 700; color: var(--text-primary, #f1f5f9); margin: 0; letter-spacing: 0.02em;">The Observatory</h1>
+        <p style="font-size: 12px; color: var(--text-secondary, #94a3b8); margin: 2px 0 0 0; letter-spacing: 0.05em; text-transform: uppercase;">Knowledge Graph · {nodes.length} topics</p>
+      </div>
+      <div style="width: 100px; text-align: right; pointer-events: all;">
+        <span id="hover-label" style="font-size: 13px; color: var(--text-secondary, #94a3b8);"></span>
+      </div>
+    </div>
+
+    <!-- Controls hint -->
+    <div style="position: absolute; top: 80px; right: 20px; z-index: 10; font-size: 11px; color: rgba(148,163,184,0.5); text-align: right; line-height: 1.8; pointer-events: none;">
+      <div>Drag to rotate</div>
+      <div>Scroll to zoom</div>
+      <div>Click node to open</div>
+    </div>
+
+    <!-- Domain legend -->
+    <div id="legend" style="position: absolute; bottom: 24px; left: 24px; z-index: 10; background: rgba(15,15,25,0.85); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 12px 16px; backdrop-filter: blur(8px); max-width: 220px;"></div>
+
+    <!-- Stats panel -->
+    <div style="position: absolute; bottom: 24px; right: 24px; z-index: 10; background: rgba(15,15,25,0.85); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 12px 16px; backdrop-filter: blur(8px); font-size: 12px; color: var(--text-secondary, #94a3b8); line-height: 2;">
+      <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 4px; color: rgba(148,163,184,0.6);">Stats</div>
+      <div>Nodes: <strong style="color: #f1f5f9;">{nodes.length}</strong></div>
+      <div>Links: <strong style="color: #f1f5f9;">{links.length}</strong></div>
+    </div>
+
+    <!-- Graph renders here -->
+    <div id="3d-graph" style="width: 100%; height: 100%;"></div>
+
+    <!-- Pass server-rendered graph data to client script -->
+    <script type="application/json" id="graph-data" set:html={graphData}></script>
+  </div>
+
+  <script>
+    import ForceGraph3DModule from '3d-force-graph';
+    const ForceGraph3D = ForceGraph3DModule.default ?? ForceGraph3DModule;
+
+    (function () {
+      const raw = document.getElementById('graph-data')?.textContent ?? '{"nodes":[],"links":[]}';
+      const data = JSON.parse(raw);
+
+      // Domain color map (mirrors domains.ts)
+      const DOMAIN_COLORS = {
+        'ai-ml': '#818cf8',
+        'devops': '#2dd4bf',
+        'finance': '#fbbf24',
+        'lifestyle': '#fb7185',
+        'system-design': '#60a5fa',
+        'product-management': '#a78bfa',
+        'programming': '#22d3ee',
+        'career': '#fb923c',
+        'product-ideas': '#e879f9',
+        'trending-tech': '#f87171',
+      };
+      const DOMAIN_LABELS = {
+        'ai-ml': 'AI Engineering',
+        'devops': 'DevOps',
+        'finance': 'Finance',
+        'lifestyle': 'Lifestyle',
+        'system-design': 'System Design',
+        'product-management': 'Product Mgmt',
+        'programming': 'Programming',
+        'career': 'Career',
+        'product-ideas': 'Product Ideas',
+        'trending-tech': 'Trending Tech',
+      };
+      const FALLBACK_COLOR = '#64748b';
+
+      function domainColor(domain) {
+        return DOMAIN_COLORS[domain] || FALLBACK_COLOR;
+      }
+
+
+      // Build adjacency map for hover highlighting
+      const adjacency = {};
+      data.nodes.forEach(n => { adjacency[n.id] = new Set(); });
+      data.links.forEach(l => {
+        const src = typeof l.source === 'object' ? l.source.id : l.source;
+        const tgt = typeof l.target === 'object' ? l.target.id : l.target;
+        if (adjacency[src]) adjacency[src].add(tgt);
+        if (adjacency[tgt]) adjacency[tgt].add(src);
+      });
+
+      let hoveredNode = null;
+      const hoverLabel = document.getElementById('hover-label');
+      const graphEl = document.getElementById('3d-graph');
+
+      const Graph = ForceGraph3D()
+        (graphEl)
+        .graphData(data)
+        // Background — read from CSS var or fall back
+        .backgroundColor(
+          getComputedStyle(document.documentElement).getPropertyValue('--bg-root').trim() || '#0a0a0f'
+        )
+        // Node styling
+        .nodeLabel(node => node.name)
+        .nodeColor(node => {
+          const color = domainColor(node.domain);
+          if (!hoveredNode) return color;
+          if (hoveredNode.id === node.id) return '#ffffff';
+          if (adjacency[hoveredNode.id]?.has(node.id)) return color;
+          return 'rgba(100,100,120,0.25)';
+        })
+        .nodeVal(node => Math.max(2, 3 + node.connections * 1.5))
+        // Link styling
+        .linkColor(() => 'rgba(148,163,184,0.15)')
+        .linkWidth(0.5)
+        .linkDirectionalParticles(1)
+        .linkDirectionalParticleWidth(link => {
+          if (!hoveredNode) return 0;
+          const src = typeof link.source === 'object' ? link.source.id : link.source;
+          const tgt = typeof link.target === 'object' ? link.target.id : link.target;
+          return (src === hoveredNode.id || tgt === hoveredNode.id) ? 1.5 : 0;
+        })
+        .linkDirectionalParticleColor(() => 'rgba(255,255,255,0.6)')
+        // Interaction
+        .onNodeClick(node => {
+          window.location.href = '/topics/' + node.id;
+        })
+        .onNodeHover(node => {
+          hoveredNode = node;
+          if (hoverLabel) {
+            hoverLabel.textContent = node ? node.name : '';
+          }
+          if (graphEl) {
+            graphEl.style.cursor = node ? 'pointer' : 'default';
+          }
+          // Refresh color/particle functions to apply dim/highlight
+          Graph.nodeColor(Graph.nodeColor());
+          Graph.linkDirectionalParticleWidth(Graph.linkDirectionalParticleWidth());
+        });
+
+      // Camera: pull back for a nice initial wide view
+      Graph.cameraPosition({ z: 300 });
+
+      // Smooth physics
+      Graph.d3AlphaDecay(0.02);
+      Graph.d3VelocityDecay(0.3);
+
+      // Build domain legend using safe DOM methods (no innerHTML with user data)
+      const legend = document.getElementById('legend');
+      if (legend) {
+        const domains = [...new Set(data.nodes.map(n => n.domain))].sort();
+
+        if (domains.length === 0) {
+          legend.style.display = 'none';
+        } else {
+          // Header label
+          const header = document.createElement('div');
+          header.style.cssText = 'font-size:11px;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px;color:rgba(148,163,184,0.6);';
+          header.textContent = 'Domains';
+          legend.appendChild(header);
+
+          domains.forEach(domain => {
+            const color = domainColor(domain);
+            const label = DOMAIN_LABELS[domain] || domain;
+            const count = data.nodes.filter(n => n.domain === domain).length;
+
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:12px;color:#cbd5e1;';
+
+            const dot = document.createElement('span');
+            dot.style.cssText = `width:10px;height:10px;border-radius:50%;background:${color};flex-shrink:0;box-shadow:0 0 6px ${color};`;
+
+            const labelEl = document.createElement('span');
+            labelEl.style.cssText = 'flex:1;';
+            labelEl.textContent = label;
+
+            const countEl = document.createElement('span');
+            countEl.style.cssText = 'color:rgba(148,163,184,0.5);font-size:11px;';
+            countEl.textContent = String(count);
+
+            row.appendChild(dot);
+            row.appendChild(labelEl);
+            row.appendChild(countEl);
+            legend.appendChild(row);
+          });
+        }
+      }
+
+      // Handle window resize
+      function onResize() {
+        Graph.width(window.innerWidth).height(window.innerHeight);
+      }
+      window.addEventListener('resize', onResize);
+    })();
+  </script>
+</BaseLayout>

@@ -1,0 +1,476 @@
+---
+title: "LLM Agent Frameworks — LangGraph, CrewAI & AutoGen"
+domain: "ai-engineering"
+tags: [llm-agents, langgraph, crewai, autogen, multi-agent-systems, orchestration, ag2]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://www.langchain.com/langgraph"
+  - "https://crewai.com/"
+  - "https://github.com/microsoft/autogen"
+  - "https://docs.ag2.ai/"
+  - "https://www.datacamp.com/tutorial/crewai-vs-langgraph-vs-autogen"
+  - "https://latenode.com/blog/platform-comparisons-alternatives/automation-platform-comparisons/langgraph-vs-autogen-vs-crewai-complete-ai-agent-framework-comparison-architecture-analysis-2025"
+  - "https://www.zenml.io/blog/llm-agents-in-production-architectures-challenges-and-best-practices"
+connections:
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+  - "prompt-engineering-llm-optimization"
+  - "model-context-protocol-mcp"
+status: "draft"
+---
+
+## Overview
+
+LLM agent frameworks provide the orchestration layer that turns standalone language models into autonomous systems capable of reasoning, planning, using tools, and collaborating with other agents. While you can wire up a basic ReAct loop with raw API calls, frameworks like **LangGraph**, **CrewAI**, and **AutoGen (AG2)** solve the hard infrastructure problems: state persistence, error recovery, human-in-the-loop checkpoints, streaming, and multi-agent coordination. Choosing the right framework is less about which is "best" and more about matching your control needs, team velocity, and production requirements.
+
+The landscape in 2026 has consolidated around three distinct architectural philosophies. **LangGraph** treats agent workflows as directed graphs with explicit state — maximum control, maximum flexibility, production-hardened. **CrewAI** models agents as role-playing team members in crews — fastest time-to-prototype, intuitive mental model, but less granular control. **AutoGen/AG2** orchestrates agents through multi-turn conversations with event-driven messaging — strongest for collaborative reasoning tasks, but least predictable execution costs.
+
+Understanding these frameworks matters because multi-agent systems are becoming the default architecture for complex AI applications: research assistants, code generation pipelines, customer support escalation, data analysis workflows, and autonomous software engineering. The framework you choose shapes your debugging experience, deployment model, and ability to iterate in production.
+
+<Quiz question="You need to build a production customer support escalation system that must survive restarts, support human-in-the-loop approval, and replay execution history. Which framework is the best fit?">
+  <Option>AutoGen/AG2 — its conversational agents handle escalation naturally</Option>
+  <Option>CrewAI — role-based agents map intuitively to support tiers</Option>
+  <Option correct>LangGraph — explicit state, checkpointing, and interrupt_before/after for human review are built-in production features</Option>
+  <Option>Any framework works equally well for this use case</Option>
+</Quiz>
+
+## Core Concepts
+
+### The Agent Abstraction
+
+All three frameworks share a common agent abstraction with different emphases:
+
+<CompareTable
+  items={["LangGraph", "CrewAI", "AutoGen/AG2"]}
+  dimensions={["Agent definition", "State management", "Tool binding", "Coordination", "Control flow"]}
+  data={[
+    ["Node in a graph (function)", "Role-based entity (role, goal, backstory)", "ConversableAgent with system message"],
+    ["Explicit TypedDict state passed between nodes", "Shared crew memory (short-term, long-term, entity)", "Message history in conversation thread"],
+    ["Tools attached to nodes or LLM", "Tools assigned per agent", "Tools registered on agents"],
+    ["Graph edges (explicit routing)", "Process type (sequential, hierarchical)", "GroupChat with speaker selection"],
+    ["Conditional edges, cycles, subgraphs", "Crew orchestrates task order", "Manager agent or round-robin"]
+  ]}
+/>
+
+### Orchestration Patterns
+
+Three fundamental patterns appear across all frameworks:
+
+1. **Sequential Pipeline** — Agent A completes, passes output to Agent B, then C. Simplest, most predictable. All three frameworks support this natively.
+
+2. **Hierarchical Delegation** — A manager agent decomposes tasks and delegates to specialist agents. CrewAI has this built-in as a process type. LangGraph models it as a supervisor node with conditional routing. AutoGen uses a GroupChatManager.
+
+3. **Collaborative Discussion** — Multiple agents debate, critique, and refine each other's outputs. AutoGen's GroupChat was designed for this. LangGraph can model it with cycles. CrewAI supports it through agent delegation.
+
+### State and Memory
+
+The key architectural differentiator is how state flows through the system:
+
+- **LangGraph**: State is a typed dictionary that every node reads and writes. The framework checkpoints state at every node transition. You can replay, fork, and inspect any point in execution. This is the gold standard for debuggability.
+
+- **CrewAI**: Memory operates at the crew level with four types — short-term (current task context), long-term (persistent across runs), entity (knowledge about specific entities), and contextual (relevant background). Less explicit than LangGraph but more automated.
+
+- **AutoGen/AG2**: State lives in the conversation history. Agents read and write to a shared message thread. The v0.4 rewrite added event-driven messaging, but the primary coordination mechanism remains conversational.
+
+<WhyPrompt
+  question="Why does explicit, typed state (LangGraph's approach) matter more in production than implicit state (AutoGen's conversation history)?"
+  answer="Explicit typed state enables time-travel debugging — you can checkpoint, replay, and branch from any point in execution. When something fails at step 7 of a 10-step workflow, you can re-run from step 7 without rerunning the expensive steps 1–6. Implicit state (conversation history) is opaque: you cannot easily inspect what an agent 'knew' at a given moment, and a single bad message can corrupt the entire downstream context. Typed state also makes testing deterministic — you can assert exact state transitions in unit tests rather than parsing freeform conversation logs."
+/>
+
+## How It Works
+
+### LangGraph Architecture
+
+LangGraph models workflows as **directed graphs** where nodes are computation steps and edges define control flow.
+
+```
+                    ┌─────────────┐
+                    │    START    │
+                    └──────┬──────┘
+                           │
+                    ┌──────▼──────┐
+                    │   Router    │
+                    └──────┬──────┘
+                      ┌────┴────┐
+                 ┌────▼───┐ ┌──▼─────┐
+                 │Research│ │Direct  │
+                 │ Agent  │ │Response│
+                 └────┬───┘ └──┬─────┘
+                      │        │
+                 ┌────▼───┐    │
+                 │Analyze │    │
+                 │Results │    │
+                 └────┬───┘    │
+                      └────┬───┘
+                    ┌──────▼──────┐
+                    │  Synthesize │
+                    └──────┬──────┘
+                    ┌──────▼──────┐
+                    │     END     │
+                    └─────────────┘
+```
+
+<Diagram
+  title="LangGraph Agent Loop"
+  steps={[
+    "User sends message → graph receives input with thread_id",
+    "Router node runs: LLM decides if research is needed",
+    "Conditional edge: routes to Research Agent or directly to Synthesize",
+    "Research Agent: calls tools (search, fetch), appends results to state",
+    "Synthesize node: reads state.research_results, generates final answer",
+    "Checkpointer persists state snapshot → END node returns response"
+  ]}
+/>
+
+**Core code pattern:**
+
+```python
+from typing import TypedDict, Annotated, Literal
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from langgraph.checkpoint.postgres import PostgresSaver
+from langchain_anthropic import ChatAnthropic
+
+class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]
+    research_results: list[str]
+    final_answer: str
+    requires_research: bool
+
+llm = ChatAnthropic(model="claude-sonnet-4-20250514")
+
+def router(state: AgentState) -> AgentState:
+    """Decide whether to research or respond directly."""
+    decision = llm.invoke([
+        {"role": "system", "content": "Decide if this needs research."},
+        *state["messages"]
+    ])
+    return {"requires_research": "research" in decision.content.lower()}
+
+def research(state: AgentState) -> AgentState:
+    """Execute research with tools."""
+    # Tool-augmented LLM call
+    result = llm.bind_tools([search_tool, fetch_tool]).invoke(state["messages"])
+    return {"research_results": [result.content]}
+
+def synthesize(state: AgentState) -> AgentState:
+    """Produce final answer from research."""
+    context = "\n".join(state.get("research_results", []))
+    response = llm.invoke(f"Synthesize this research:\n{context}")
+    return {"final_answer": response.content}
+
+def route_decision(state: AgentState) -> Literal["research", "synthesize"]:
+    return "research" if state["requires_research"] else "synthesize"
+
+# Build the graph
+graph = StateGraph(AgentState)
+graph.add_node("router", router)
+graph.add_node("research", research)
+graph.add_node("synthesize", synthesize)
+
+graph.add_edge(START, "router")
+graph.add_conditional_edges("router", route_decision)
+graph.add_edge("research", "synthesize")
+graph.add_edge("synthesize", END)
+
+# Compile with persistence for production
+checkpointer = PostgresSaver.from_conn_string("postgresql://...")
+app = graph.compile(checkpointer=checkpointer)
+
+# Run with thread-level state isolation
+result = app.invoke(
+    {"messages": [{"role": "user", "content": "Explain quantum computing"}]},
+    config={"configurable": {"thread_id": "user-123"}}
+)
+```
+
+**Key production features:**
+- `checkpointer` — Persists state at every node. Survives restarts.
+- `thread_id` — Isolates conversations. Multiple users, no state leakage.
+- `interrupt_before` / `interrupt_after` — Pause for human approval at any node.
+- Streaming via `app.stream()` — Token-level, node-level, or state-update streaming.
+
+### CrewAI Architecture
+
+CrewAI uses a two-layer architecture: **Crews** (dynamic agent collaboration) and **Flows** (deterministic task orchestration).
+
+```
+                    ┌──────────────────┐
+                    │      Flow        │
+                    │  (orchestrator)  │
+                    └────────┬─────────┘
+                             │
+              ┌──────────────┼──────────────┐
+              │              │              │
+        ┌─────▼────┐  ┌─────▼────┐  ┌─────▼────┐
+        │  Crew 1  │  │  Crew 2  │  │  Crew 3  │
+        │ Research │  │ Analysis │  │ Writing  │
+        └────┬─────┘  └────┬─────┘  └────┬─────┘
+             │              │              │
+        ┌────▼────┐   ┌────▼────┐   ┌────▼────┐
+        │Agent:   │   │Agent:   │   │Agent:   │
+        │Researcher│  │Analyst  │   │Writer   │
+        │+ tools  │   │+ tools  │   │+ tools  │
+        └─────────┘   └─────────┘   └─────────┘
+```
+
+**Core code pattern:**
+
+```python
+from crewai import Agent, Task, Crew, Process
+
+# Define agents with roles (the "who")
+researcher = Agent(
+    role="Senior Research Analyst",
+    goal="Uncover cutting-edge developments in AI",
+    backstory="You are a veteran researcher at a leading AI think tank.",
+    tools=[search_tool, scrape_tool],
+    llm="claude-sonnet-4-20250514",
+    verbose=True,
+    allow_delegation=True  # Can delegate to other agents
+)
+
+writer = Agent(
+    role="Technical Content Strategist",
+    goal="Craft compelling technical content from research",
+    backstory="You are a renowned tech writer known for clear explanations.",
+    llm="claude-sonnet-4-20250514",
+    verbose=True
+)
+
+# Define tasks (the "what")
+research_task = Task(
+    description="Research the latest AI agent frameworks. Focus on {topic}.",
+    expected_output="Detailed report with key findings, comparisons, and trends.",
+    agent=researcher
+)
+
+writing_task = Task(
+    description="Write a technical blog post based on the research findings.",
+    expected_output="A polished blog post of 1500+ words with code examples.",
+    agent=writer,
+    context=[research_task]  # This task depends on research_task output
+)
+
+# Assemble the crew
+crew = Crew(
+    agents=[researcher, writer],
+    tasks=[research_task, writing_task],
+    process=Process.sequential,  # or Process.hierarchical
+    memory=True,                 # Enable shared memory
+    verbose=True
+)
+
+# Execute
+result = crew.kickoff(inputs={"topic": "LangGraph vs CrewAI"})
+```
+
+**Key characteristics:**
+- `allow_delegation=True` — Agents can hand off sub-tasks to each other.
+- `Process.hierarchical` — A manager agent auto-decomposes and assigns tasks.
+- `memory=True` — Enables short-term, long-term, entity, and contextual memory.
+- `context=[research_task]` — Explicit task dependency graph.
+
+### AutoGen/AG2 Architecture
+
+AutoGen (now split into Microsoft Agent Framework and community AG2) uses **conversational agents** that coordinate through message passing.
+
+```
+        ┌─────────────────────────────────┐
+        │         GroupChatManager        │
+        │    (selects next speaker)       │
+        └────────────────┬────────────────┘
+                         │
+           ┌─────────────┼─────────────┐
+           │             │             │
+     ┌─────▼─────┐ ┌────▼─────┐ ┌────▼─────┐
+     │  Coder    │ │ Reviewer │ │ Executor │
+     │  Agent    │ │  Agent   │ │  Agent   │
+     └───────────┘ └──────────┘ └──────────┘
+           │             ▲             │
+           └─────────────┴─────────────┘
+              Multi-turn conversation
+```
+
+**Core code pattern (AG2 v0.4+):**
+
+```python
+from autogen import ConversableAgent, GroupChat, GroupChatManager
+
+config_list = [{"model": "claude-sonnet-4-20250514", "api_key": "..."}]
+
+# Define agents
+coder = ConversableAgent(
+    name="Coder",
+    system_message="You are an expert Python programmer. Write clean, tested code.",
+    llm_config={"config_list": config_list}
+)
+
+reviewer = ConversableAgent(
+    name="Reviewer",
+    system_message="You review code for bugs, security issues, and best practices.",
+    llm_config={"config_list": config_list}
+)
+
+executor = ConversableAgent(
+    name="Executor",
+    system_message="You execute code and report results.",
+    llm_config={"config_list": config_list},
+    code_execution_config={"work_dir": "workspace", "use_docker": True}
+)
+
+user_proxy = ConversableAgent(
+    name="User",
+    human_input_mode="TERMINATE",  # Only ask human when terminating
+    max_consecutive_auto_reply=10
+)
+
+# Create group chat
+group_chat = GroupChat(
+    agents=[user_proxy, coder, reviewer, executor],
+    messages=[],
+    max_round=15,
+    speaker_selection_method="auto"  # LLM decides who speaks next
+)
+
+manager = GroupChatManager(groupchat=group_chat, llm_config={"config_list": config_list})
+
+# Start the conversation
+user_proxy.initiate_chat(
+    manager,
+    message="Build a FastAPI endpoint that validates email addresses."
+)
+```
+
+**Key characteristics:**
+- `speaker_selection_method="auto"` — LLM picks the next speaker (non-deterministic).
+- `code_execution_config` — Built-in sandboxed code execution (Docker).
+- `human_input_mode` — Controls when humans are consulted (ALWAYS, TERMINATE, NEVER).
+- Conversation-driven — Agents naturally build on each other's messages.
+
+## Practical Applications
+
+### When to Use Each Framework
+
+**Choose LangGraph when:**
+- You need fine-grained control over execution flow
+- Production reliability is critical (checkpointing, error recovery)
+- You need human-in-the-loop at specific decision points
+- Your workflow has complex conditional logic or cycles
+- You are already in the LangChain ecosystem
+- Example: Customer support escalation pipeline, multi-step data processing
+
+**Choose CrewAI when:**
+- You want fast prototyping with minimal boilerplate
+- Your problem maps naturally to a team of specialists
+- You want built-in memory without manual state management
+- You are building internal tools or proof-of-concepts
+- Example: Content creation pipeline, research automation, report generation
+
+**Choose AutoGen/AG2 when:**
+- Your task benefits from collaborative debate between agents
+- You need built-in code execution and iteration
+- The problem is open-ended and benefits from emergent conversation
+- You are in the Microsoft ecosystem
+- Example: Code generation with review, collaborative research, brainstorming
+
+<Quiz question="A startup wants to automate report generation: a researcher scrapes sources, an analyst summarizes findings, and a writer drafts the output. They need this live in two days. Which framework and process type fits best?">
+  <Option>LangGraph with conditional edges — gives maximum control over the pipeline</Option>
+  <Option correct>CrewAI with Process.sequential — role-based agents map directly to the team structure and require minimal boilerplate</Option>
+  <Option>AutoGen GroupChat — collaborative debate improves report quality</Option>
+  <Option>Build a raw ReAct loop with the LLM API — avoid framework overhead</Option>
+</Quiz>
+
+### Real-World Architecture: Multi-Agent Research System
+
+Here is how you might architect the same system in each framework — a research assistant that searches, analyzes, fact-checks, and writes a report:
+
+| Stage | LangGraph | CrewAI | AutoGen |
+|-------|-----------|--------|---------|
+| Search | `search_node` with conditional retry | Researcher agent with search tools | Researcher agent in GroupChat |
+| Analyze | `analyze_node` reads state.results | Analyst agent, context=[search_task] | Analyst speaks after Researcher |
+| Fact-check | `verify_node` with parallel sub-graph | Fact-checker agent, allow_delegation | Critic agent challenges claims |
+| Write | `write_node` with human review interrupt | Writer agent produces final output | Writer agent synthesizes thread |
+| **Control** | Explicit edges, conditional routing | Sequential/hierarchical process | LLM-selected speaker order |
+| **Debugging** | Replay any node from checkpoint | Verbose logs per agent/task | Full conversation transcript |
+
+## Key Trade-offs
+
+### Framework Comparison Matrix
+
+<CompareTable
+  items={["LangGraph", "CrewAI", "AutoGen/AG2"]}
+  dimensions={["Learning curve", "Control", "Production readiness", "Debugging", "Cost predictability", "Scalability", "Community", "MCP support"]}
+  data={[
+    ["Steep — graph concepts, state design", "Gentle — intuitive role metaphor", "Moderate — conversation patterns"],
+    ["Maximum — explicit everything", "Medium — framework manages flow", "Low — emergent conversation"],
+    ["Highest — checkpointing, streaming, LangSmith", "Growing — Enterprise offering", "Mixed — v0.4 rewrite still maturing"],
+    ["Excellent — state replay, LangSmith traces", "Good — verbose logs, task outputs", "Challenging — conversation traces"],
+    ["High — deterministic token paths", "Medium — delegation adds calls", "Low — conversation length varies"],
+    ["Proven at scale (Uber, JP Morgan)", "Growing enterprise adoption", "Enterprise via Microsoft Agent Framework"],
+    ["126K+ GitHub stars, massive ecosystem", "46K+ GitHub stars, active", "Split between Microsoft and AG2"],
+    ["Via LangChain tools", "Native as of v1.10", "Via extensions"]
+  ]}
+/>
+
+### Critical Production Considerations
+
+1. **Cost control**: AutoGen's collaborative conversations can spiral — a 3-agent GroupChat might use 10x the tokens of a LangGraph sequential pipeline for the same task. Always set `max_round` limits.
+
+2. **Determinism**: LangGraph gives the most deterministic execution. CrewAI with `Process.sequential` is predictable. AutoGen with `speaker_selection_method="auto"` is fundamentally non-deterministic.
+
+3. **Error handling**: LangGraph lets you define explicit error nodes and retry logic in the graph. CrewAI has built-in task retry. AutoGen relies on agents self-correcting in conversation (unreliable for critical paths).
+
+4. **Testing**: LangGraph is most testable — mock individual nodes, assert state transitions. CrewAI tasks can be tested in isolation. AutoGen conversations are hardest to write deterministic tests for.
+
+5. **Vendor lock-in**: LangGraph ties you to the LangChain ecosystem. CrewAI is standalone but opinionated. AutoGen/AG2 has the most flexible LLM backend support.
+
+### Migration Path
+
+A common pattern in industry: **prototype with CrewAI, productionize with LangGraph**. CrewAI's higher-level abstractions let you validate the agent architecture quickly. Once the workflow is proven, port to LangGraph for production-grade state management, checkpointing, and observability.
+
+## Further Reading
+
+- [LangGraph Documentation](https://docs.langchain.com/oss/python/langgraph/overview) — Official docs with tutorials and API reference
+- [CrewAI Documentation](https://docs.crewai.com/) — Core concepts, examples, and enterprise features
+- [AG2 Documentation](https://docs.ag2.ai/) — AG2 community fork with notebook examples
+- [Microsoft Agent Framework](https://www.microsoft.com/en-us/research/project/autogen/) — Microsoft's production path for AutoGen
+- [Building LangGraph: Designing an Agent Runtime from First Principles](https://blog.langchain.com/building-langgraph/) — Architecture deep-dive by the LangGraph team
+- [LLM Agents in Production: Architectures, Challenges, and Best Practices](https://www.zenml.io/blog/llm-agents-in-production-architectures-challenges-and-best-practices) — Production deployment patterns
+- [Evaluating AI Agents: Real-World Lessons from Amazon](https://aws.amazon.com/blogs/machine-learning/evaluating-ai-agents-real-world-lessons-from-building-agentic-systems-at-amazon/) — Agent evaluation strategies
+
+## Cheatsheet
+
+**LangGraph in 30 seconds:**
+- `StateGraph(TypedDict)` — Define state schema
+- `graph.add_node("name", function)` — Add computation steps
+- `graph.add_edge(A, B)` — Connect steps
+- `graph.add_conditional_edges(node, router_fn)` — Branch logic
+- `graph.compile(checkpointer=...)` — Enable persistence
+- `app.invoke(input, config={"configurable": {"thread_id": "..."}})` — Run with isolation
+
+**CrewAI in 30 seconds:**
+- `Agent(role, goal, backstory, tools)` — Define who
+- `Task(description, expected_output, agent)` — Define what
+- `Crew(agents, tasks, process)` — Assemble team
+- `crew.kickoff(inputs={...})` — Execute
+- Process types: `sequential`, `hierarchical`
+
+**AutoGen in 30 seconds:**
+- `ConversableAgent(name, system_message, llm_config)` — Define agent
+- `GroupChat(agents, max_round)` — Create conversation
+- `GroupChatManager(groupchat)` — Manage turn-taking
+- `agent.initiate_chat(manager, message)` — Start
+- `human_input_mode`: ALWAYS, TERMINATE, NEVER
+
+**Decision flowchart:**
+- Need maximum control + production reliability? → **LangGraph**
+- Need fast prototype with role-based teams? → **CrewAI**
+- Need collaborative reasoning + code execution? → **AutoGen**
+- Unsure? → Start with CrewAI, migrate to LangGraph when needed
+
+**Key numbers (April 2026):**
+- LangGraph: 126K+ GitHub stars, 90M monthly downloads
+- CrewAI: 46K+ GitHub stars, 12M daily agent executions
+- AutoGen/AG2: 40K+ GitHub stars (combined forks)

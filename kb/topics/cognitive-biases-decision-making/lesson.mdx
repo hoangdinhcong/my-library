@@ -1,0 +1,62 @@
+---
+title: "Cognitive Biases & Better Decision Making — Interactive Lesson"
+topic: "cognitive-biases-decision-making"
+domain: "lifestyle"
+---
+
+## Exercise 1: System 1 vs. System 2
+
+<Quiz question="A senior engineer sees a bug report and immediately thinks 'race condition' based on pattern matching. They spend 2 hours debugging concurrency before finding it was an off-by-one error. Which system caused the initial misdirection?">
+  <Option>System 2 — they were overthinking it</Option>
+  <Option correct>System 1 — fast pattern matching anchored them to a familiar bug type before deliberate analysis could engage</Option>
+  <Option>Neither — this is just a mistake, not a bias</Option>
+  <Option>System 2 — their analytical skills were wrong</Option>
+</Quiz>
+
+## Exercise 2: Spot the Bias
+
+<Quiz question="Your startup spent 8 months building a custom recommendation engine. A third-party API now exists that would perform better and save ongoing maintenance. Your team says: 'We can't switch — we've already invested so much into this.' Which cognitive bias is driving this reasoning?">
+  <Option>Confirmation bias — they are only seeing evidence that supports their engine</Option>
+  <Option>Optimism bias — they believe the engine will improve with more time</Option>
+  <Option correct>Sunk cost fallacy — past investment is being used to justify future investment, even when future value does not support it</Option>
+  <Option>Status quo bias — they simply prefer the current state</Option>
+</Quiz>
+
+## Exercise 3: Bias Compounding Scenario
+
+<Scenario
+  title="The Failing ML Project"
+  context="Your team has spent 6 months building a custom ML pipeline. Early results were promising but it has plateaued. An off-the-shelf solution would deliver better results at lower cost. Two key engineers feel strongly that 'a few more weeks' will unlock the potential. The product deadline is in 10 weeks."
+>
+  <Decision label="Trust the engineers — give them 4 more weeks">
+    <Outcome type="negative">
+      The 4 weeks pass. Results improve slightly but still underperform the off-the-shelf solution. You now have only 6 weeks left and must ship something. You have compounded sunk cost fallacy with optimism bias. The team's confidence was genuine but not calibrated. The decision extended losses without reversing them.
+    </Outcome>
+  </Decision>
+  <Decision label="Apply the clean-slate test: 'If starting today with no prior work, would we build this or buy the API?'">
+    <Outcome type="positive">
+      The clean-slate test reveals the answer is clearly 'buy.' You acknowledge the 6-month investment was real but not recoverable, and switch to the API. In 2 weeks you have working integration and 8 weeks to polish the product experience. The sunk cost recognition enables a rational forward decision.
+    </Outcome>
+  </Decision>
+  <Decision label="Ask the engineers to formally compare both options with data">
+    <Outcome type="neutral">
+      This is better than pure gut feel, but be aware: engineers who built the system will unconsciously exhibit confirmation bias in the comparison. Structured evaluation helps but does not eliminate bias. Consider having an independent reviewer assess the comparison as well.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Debiasing Technique Match
+
+<Quiz question="Your team is about to launch a major product feature. The PM is excited and everyone is aligned. You want to surface hidden risks without dampening morale or triggering defensiveness. Which debiasing technique is BEST suited for this moment?">
+  <Option>Decision journal — record the decision now and review later</Option>
+  <Option>Base rate check — look at how similar features performed industry-wide</Option>
+  <Option correct>Premortem analysis — ask the team to imagine it is 6 months later and the launch failed, then identify why</Option>
+  <Option>Consider the opposite — argue against launching at all</Option>
+</Quiz>
+
+## Exercise 5: Feynman Check — Survivorship Bias
+
+<TeachBack
+  concept="Survivorship Bias"
+  referenceAnswer="Survivorship bias is the logical error of focusing on entities that passed a selection process while overlooking those that did not. In tech, this manifests as studying successful startups (Dropbox, Airbnb) and assuming their strategies are replicable, without accounting for the thousands of startups that followed identical strategies and failed. In data analysis, it appears when results only reflect users who completed a funnel, missing the insights from those who dropped out. The fix is to actively ask: 'Where are the failures? What does the graveyard look like?' — and then look there deliberately."
+/>

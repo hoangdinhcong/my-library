@@ -1,0 +1,377 @@
+---
+title: "Hệ thống AI đa phương thức & Ứng dụng"
+domain: "ai-engineering"
+tags: [multimodal, vision-language-models, vlm, clip, gpt-4o, gemini, claude-vision, llava, cross-attention, contrastive-learning, multimodal-rag, colpali, production-ai]
+created: "2026-04-02"
+updated: "2026-04-02"
+sources:
+  - "https://letsdatascience.com/blog/multimodal-ai-how-vision-language-models-work"
+  - "https://www.bentoml.com/blog/multimodal-ai-a-guide-to-open-source-vision-language-models"
+  - "https://eastondev.com/blog/en/posts/ai/20260324-multimodal-ai-development-guide/"
+  - "https://arxiv.org/abs/2407.01449"
+  - "https://arxiv.org/abs/2504.08748"
+  - "https://www.aminext.blog/en/post/multimodal-ai-architecture-revolution-gpt4o-gemini-key-designs-1"
+  - "https://huggingface.co/learn/computer-vision-course/en/unit4/multimodal-models/clip-and-relatives/clip"
+  - "https://dextralabs.com/blog/top-10-vision-language-models/"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "prompt-engineering-llm-optimization"
+  - "llm-fine-tuning-model-customization"
+  - "vector-databases-embeddings"
+  - "ai-agents-agentic-workflows"
+  - "graphrag-knowledge-graphs-ai"
+  - "llm-evaluation-testing-strategies"
+  - "mlops-model-deployment-pipelines"
+status: "draft"
+---
+
+## Tổng quan
+
+AI đa phương thức (Multimodal AI) đề cập đến các hệ thống xử lý, hiểu và tạo nội dung qua nhiều dạng dữ liệu -- văn bản, hình ảnh, âm thanh, video, và dữ liệu có cấu trúc -- trong một kiến trúc thống nhất. Thay vì xử lý mỗi dạng dữ liệu riêng lẻ, mô hình đa phương thức học các biểu diễn chung nắm bắt mối quan hệ giữa những gì chúng ta nhìn, đọc và nghe. Đây là hướng đi của tất cả các foundation model lớn: GPT-4o, Gemini, và Claude đều cung cấp khả năng đa phương thức như tính năng hạng nhất, không phải phần bổ sung.
+
+Đối với kỹ sư AI đã xây dựng với LLM, khả năng đa phương thức là biên giới tiếp theo tự nhiên. Các pattern quen thuộc -- RAG, agent, prompt engineering, fine-tuning -- đều mở rộng vào lãnh thổ đa phương thức, nhưng với các primitive kiến trúc mới (vision encoder, projection layer, chiến lược fusion) và đánh đổi mới (chi phí token tăng theo độ phân giải ảnh, độ trễ tăng theo số dạng dữ liệu, và độ chính xác biến đổi theo cặp dạng dữ liệu). Hiểu những chi tiết bên trong này giúp bạn đưa ra quyết định sáng suốt về mô hình nào sử dụng, khi nào tiền xử lý đầu vào, và cách thiết kế pipeline đa phương thức thực sự hoạt động trong production.
+
+Lĩnh vực này trưởng thành nhanh chóng qua 2024-2026. VLM mã nguồn mở như Qwen2.5-VL và InternVL3.5 giờ ngang bằng GPT-4o trên nhiều benchmark. Multimodal RAG qua ColPali loại bỏ hoàn toàn nhu cầu pipeline OCR. Và các mô hình đa phương thức gốc (nơi tất cả dạng dữ liệu chia sẻ một transformer duy nhất) đã thay thế cách tiếp cận cũ "gắn module vision vào text LLM." Nếu bạn đang xây dựng sản phẩm AI, hiểu hệ thống đa phương thức không còn là tùy chọn.
+
+<WhyPrompt
+  question="Tại sao các foundation model lớn chuyển sang đa phương thức thay vì giữ riêng các mô hình chuyên biệt?"
+  answer="Biểu diễn chung nắm bắt ngữ nghĩa phong phú hơn -- ví dụ: mô hình hiểu 'chó đang chạy' tốt hơn khi nó từng thấy ảnh chó chạy cùng với chú thích đó. Ngoài ra, một kiến trúc thống nhất đơn giản hóa việc triển khai và cho phép suy luận cross-modal mà các mô hình đơn lẻ không thể làm được."
+/>
+
+## Khái niệm cốt lõi
+
+### Các dạng dữ liệu và Encoder
+
+Mỗi dạng dữ liệu cần một encoder chuyên biệt chuyển đổi đầu vào thô thành chuỗi vector embedding (token) mà mô hình có thể suy luận:
+
+- **Văn bản**: Tokenizer chuẩn + embedding layer (BPE, SentencePiece). Bạn đã biết điều này từ công việc LLM.
+- **Hình ảnh**: Vision Transformer (ViT) chia ảnh thành các patch kích thước cố định (ví dụ: 14x14 hoặc 16x16 pixel), chiếu mỗi patch thành embedding, và xử lý qua các transformer layer. Các vision encoder thống trị hiện nay là **SigLIP** (thay thế CLIP ViT cũ) và **InternViT**.
+- **Âm thanh**: Thường là spectrogram encoder (ví dụ: encoder của Whisper) chuyển đổi dạng sóng thành mel spectrogram, sau đó chia patch tương tự hình ảnh.
+- **Video**: Lấy mẫu frame + mã hóa vision từng frame, đôi khi có temporal attention layer để nắm bắt chuyển động.
+
+<Diagram
+  title="Pipeline xử lý đa phương thức"
+  steps={[
+    "Đầu vào thô (văn bản / ảnh / âm thanh / video)",
+    "Encoder chuyên biệt cho từng dạng dữ liệu",
+    "Embedding vector (token)",
+    "Chiến lược fusion (early / late / cross-attention)",
+    "Mô hình thống nhất suy luận",
+    "Đầu ra (văn bản / ảnh / hành động)"
+  ]}
+/>
+
+### Contrastive Learning: CLIP và SigLIP
+
+**CLIP** (Contrastive Language-Image Pre-training, OpenAI 2021) là kiến trúc nền tảng làm cho VLM hiện đại trở thành khả thi. Nó huấn luyện hai encoder -- ViT cho hình ảnh và transformer cho văn bản -- để ánh xạ các cặp hình ảnh-văn bản khớp nhau gần nhau trong không gian embedding chung, đồng thời đẩy các cặp không khớp ra xa.
+
+Huấn luyện sử dụng symmetric cross-entropy (InfoNCE) loss trên batch N cặp hình ảnh-văn bản: tối đa hóa cosine similarity cho N cặp đúng, tối thiểu hóa cho N^2 - N cặp sai. Mục tiêu contrastive này hiệu quả gấp 4-10 lần so với cách tiếp cận generative image-to-text cho các tác vụ zero-shot.
+
+**SigLIP** (Sigmoid Loss for Language-Image Pre-training) cải tiến CLIP bằng cách thay thế contrastive loss dựa trên softmax bằng sigmoid loss tính cho từng cặp hình ảnh-văn bản độc lập. Điều này loại bỏ nhu cầu softmax toàn cục qua batch, cho phép batch size lớn hơn nhiều và scaling tốt hơn. Hầu hết VLM mã nguồn mở 2025-2026 (LLaVA-NeXT, InternVL3.5, Qwen2.5-VL) dùng SigLIP làm vision encoder.
+
+<CompareTable
+  items={["CLIP", "SigLIP"]}
+  dimensions={["Loss function", "Softmax toàn cục", "Batch size", "Scaling", "Dùng trong VLM mã nguồn mở"]}
+  data={[
+    ["InfoNCE (symmetric cross-entropy)", "Có -- bottleneck khi scale", "Hạn chế", "Kém hơn", "Ít dùng (đã cũ)"],
+    ["Sigmoid per-pair", "Không cần", "Lớn hơn nhiều", "Tốt hơn", "Phổ biến (LLaVA-NeXT, InternVL3.5, Qwen2.5-VL)"]
+  ]}
+/>
+
+### Chiến lược Fusion
+
+Cách thức và thời điểm các dạng dữ liệu tương tác xác định họ kiến trúc:
+
+**Early Fusion (Hợp nhất sớm)**: Kết hợp đầu vào thô từ tất cả dạng dữ liệu trước mọi xử lý. Tất cả transformer layer attend xuyên suốt mọi dạng dữ liệu tự do. GPT-4o và Gemini sử dụng cách này, nơi image patch, text token, và audio frame cùng tồn tại trong một chuỗi từ đầu. Ưu điểm: suy luận cross-modal sâu. Nhược điểm: chi phí attention bậc hai tăng theo tổng token count qua tất cả dạng dữ liệu.
+
+**Late Fusion (Hợp nhất muộn)**: Xử lý mỗi dạng dữ liệu độc lập qua encoder riêng, chỉ kết hợp ở các lớp cuối. CLIP là mô hình late fusion -- encoder hình ảnh và văn bản riêng biệt, kết hợp chỉ qua cosine similarity. Ưu điểm: hiệu quả tính toán, modular. Nhược điểm: hạn chế suy luận cross-modal vì tương tác chỉ xảy ra ở cuối.
+
+**Cross-Attention Fusion**: Một dạng dữ liệu (thường là văn bản) attend sang dạng khác (thường là hình ảnh) qua cross-attention layer chèn vào transformer. Text decoder có self-attention chuẩn cộng cross-attention layer nơi query đến từ văn bản và key/value đến từ vision token. Flamingo và một số biến thể LLaVA sử dụng cách này.
+
+**Hybrid Fusion (Bottleneck)**: Sử dụng tập nhỏ "query token" có thể học (ví dụ: Q-Former trong BLIP-2) làm bottleneck attention giữa các dạng dữ liệu. Các query này attend vào vision token và tạo ra tập embedding hình ảnh kích thước cố định được nối trước chuỗi văn bản. Ưu điểm: nén thông tin hình ảnh, giảm token count. Nhược điểm: mất thông tin do nén.
+
+<Quiz question="Chiến lược fusion nào được GPT-4o và Gemini sử dụng?">
+  <Option>Late Fusion -- xử lý từng dạng dữ liệu riêng, kết hợp ở cuối</Option>
+  <Option correct>Early Fusion -- tất cả dạng dữ liệu cùng tồn tại trong một chuỗi từ đầu</Option>
+  <Option>Cross-Attention Fusion -- văn bản attend sang vision qua lớp chèn</Option>
+  <Option>Hybrid Fusion -- dùng Q-Former làm bottleneck</Option>
+</Quiz>
+
+### Projection Layer
+
+Cầu nối giữa vision encoder và LLM là **projection layer** -- thường là MLP 2 lớp ánh xạ embedding của vision encoder (ví dụ: 1024-dim từ SigLIP) sang không gian embedding của LLM (ví dụ: 4096-dim cho LLaMA). Đây là cách tiếp cận alignment đơn giản và phổ biến nhất, được LLaVA và hầu hết VLM mã nguồn mở sử dụng.
+
+Các cách tiếp cận tinh vi hơn bao gồm:
+- **Q-Former** (BLIP-2): Learnable query cross-attend vào visual feature, tạo visual token nén
+- **Perceiver Resampler** (Flamingo): Khái niệm tương tự, dùng cross-attention để downsample visual token thành số lượng cố định
+- **Dynamic resolution** (Qwen2-VL, LLaVA-NeXT): Chia ảnh độ phân giải cao thành lưới, encode mỗi tile độc lập, nối embedding
+
+## Cách hoạt động
+
+### Kiến trúc VLM hiện đại
+
+Pipeline VLM mã nguồn mở tiêu chuẩn (họ LLaVA):
+
+```
+Ảnh đầu vào (ví dụ: 1024x1024)
+    |
+    v
+[Vision Encoder] -- SigLIP ViT-L/14
+    |  Tạo lưới patch embedding (ví dụ: 576 token x 1024-dim)
+    v
+[Projection Layer] -- MLP 2 lớp
+    |  Ánh xạ 1024-dim -> 4096-dim (không gian embedding LLM)
+    v
+[Nối với text token]
+    |  Visual token + text token -> một chuỗi duy nhất
+    v
+[LLM Decoder] -- LLaMA/Qwen/Mistral
+    |  Sinh văn bản autoregressive chuẩn
+    v
+Văn bản đầu ra
+```
+
+**Huấn luyện hai giai đoạn:**
+
+1. **Pre-training (Feature Alignment)**: Chỉ projection layer được huấn luyện. Vision encoder đóng băng + LLM đóng băng. Dùng cặp image-caption (ví dụ: CC3M). Mục tiêu: dạy projection dịch visual feature sang "ngôn ngữ" của LLM.
+
+2. **Visual Instruction Tuning**: Projection layer + LLM được fine-tune cùng nhau (vision encoder thường giữ đóng băng). Dùng dữ liệu instruction-following có hình ảnh -- hội thoại, VQA, tác vụ suy luận. Insight chính của LLaVA là dùng GPT-4 để tạo dữ liệu huấn luyện này tự động.
+
+<WhyPrompt
+  question="Tại sao vision encoder thường bị đóng băng trong cả hai giai đoạn huấn luyện VLM?"
+  answer="Vision encoder (SigLIP, CLIP ViT) đã được pre-train trên hàng tỷ cặp image-text và có biểu diễn visual rất tốt. Fine-tune nó sẽ tốn rất nhiều bộ nhớ và dữ liệu, trong khi lợi ích thường không đáng kể. Thay vào đó, projection layer học cách 'dịch' visual feature sang không gian LLM -- hiệu quả hơn nhiều."
+/>
+
+### Mô hình đa phương thức gốc (GPT-4o, Gemini)
+
+Khác với cách tiếp cận modular ở trên, GPT-4o và Gemini dùng **một transformer thống nhất duy nhất** cho tất cả dạng dữ liệu:
+
+- Image patch, text token, và audio frame đều được tokenize thành vocabulary chung
+- Một transformer duy nhất xử lý chuỗi xen kẽ end-to-end
+- Không có vision encoder hoặc projection layer riêng -- mô hình được huấn luyện chung từ đầu trên tất cả dạng dữ liệu
+- Điều này cho phép tương tác đa phương thức thời gian thực (GPT-4o có thể nhìn, nghe, và phản hồi đồng thời với độ trễ ~320ms)
+
+Gemini đi xa nhất với cross-modal tokenization gốc nơi image patch, speech spectrogram, và chuỗi văn bản cùng tồn tại trong không gian biểu diễn tiềm ẩn từ lớp đầu tiên.
+
+### Multimodal RAG
+
+RAG truyền thống phân tích tài liệu thành văn bản, mất bố cục, hình ảnh, và cấu trúc trực quan. Multimodal RAG giải quyết vấn đề này:
+
+**Cách 1: Phân tích + Mô tả** -- Trích xuất hình ảnh từ tài liệu, tạo caption bằng VLM, embed caption cùng text chunk. Đơn giản nhưng mất thông tin.
+
+**Cách 2: Multimodal Embedding** -- Dùng mô hình như CLIP/SigLIP để embed cả text query và hình ảnh vào không gian vector chung. Truy xuất hình ảnh/text chunk liên quan nhất cùng nhau.
+
+**Cách 3: ColPali (Vision-First Retrieval)** -- Cách tiếp cận đột phá. Thay vì OCR + trích xuất văn bản, ColPali chụp screenshot trang tài liệu và tạo multi-vector embedding trực tiếp từ biểu diễn trực quan bằng Vision Language Model (PaliGemma-3B). Nó dùng late interaction kiểu ColBERT để matching: với mỗi query token, tìm document patch có similarity cao nhất. ColPali vượt trội hơn text-based RAG 20-40% trên benchmark truy xuất tài liệu và loại bỏ hoàn toàn nhu cầu pipeline OCR/layout.
+
+**Cách 4: VisRAG** -- Mở rộng ý tưởng ColPali sang toàn bộ RAG pipeline (retrieval + generation), tối đa hóa bảo toàn thông tin từ tài liệu gốc bằng cách giữ chúng ở dạng trực quan xuyên suốt.
+
+<CompareTable
+  items={["Phân tích + Mô tả", "Multimodal Embedding", "ColPali", "VisRAG"]}
+  dimensions={["OCR cần thiết?", "Bảo toàn bố cục", "Độ chính xác truy xuất", "Độ phức tạp"]}
+  data={[
+    ["Có", "Một phần", "Thấp nhất", "Đơn giản"],
+    ["Tùy chọn", "Một phần", "Trung bình", "Trung bình"],
+    ["Không", "Cao", "Cao (20-40% hơn text-based)", "Trung bình"],
+    ["Không", "Rất cao", "Cao nhất", "Cao"]
+  ]}
+/>
+
+### Kinh tế token cho Vision
+
+Hiểu chi phí token là quan trọng cho production:
+
+| Kích thước ảnh | Low Detail | High Detail |
+|------------|-----------|-------------|
+| 512x512    | ~85 token | ~255 token |
+| 1024x1024  | ~170 token | ~765 token |
+| 2048x2048  | ~170 token | ~2,890 token |
+
+Một ảnh độ phân giải cao có thể tốn bằng một tài liệu 1,000 từ. Với video (lấy mẫu 1 FPS, 60 giây), bạn đang nhìn vào ~45,000 visual token. Đó là lý do tại sao cửa sổ context 1M+ của Gemini quan trọng cho phân tích video.
+
+<Quiz question="Một video 60 giây lấy mẫu ở 1 FPS tiêu thụ khoảng bao nhiêu visual token?">
+  <Option>~5,000 token</Option>
+  <Option>~15,000 token</Option>
+  <Option correct>~45,000 token</Option>
+  <Option>~100,000 token</Option>
+</Quiz>
+
+## Ứng dụng thực tế
+
+### Hiểu tài liệu
+
+Ứng dụng ROI cao nhất cho hầu hết kỹ sư AI. Các trường hợp sử dụng:
+- **Trích xuất hóa đơn/biên lai**: Gửi ảnh đến Claude Vision hoặc GPT-4o, trích xuất JSON có cấu trúc
+- **Phân tích bảng**: VLM xử lý bảng phức tạp tốt hơn OCR + heuristic
+- **Phân tích hợp đồng**: Kết hợp hình ảnh tài liệu với hướng dẫn văn bản để trích xuất điều khoản
+- **Xử lý form**: Hiểu trực quan bố cục loại bỏ nhu cầu trích xuất dựa template
+
+```python
+# Claude Vision -- trích xuất tài liệu
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    messages=[{
+        "role": "user",
+        "content": [
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/png", "data": page_image_b64}
+            },
+            {"type": "text", "text": "Extract all line items from this invoice as JSON with fields: description, quantity, unit_price, total"}
+        ]
+    }]
+)
+```
+
+### Trả lời câu hỏi trực quan và Phân tích
+
+```python
+# OpenAI Vision API
+response = openai.chat.completions.create(
+    model="gpt-4o",
+    messages=[{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "What architectural pattern is shown in this system diagram? Identify all components and their interactions."},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded_image}", "detail": "high"}}
+        ]
+    }]
+)
+```
+
+### Phân tích video
+
+```python
+# Gemini -- phân tích video dài (hỗ trợ 1M+ token)
+import google.generativeai as genai
+
+model = genai.GenerativeModel("gemini-2.0-flash")
+video = genai.upload_file("meeting_recording.mp4")
+response = model.generate_content([
+    video,
+    "Summarize the key decisions made in this meeting. List action items with assignees."
+])
+```
+
+### Agent đa phương thức
+
+Kết hợp vision với sử dụng công cụ cho workflow agentic mạnh mẽ:
+- **Web agent**: Điều hướng dựa trên screenshot (nhìn trang, quyết định click gì)
+- **Code review agent**: Phân tích screenshot UI cùng code diff
+- **Kiểm tra chất lượng**: Visual regression testing dùng VLM so sánh screenshot trước/sau
+- **Robot**: Nhận thức trực quan đưa vào lập kế hoạch hành động
+
+### Khả năng tiếp cận
+
+- Tự động tạo alt-text cho hình ảnh
+- Mô tả cảnh cho người khiếm thị
+- Mô tả âm thanh cho nội dung video
+- Phiên dịch ngôn ngữ ký hiệu thời gian thực (đang phát triển)
+
+## Đánh đổi quan trọng
+
+### Khi nào sử dụng AI đa phương thức
+
+**Sử dụng khi:**
+- Thông tin vốn mang tính trực quan (sơ đồ, biểu đồ, ảnh, bố cục)
+- OCR/trích xuất văn bản bị mất thông tin hoặc không ổn định cho tài liệu của bạn
+- Bạn cần suy luận cross-modal ("mô tả những gì đang xảy ra trong ảnh này với bối cảnh này")
+- Đầu vào người dùng tự nhiên là đa phương thức (giọng nói + chia sẻ màn hình, ảnh + câu hỏi)
+
+**Tránh khi:**
+- Đầu vào chỉ văn bản là đủ (đừng gửi screenshot của văn bản)
+- Ngân sách độ trễ chặt (&lt;500ms) và vision thêm overhead không cần thiết
+- Nhạy cảm chi phí -- visual token đắt
+- Bạn cần đầu ra có cấu trúc xác định -- VLM có thể hallucinate chi tiết trực quan
+
+### Ma trận chọn mô hình
+
+<CompareTable
+  items={["Claude Vision", "GPT-4o", "Gemini 1.5/2.0", "Qwen2.5-VL / InternVL3.5", "ColPali / ColQwen2"]}
+  dimensions={["Trường hợp sử dụng tốt nhất", "Điểm mạnh", "Chi phí tương đối"]}
+  data={[
+    ["Trích xuất tài liệu/bảng", "Phân tích tài liệu có cấu trúc, tập trung chi tiết", "Cao"],
+    ["Suy luận và so sánh trực quan", "Phân tích so sánh mạnh, tuân theo hướng dẫn tốt", "Cao"],
+    ["Video dài (10+ phút)", "Cửa sổ context 1M+, hỗ trợ video gốc", "Cao"],
+    ["Tiết kiệm chi phí / tự host", "~1/10 chi phí, triển khai được trên hạ tầng của bạn", "Thấp"],
+    ["Truy xuất tài liệu (RAG)", "Loại bỏ pipeline OCR, truy xuất tốt hơn 20-40%", "Thấp-Trung bình"]
+  ]}
+/>
+
+### Chiến lược tối ưu chi phí
+
+1. **Tiền xử lý ảnh**: Resize về tối đa 1024px trước khi gửi. Hầu hết VLM không hưởng lợi từ độ phân giải cao hơn cho tác vụ thông thường.
+2. **Dùng low-detail mode**: Cho tác vụ classification/detection, `"detail": "low"` giảm token count 3-4 lần.
+3. **Cache theo image hash**: VLM call đắt -- cache kết quả cho ảnh giống nhau.
+4. **Batch thông minh**: Gửi nhiều ảnh mỗi request khi hỏi câu hỏi so sánh.
+5. **Chọn đúng tier mô hình**: Dùng mô hình nhỏ (GPT-4o-mini, Claude Haiku) cho tác vụ visual đơn giản; dành mô hình lớn cho suy luận phức tạp.
+
+### Cân nhắc về độ chính xác
+
+- VLM có thể **hallucinate chi tiết trực quan** -- luôn xác thực trích xuất có cấu trúc với nguồn gốc
+- **Suy luận không gian** vẫn yếu -- đếm đối tượng, đo lường chính xác, vị trí tương đối
+- **Văn bản nhỏ trong ảnh** có thể bị đọc sai -- quan trọng cho số tiền hóa đơn, số điện thoại
+- **Suy luận nhiều ảnh** giảm chất lượng khi thêm ảnh -- giữ 3-5 ảnh mỗi request để so sánh đáng tin cậy
+- Đánh giá khó hơn chỉ-văn-bản -- bạn cần benchmark trực quan (MMMU, WildVision, DocVQA)
+
+<Quiz question="Điều nào sau đây là hạn chế thực tế đã biết của VLM hiện tại?">
+  <Option>VLM không thể xử lý nhiều hơn một ảnh mỗi request</Option>
+  <Option>VLM yêu cầu GPU chuyên dụng và không thể chạy qua API</Option>
+  <Option correct>Suy luận không gian như đếm đối tượng và đo lường chính xác vẫn không đáng tin cậy</Option>
+  <Option>VLM chỉ có thể phân tích ảnh JPEG, không hỗ trợ PNG hay PDF</Option>
+</Quiz>
+
+## Đọc thêm
+
+- [CLIP: Connecting Text and Images (OpenAI)](https://openai.com/index/clip/) -- Bài nghiên cứu nền tảng khởi đầu VLM hiện đại
+- [LLaVA: Visual Instruction Tuning](https://llava-vl.github.io/) -- Kiến trúc chính cho VLM mã nguồn mở
+- [ColPali: Efficient Document Retrieval with VLMs](https://arxiv.org/abs/2407.01449) -- Đột phá trong truy xuất tài liệu đa phương thức
+- [A Survey on Multimodal RAG](https://arxiv.org/abs/2504.08748) -- Khảo sát toàn diện 2025 về tất cả cách tiếp cận mRAG
+- [OpenAI Vision API Cookbook](https://developers.openai.com/cookbook/topic/multimodal) -- Ví dụ thực tế và pattern
+- [BentoML: Open-Source VLM Guide 2026](https://www.bentoml.com/blog/multimodal-ai-a-guide-to-open-source-vision-language-models) -- So sánh mô hình mã nguồn mở có thể triển khai
+- [Multimodal AI Development Guide (2026)](https://eastondev.com/blog/en/posts/ai/20260324-multimodal-ai-development-guide/) -- Pattern triển khai production
+
+## Cheatsheet
+
+**Thành phần kiến trúc:**
+- Vision Encoder: SigLIP/CLIP ViT -- chuyển ảnh thành patch embedding
+- Projection Layer: MLP 2 lớp -- ánh xạ vision dim sang LLM dim
+- LLM Decoder: Sinh văn bản dựa trên visual + text token
+- Q-Former: Attention bottleneck nén visual token (BLIP-2)
+
+**Chiến lược Fusion:**
+- Early fusion: Tất cả dạng dữ liệu trong một transformer từ đầu (GPT-4o, Gemini)
+- Late fusion: Encoder riêng, kết hợp ở cuối (CLIP)
+- Cross-attention: Văn bản attend sang vision qua lớp chèn (Flamingo)
+- Bottleneck: Learnable query nén visual token (BLIP-2, Q-Former)
+
+**Contrastive Learning:**
+- CLIP: Symmetric InfoNCE loss trên batch, tối đa hóa cặp khớp
+- SigLIP: Sigmoid loss theo cặp, không softmax toàn cục, scale tốt hơn
+
+**Chọn nhanh mô hình:**
+- Tài liệu/bảng -> Claude Vision
+- Suy luận trực quan -> GPT-4o
+- Video dài -> Gemini 2.0
+- Tự host -> Qwen2.5-VL / InternVL3.5
+- Truy xuất tài liệu -> ColPali / ColQwen2
+
+**Chi phí token (high detail):**
+- 512x512 -> ~255 token
+- 1024x1024 -> ~765 token
+- Luôn resize về tối đa 1024px, dùng `"detail": "low"` khi có thể
+
+**Pattern API:**
+- OpenAI: `{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,..."}}`
+- Claude: `{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "..."}}`
+- Gemini: `genai.upload_file("image.jpg")` rồi truyền vào `generate_content()`
+
+**Multimodal RAG:**
+- ColPali: Screenshot trang -> multi-vector embedding -> ColBERT late interaction
+- Loại bỏ pipeline OCR, truy xuất tốt hơn 20-40% so với text-based
+- VisRAG: Giữ tài liệu dạng trực quan xuyên suốt retrieval + generation
+
+**Hạn chế chính:**
+- VLM hallucinate chi tiết trực quan -- xác thực trích xuất có cấu trúc
+- Suy luận không gian (đếm, đo) không đáng tin
+- Văn bản nhỏ có thể bị đọc sai -- quan trọng cho số/tiền
+- Chi phí tăng theo độ phân giải -- tiền xử lý ảnh tích cực

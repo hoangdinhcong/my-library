@@ -1,0 +1,339 @@
+---
+title: "Microservices vs Monolith — Architecture Decision Framework"
+domain: "system-design"
+tags: [microservices, monolith, modular-monolith, ddd, bounded-context, strangler-fig, team-topology, architecture-decisions]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://martinfowler.com/bliki/StranglerFigApplication.html"
+  - "https://martinfowler.com/bliki/BoundedContext.html"
+  - "https://martinfowler.com/bliki/ConwaysLaw.html"
+  - "https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity"
+  - "https://shopify.engineering/shopify-monolith"
+  - "https://microservices.io/patterns/data/saga.html"
+  - "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig"
+  - "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/strangler-fig.html"
+  - "https://thenewstack.io/return-of-the-monolith-amazon-dumps-microservices-for-video-monitoring/"
+  - "https://temporal.io/blog/mastering-saga-patterns-for-distributed-transactions-in-microservices"
+connections:
+  - "event-driven-architecture-message-queues"
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "api-design-developer-experience"
+  - "observability-sre-practices"
+status: "draft"
+---
+
+## Overview
+
+The microservices vs. monolith debate has matured beyond ideology. In 2025-2026, the conversation is no longer "which is better?" but "which is right for your specific constraints?" A 2025 CNCF survey found that 42% of organizations that initially adopted microservices have consolidated at least some services back into larger deployable units — citing debugging complexity, operational overhead, and network latency as primary drivers.
+
+The real insight is that architecture is not a binary choice. It exists on a spectrum: traditional monolith, modular monolith, service-oriented architecture, and fine-grained microservices. The decision depends on team size, organizational maturity, domain complexity, scaling requirements, and — critically — your platform engineering capability. Choosing microservices without the organizational infrastructure to support them is the most expensive architectural mistake a team can make.
+
+This note provides a decision framework grounded in real-world case studies (Shopify's modular monolith, Amazon Prime Video's consolidation), DDD principles for boundary definition, migration strategies, and an honest accounting of the costs that microservices advocates tend to understate.
+
+<WhyPrompt
+  question="Before reading further: what do you think is the #1 reason companies regret adopting microservices early?"
+  answer="It's not the technology — it's organizational readiness. Microservices require autonomous teams with full-stack ownership, a dedicated platform team, and distributed systems expertise. Without those, you end up with a 'distributed monolith': all the operational complexity of microservices with none of the benefits."
+/>
+
+## Core Concepts
+
+### The Architecture Spectrum
+
+Architecture is not binary. Think of it as a spectrum of deployment coupling:
+
+<CompareTable
+  items={["Traditional Monolith", "Modular Monolith", "Service-Oriented", "Microservices"]}
+  dimensions={["Deploy Unit", "Data Ownership", "Team Coupling", "Operational Cost"]}
+  data={[
+    ["Single artifact", "Shared DB", "High", "Low"],
+    ["Single artifact", "Logical separation", "Medium", "Low"],
+    ["Few large services", "DB per service", "Medium", "Medium"],
+    ["Many small services", "DB per service", "Low", "High"]
+  ]}
+/>
+
+### Conway's Law and the Inverse Conway Maneuver
+
+> "Any organization that designs a system will produce a design whose structure is a copy of the organization's communication structure." — Melvin Conway
+
+This is not just an observation — it is a force of nature in software. Your architecture will mirror your org chart whether you intend it to or not. The **Inverse Conway Maneuver** deliberately structures teams to encourage the desired architecture. If you want independent microservices, you need independent teams with full ownership. If you have a single team, a monolith is your natural architecture.
+
+**Key implication**: Do not adopt microservices if your team structure does not support it. Splitting code without splitting ownership creates the worst of both worlds — distributed monolith.
+
+<Quiz question="What is the Inverse Conway Maneuver?">
+  <Option>Migrating from microservices back to a monolith</Option>
+  <Option correct>Deliberately structuring teams to encourage a desired architecture</Option>
+  <Option>Using reverse proxies to decouple services</Option>
+  <Option>A pattern for inverting database ownership between services</Option>
+</Quiz>
+
+### Bounded Contexts (DDD)
+
+A bounded context defines a semantic boundary where a domain model is consistent and unambiguous. It is the primary tool for defining service boundaries:
+
+- **Bounded context != microservice**: A bounded context is a semantic boundary. How it maps to deployable services depends on non-functional requirements, team structure, and scaling needs.
+- A single bounded context might contain multiple services, or multiple bounded contexts might live in one deployable unit (modular monolith).
+- The ubiquitous language within a bounded context must be consistent. "Customer" in the billing context and "Customer" in the shipping context may have entirely different attributes.
+
+### The Modular Monolith Pattern
+
+A modular monolith keeps all code in a single deployable artifact but enforces strict boundaries between modules. Each module:
+
+- Owns its domain logic and data (logical separation, may share physical DB)
+- Communicates with other modules through well-defined interfaces (not direct DB queries)
+- Can be extracted into a separate service later if needed
+
+**Shopify's approach**: Shopify's monolith (one of the world's largest Rails apps) evolved into a modular monolith using Rails Engines. Each component runs in the same process but has enforced boundaries. This allowed them to handle 30TB/min during Black Friday while maintaining developer productivity. They explicitly evaluated and rejected microservices due to distributed system complexity.
+
+### Team Topologies Alignment
+
+The Team Topologies framework (Skelton &amp; Pais) defines four team types:
+
+1. **Stream-aligned teams** — Own end-to-end delivery for a business capability
+2. **Platform teams** — Provide self-service infrastructure and tooling
+3. **Enabling teams** — Help stream-aligned teams adopt new capabilities
+4. **Complicated-subsystem teams** — Own complex technical domains requiring specialist knowledge
+
+**Microservices require**: Strong platform team + autonomous stream-aligned teams with full-stack ownership. Without this, microservices create coordination overhead that kills velocity.
+
+**Modular monolith requires**: Clear module ownership + shared deployment pipeline. Works with smaller platform investment.
+
+## How It Works
+
+### Decision Framework: When to Choose What
+
+<Diagram
+  title="Architecture Decision Framework"
+  steps={[
+    "Team size > 15 engineers AND platform team available?",
+    "NO → Monolith or Modular Monolith",
+    "YES → Domain boundaries well-understood AND independent deployment needed?",
+    "NO → Modular Monolith with selective extraction",
+    "YES → Microservices viable (if observability in place)"
+  ]}
+/>
+
+#### Choose Monolith (Traditional or Modular) When:
+
+- **Team size &lt; 15 engineers**: Research shows microservices benefits only appear with 10-15+ developers. Smaller teams experience net productivity loss from coordination overhead.
+- **Early-stage product**: You do not yet know your domain boundaries. Premature decomposition locks you into wrong boundaries.
+- **Strong consistency requirements**: If your domain requires ACID transactions across multiple entities, a shared database simplifies this dramatically.
+- **Limited platform engineering**: Microservices require investment in CI/CD per service, observability, service discovery, and deployment orchestration. If you lack a platform team, the operational burden falls on product teams.
+
+#### Choose Microservices When:
+
+- **Multiple teams need independent deployment**: Different bounded contexts evolve at different rates and have different SLA requirements.
+- **Heterogeneous scaling**: Some components need 100x the resources of others.
+- **Polyglot requirements**: Different domains genuinely benefit from different technology stacks.
+- **Organizational autonomy**: Teams need to ship independently without coordination.
+- **Fault isolation is critical**: A failure in one domain must not cascade to others.
+
+#### The Decision Checklist
+
+```
+1. Team size > 15 engineers?              [ ] Yes → Consider microservices
+2. Can you fund a platform team (2-4)?    [ ] Yes → Prerequisite met
+3. Domain boundaries are well understood?  [ ] Yes → Safe to split
+4. Independent deployment is a real need?  [ ] Yes → Strong signal
+5. Heterogeneous scaling required?         [ ] Yes → Strong signal
+6. Distributed tracing/observability in place? [ ] Yes → Prerequisite met
+
+Score: 0-2 Yes → Monolith/Modular Monolith
+       3-4 Yes → Modular Monolith with selective extraction
+       5-6 Yes → Microservices viable
+```
+
+<Quiz question="A startup with 8 engineers is building their first product. Domain boundaries are unclear. What architecture should they choose?">
+  <Option>Microservices — easier to scale later</Option>
+  <Option>Service-oriented architecture — a middle ground</Option>
+  <Option correct>Monolith or Modular Monolith — team too small, boundaries unknown</Option>
+  <Option>Serverless functions — most scalable option</Option>
+</Quiz>
+
+### Migration Strategy: Strangler Fig Pattern
+
+Coined by Martin Fowler (inspired by Australian strangler fig trees that grow around host trees), this pattern enables incremental migration from monolith to services:
+
+<Diagram
+  title="Strangler Fig Migration Phases"
+  steps={[
+    "Phase 1: Identify bounded context to extract",
+    "Phase 2: Build new service alongside monolith",
+    "Phase 3: Route traffic through facade/proxy (API Gateway)",
+    "Phase 4: Facade routes new-context traffic to new service",
+    "Phase 5: Remove old code from monolith when new service is stable",
+    "Phase 6: Repeat for next bounded context"
+  ]}
+/>
+
+**Key principles**:
+- Extract the most independent bounded context first (fewest cross-cutting concerns)
+- Never do a big-bang rewrite — this is the primary cause of failed migrations
+- Keep the monolith running until each extracted service is proven in production
+- Feature flags and traffic splitting enable gradual rollout
+
+### Data Ownership and Distributed Transactions
+
+The hardest problem in microservices is data. Each service should own its data, but business operations often span multiple services.
+
+**Saga Pattern**: A sequence of local transactions coordinated across services. Each step has a compensating transaction for rollback.
+
+Two coordination approaches:
+
+**Choreography** (event-driven):
+```
+Order Created → [Inventory Service] → Stock Reserved
+                                     → [Payment Service] → Payment Charged
+                                                          → [Shipping Service] → Shipment Created
+If Payment fails → Compensate: Release Stock
+```
+
+**Orchestration** (central coordinator):
+```
+Saga Orchestrator:
+  1. Tell Inventory: Reserve stock
+  2. Tell Payment: Charge customer
+  3. Tell Shipping: Create shipment
+  On failure at step N: Run compensations for steps 1..N-1
+```
+
+**Critical limitation**: Sagas provide ACD (Atomicity, Consistency, Durability) but NOT Isolation. Concurrent sagas can read intermediate state. Countermeasures include semantic locks, commutative updates, and pessimistic/optimistic concurrency controls.
+
+<WhyPrompt
+  question="Why do Sagas only provide ACD and not full ACID? What problem does missing Isolation cause in practice?"
+  answer="Isolation in ACID means concurrent transactions cannot see each other's intermediate state. In a Saga, each local transaction commits immediately — there is no global lock. This means another Saga running concurrently can read partially-committed state (e.g., stock reserved but payment not yet charged). This creates 'dirty reads' across services. Workarounds include semantic locks (marking data as 'pending'), commutative updates (order doesn't matter), and pessimistic locking (reserving resources upfront)."
+/>
+
+## Practical Applications
+
+### Case Study: Amazon Prime Video (2023)
+
+Amazon's Video Quality Analysis team monitored every stream for glitches using a microservices architecture orchestrated by AWS Step Functions:
+- Each processing step was a separate Lambda/service
+- Data passed between steps via S3
+- Step Functions orchestrated the workflow
+
+**Problem**: Step Functions became a bottleneck. Inter-service communication via S3 was costly. The architecture did not scale economically.
+
+**Solution**: Consolidated all components into a single process. Replaced S3 data passing with in-memory communication. Reduced infrastructure costs by 90%.
+
+**Lesson**: Microservices were the wrong abstraction for a tightly-coupled data processing pipeline. The components did not have independent scaling needs or independent deployment requirements. This was a workflow, not a set of autonomous services.
+
+**Nuance**: Adrian Cockcroft (former AWS VP) noted this was "a Step Functions-to-microservices story" — the team moved from serverless orchestration to a proper service, not from microservices to a monolith. The lesson is about choosing the right granularity, not rejecting microservices entirely.
+
+### Case Study: Shopify Modular Monolith
+
+Shopify runs one of the world's largest Rails applications. Their evolution:
+
+1. **2004-2016**: Traditional monolith. Worked well for years.
+2. **2016-2017**: Evaluated microservices. Rejected due to distributed system complexity.
+3. **2017-present**: Modular monolith using Rails Engines as module boundaries.
+
+**Key decisions**:
+- Each module (Checkout, Inventory, Payments) operates as if it were a separate app
+- Strict boundary enforcement: no cross-module database queries
+- Single deployment pipeline, single test suite
+- Components can be extracted later if genuine need arises
+
+**Result**: Handles Black Friday traffic (30TB/min) while maintaining developer productivity for 3000+ engineers.
+
+### Anti-Pattern: The Distributed Monolith
+
+The worst outcome — code is split into services, but:
+- Services share a database
+- Services are deployed together (lockstep releases)
+- A change in one service requires changes in others
+- No independent scaling
+
+You get all the complexity of microservices with none of the benefits. This typically happens when teams split by technical layers (UI service, business logic service, data service) instead of by business capability.
+
+**Detection signals**:
+- Deploying service A requires deploying service B
+- Shared database schemas across services
+- Chatty inter-service communication (&gt;5 sync calls per request)
+- Single team owns multiple services
+
+## Key Trade-offs
+
+### The Real Costs of Microservices (Often Underestimated)
+
+<CompareTable
+  items={["Infrastructure", "Staffing", "Debugging", "Testing", "Latency"]}
+  dimensions={["What People Expect", "What Actually Happens"]}
+  data={[
+    ["Same as monolith, just more containers", "3-5x cloud bill increase (load balancers, service mesh, observability)"],
+    ["Same engineers", "Need 2-4 dedicated platform engineers; 20-40% salary premium for distributed systems"],
+    ["Just add logging", "Need distributed tracing (Jaeger/Zipkin), log correlation, partial failure modes"],
+    ["Unit tests per service", "Contract testing, integration testing across services, chaos engineering"],
+    ["Negligible network overhead", "Each service call adds 1-10ms; 5 services = 5-50ms of pure network overhead"]
+  ]}
+/>
+
+### When Modular Monolith Wins
+
+- Team size &lt; 50 engineers
+- Domain boundaries are still evolving
+- Strong consistency is important
+- Limited platform engineering investment
+- Deployment simplicity is valued
+- You want the option to extract services later
+
+### When Microservices Win
+
+- 50+ engineers across 5+ teams
+- Well-understood, stable domain boundaries
+- Different services have genuinely different scaling profiles
+- Teams need complete autonomy (different languages, frameworks, release cycles)
+- Fault isolation is a hard requirement
+- You have (or can build) a strong platform team
+
+## Further Reading
+
+- [Martin Fowler: Strangler Fig Application](https://martinfowler.com/bliki/StranglerFigApplication.html) — The original pattern for incremental migration
+- [Martin Fowler: Bounded Context](https://martinfowler.com/bliki/BoundedContext.html) — DDD concept for defining service boundaries
+- [Martin Fowler: Conway's Law](https://martinfowler.com/bliki/ConwaysLaw.html) — Why your architecture mirrors your org chart
+- [Shopify Engineering: Deconstructing the Monolith](https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity) — Shopify's modular monolith journey
+- [Shopify Engineering: Under Deconstruction](https://shopify.engineering/shopify-monolith) — Current state of Shopify's architecture
+- [Sam Newman: Building Microservices (2nd ed.)](https://samnewman.io/books/building-microservices-2nd-edition/) — The definitive book on microservices architecture
+- [Team Topologies](https://teamtopologies.com/) — Framework for aligning team structure with architecture
+- [Microservices.io: Saga Pattern](https://microservices.io/patterns/data/saga.html) — Distributed transaction management
+- [Vlad Khononov: Bounded Contexts are NOT Microservices](https://vladikk.com/2018/01/21/bounded-contexts-vs-microservices/) — Important distinction between DDD and deployment
+
+## Cheatsheet
+
+**Architecture Decision Quick Reference:**
+
+- **&lt; 15 engineers, early product** → Monolith or Modular Monolith
+- **15-50 engineers, known domains** → Modular Monolith with selective extraction
+- **50+ engineers, stable boundaries** → Microservices viable (if platform team exists)
+- **Any size, no platform team** → Do not adopt microservices
+
+**Strangler Fig Steps:** Identify context → Build new service → Facade routing → Gradual traffic shift → Remove old code → Repeat
+
+**Saga Pattern:** Choreography (events, decentralized) vs Orchestration (coordinator, centralized). Both provide ACD, not ACID — no read isolation.
+
+**Bounded Context Rules:**
+- One team per bounded context (minimum)
+- Ubiquitous language must be consistent within context
+- Bounded context != microservice (it is a semantic boundary, not a deployment boundary)
+- Map business capabilities first, technical boundaries second
+
+**Conway's Law Checklist:**
+- Your architecture will mirror your org chart — use this deliberately (Inverse Conway Maneuver)
+- Microservices require autonomous teams with full-stack ownership
+- Splitting code without splitting team ownership = distributed monolith
+
+**Anti-Pattern Detection (Distributed Monolith):**
+- Lockstep deployments across services
+- Shared database between services
+- &gt;5 synchronous calls per request path
+- Single team owning multiple services
+
+**Hidden Cost Multipliers:**
+- Infrastructure: 3-5x base cloud cost
+- Staffing: 2-4 platform engineers + 20-40% salary premium for distributed systems skills
+- Debugging: Distributed tracing is mandatory, not optional
+- Testing: Contract tests + integration tests + chaos engineering
+- Latency: 1-10ms per service hop, compounds across call chains

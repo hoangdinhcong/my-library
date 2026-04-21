@@ -1,0 +1,113 @@
+---
+title: "AI Coding Assistants - Exercises"
+topic: "ai-coding-assistants-copilot-cursor"
+domain: "ai-engineering"
+---
+
+## Exercise 1: Why Cursor Can Outpace Copilot
+
+<Quiz question="Why can Cursor offer deeper AI integration (like Composer multi-file editing) than GitHub Copilot?">
+  <Option>Cursor uses a more powerful LLM than Copilot</Option>
+  <Option>Cursor costs more, so it has access to more features</Option>
+  <Option correct>Cursor is a VS Code fork with direct access to editor internals, while Copilot is a plugin limited by the extension API</Option>
+  <Option>Copilot intentionally limits features for enterprise stability</Option>
+</Quiz>
+
+**Key insight:** The architectural difference matters more than model quality. Cursor controls the entire editor — file tree, terminal, debugger — as first-class tools. Copilot must operate through the extension API, which constrains what multi-file operations it can coordinate. This is why Cursor's Supermaven achieves a 72% autocomplete acceptance rate and Composer can produce visual diffs no plugin can replicate.
+
+---
+
+## Exercise 2: Where Copilot Coding Agent Runs
+
+<Quiz question="GitHub's Copilot Coding Agent runs in a different environment than Copilot Agent Mode. Where does it execute?">
+  <Option>In your local VS Code instance, the same as Agent Mode</Option>
+  <Option correct>In an ephemeral GitHub Actions VM in the cloud</Option>
+  <Option>On GitHub's Copilot servers, alongside the LLM</Option>
+  <Option>In a Docker container on your local machine</Option>
+</Quiz>
+
+**Key insight:** Copilot Coding Agent is asynchronous and cloud-native. You assign it a GitHub issue, and it creates a branch, writes code, runs tests, and opens a PR — all without your editor being open. This is architecturally different from Agent Mode, which runs locally in your VS Code session and requires you to be present. The cloud execution model makes Coding Agent suitable for CI/CD pipelines and background automation.
+
+---
+
+## Exercise 3: The Optimal Multi-Tool Stack
+
+<Quiz question="What is the recommended multi-tool combination for most senior developers in 2026?">
+  <Option>Copilot for everything — it is the cheapest and most integrated option</Option>
+  <Option>Claude Code only — its 1M-token context handles all tasks</Option>
+  <Option correct>Cursor for daily coding + Claude Code for complex tasks (approximately $37/month)</Option>
+  <Option>Aider for everything — it is free and model-agnostic</Option>
+</Quiz>
+
+**Key insight:** No single tool dominates all workflows. Cursor's 72% autocomplete acceptance rate and visual diffs keep you in flow for daily feature development. Claude Code's 1M-token context and unconstrained agentic loop handle large refactors, cross-service debugging, and complex architectural reasoning. Combining both costs roughly $37/month — less than a single enterprise Copilot Business seat.
+
+---
+
+## Exercise 4: Prompting Claude Code Effectively
+
+<Quiz question="When using Claude Code for a complex refactoring task, what is the most effective prompting approach?">
+  <Option>Give step-by-step instructions: "Open file X, change line Y, then open file Z..."</Option>
+  <Option correct>Describe the desired end state: "Refactor auth to use JWT with refresh tokens, update all tests"</Option>
+  <Option>Keep prompts under 50 words to avoid confusing the model</Option>
+  <Option>Always start with /ask mode before making any changes</Option>
+</Quiz>
+
+**Key insight:** Claude Code's strength is architectural reasoning across a large context window. When you micromanage with step-by-step instructions, you prevent it from applying that reasoning. Describing the end state lets Claude Code plan the path itself — reading relevant files, identifying dependencies, running tests, and iterating on failures autonomously. The CLAUDE.md file is the right place for standing conventions; individual prompts should focus on the goal.
+
+---
+
+## Exercise 5: Choosing the Right Tool for the Task
+
+<Scenario
+  title="Production Race Condition Across Microservices"
+  context="Your team has a subtle race condition causing intermittent data corruption across 5 microservices. The bug only appears under high concurrency and is difficult to reproduce locally. You need to trace the execution path and identify where concurrent access to a shared resource is unsafe."
+>
+  <Decision id="use-cursor">Use Cursor's Composer mode to open all 5 service files and ask it to find the race condition</Decision>
+  <Outcome for="use-cursor">Partial fit. Cursor's Composer can coordinate across files, but its 128-200K context window may not fit all 5 services plus their shared dependencies simultaneously. You may need to manually curate what gets loaded, and the context limit can cause reasoning gaps in complex cross-service traces.</Outcome>
+
+  <Decision id="use-claude-code">Use Claude Code with a prompt describing the concurrency problem and the 5 relevant services</Decision>
+  <Outcome for="use-claude-code">Best fit. Claude Code's 1M-token context can load all 5 services, their shared infrastructure, and request handling paths at once. Use extended thinking to trace the concurrent execution flow. Prompt: "Analyze the request handling path across these 5 services and identify where concurrent access to [resource] could cause a race condition."</Outcome>
+
+  <Decision id="use-copilot">Open GitHub Copilot chat and ask it to review the services for race conditions</Decision>
+  <Outcome for="use-copilot">Weak fit. Copilot's context window is more limited, and its Agent Mode is more conservative — it often pauses for confirmation rather than autonomously tracing deep cross-service interactions. Better suited for single-file analysis than distributed system debugging.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 6: Tool Selection for Enterprise Rollout
+
+<Scenario
+  title="Rolling Out AI Tools to 200 Developers"
+  context="Your engineering org uses JetBrains IDEs (IntelliJ, PyCharm, WebStorm) across all teams. Legal requires SOC 2 compliance, SSO integration, and IP indemnity. You need to pick one primary AI coding assistant for the entire organization."
+>
+  <Decision id="pick-cursor">Roll out Cursor to all developers</Decision>
+  <Outcome for="pick-cursor">Not recommended. Cursor is a standalone IDE — adopting it would require 200 developers to switch away from JetBrains, disrupting established workflows, plugin ecosystems, and muscle memory. Enterprise migration costs would be significant, and Cursor's Business tier does not yet offer the compliance guarantees required.</Outcome>
+
+  <Decision id="pick-copilot">Roll out GitHub Copilot Business to all developers</Decision>
+  <Outcome for="pick-copilot">Best fit. GitHub Copilot is the only major AI coding assistant with native JetBrains support across the full IDE family. Copilot Business at $39/user/month includes SOC 2 compliance, SSO, IP indemnity, and admin controls — satisfying legal requirements. No workflow disruption for diverse teams.</Outcome>
+
+  <Decision id="pick-claude-code">Roll out Claude Code to all developers</Decision>
+  <Outcome for="pick-claude-code">Weak fit for this scenario. Claude Code is terminal-based with no IDE autocomplete, which would be a steep workflow change for developers accustomed to JetBrains. Its enterprise compliance story is still growing in 2026. Better suited as a power tool for senior engineers handling complex tasks than as an org-wide primary assistant.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 7: The Agentic Loop — Iteration Differences
+
+<Quiz question="Which AI coding tool iterates with the fewest constraints when working toward a goal?">
+  <Option>Cursor — it runs up to 8 parallel agents and iterates until complete</Option>
+  <Option>GitHub Copilot Agent Mode — it runs in CI and observes test results automatically</Option>
+  <Option>Aider — it has a built-in auto-fix loop that handles all detected errors</Option>
+  <Option correct>Claude Code — it iterates unconstrained until the task succeeds, with the broadest tool access including web search and unrestricted terminal commands</Option>
+</Quiz>
+
+**Key insight:** All agentic tools share the same loop (receive task → plan → execute → observe → iterate), but diverge significantly at the iteration step. Copilot Agent Mode is the most conservative, often pausing for human confirmation. Cursor limits iteration depth. Aider auto-fixes detected problems but within tighter loops. Claude Code iterates unconstrained — running linters, tests, and commands autonomously — which is its core strength for complex multi-step tasks, but also why tool restrictions (`--allowedTools`) matter in sensitive repositories.
+
+---
+
+## Exercise 8: Teach It Back
+
+<TeachBack
+  concept="The three paradigms of AI coding assistants and when to use each"
+  referenceAnswer="The three paradigms are: (1) Inline completion tools like GitHub Copilot — plugin-based, works in any IDE, best for daily feature development with broad team adoption and enterprise compliance needs. (2) AI-native editors like Cursor and Windsurf — VS Code forks with deep editor integration, best for developers who want fast autocomplete and visual multi-file coordination in one tool. (3) Terminal-based agentic tools like Claude Code and Aider — no editor, maximum autonomy, best for large refactors, complex debugging across many files, and CI/CD automation where the 1M-token context and unconstrained iteration loop provide a decisive advantage. The optimal stack for most senior developers combines Cursor for daily coding speed with Claude Code for complex reasoning tasks."
+/>

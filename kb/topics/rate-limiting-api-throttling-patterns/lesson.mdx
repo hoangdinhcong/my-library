@@ -1,0 +1,59 @@
+---
+title: "Rate Limiting & API Throttling Patterns — Lesson"
+topic: "rate-limiting-api-throttling-patterns"
+domain: "system-design"
+---
+
+# Rate Limiting & API Throttling Patterns
+
+Interactive exercises covering algorithm selection, distributed implementation, HTTP headers, and client retry strategies.
+
+---
+
+<Quiz question="A billing API processes 10,000 req/s per tenant and requires exact accuracy. Which algorithm should you use?">
+  <Option>Token Bucket — handles high throughput with burst tolerance</Option>
+  <Option>Sliding Window Log — exact accuracy by storing every timestamp</Option>
+  <Option correct>Sliding Window Counter — near-exact accuracy with O(1) memory</Option>
+  <Option>Fixed Window — simplest and fastest to implement</Option>
+</Quiz>
+
+---
+
+<Quiz question="Your Redis rate-limiting store goes down during peak hours on an e-commerce checkout API. What is the best failure mode?">
+  <Option>Fail open — allow all requests to preserve checkout availability</Option>
+  <Option>Fail closed — deny all requests to protect the database</Option>
+  <Option correct>Fallback to local per-node rate limiting</Option>
+  <Option>Queue all requests until Redis recovers</Option>
+</Quiz>
+
+---
+
+<Quiz question="A Pro-tier mobile app fires 200 requests on launch but the plan allows 10,000 req/hr. Which rate-limiting setup handles this best?">
+  <Option>Fixed Window at the gateway, 10,000/hr per API key</Option>
+  <Option correct>Token Bucket at the gateway (capacity=200, refill~2.8/sec) backed by Redis</Option>
+  <Option>Sliding Window Counter per endpoint in the application layer</Option>
+  <Option>Leaky Bucket shaping to smooth all outgoing traffic</Option>
+</Quiz>
+
+---
+
+<Scenario
+  title="The 429 Storm"
+  context="Your service has just rate-limited 5,000 clients simultaneously. All of them are retrying with a fixed 5-second interval. The retry wave hits your API every 5 seconds and causes another round of 429s."
+>
+  <Decision>Do nothing — the clients will eventually space themselves out</Decision>
+  <Outcome>Incorrect. Without jitter, synchronized retries repeat indefinitely. The thundering herd problem cannot self-resolve.</Outcome>
+
+  <Decision>Tell clients to add full jitter to their exponential backoff</Decision>
+  <Outcome>Correct. Full jitter — wait = random(0, min(cap, base * 2^attempt)) — spreads retries randomly across the backoff window. Five thousand clients no longer fire at the same instant, breaking the synchronization that causes the retry storm.</Outcome>
+
+  <Decision>Increase the rate limit so fewer clients get throttled</Decision>
+  <Outcome>Incorrect. This treats the symptom, not the cause. If the backend is already saturated, raising the limit will worsen the overload. Client-side jitter is the correct fix.</Outcome>
+</Scenario>
+
+---
+
+<TeachBack
+  concept="Why Redis Lua scripts are required for distributed rate limiting"
+  referenceAnswer="Rate limiting requires an atomic read-modify-write cycle: read the current count, decide allow/deny, write the updated count. Without atomicity, two servers can both read count=9 (under limit=10), both decide to allow, and both increment to 10 — passing 11 total requests through. Lua scripts executed with EVAL run atomically on the Redis server: no other command can execute between reads and writes within the script. Separate GET+INCR commands have a TOCTOU race; MULTI/EXEC cannot branch on intermediate read values; Lua is the correct solution."
+/>

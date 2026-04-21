@@ -1,0 +1,467 @@
+---
+title: "Event-Driven Architecture & Message Queues"
+domain: "system-design"
+tags: [event-driven, message-queues, kafka, rabbitmq, pub-sub, event-sourcing, cqrs, saga, streaming, microservices]
+created: "2026-03-26"
+updated: "2026-03-26"
+sources:
+  - "https://microservices.io/patterns/data/event-sourcing.html"
+  - "https://microservices.io/patterns/data/saga.html"
+  - "https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs"
+  - "https://docs.confluent.io/kafka/design/delivery-semantics.html"
+  - "https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html"
+  - "https://eng.uber.com/reliable-reprocessing/"
+  - "https://aws.amazon.com/compare/the-difference-between-rabbitmq-and-kafka/"
+  - "https://docs.nats.io/nats-concepts/overview/compare-nats"
+  - "https://www.confluent.io/blog/exactly-once-semantics-are-possible-heres-how-apache-kafka-does-it/"
+  - "https://www.conduktor.io/glossary/real-time-ml-pipelines"
+connections:
+  - "system-design-ai-systems"
+  - "api-design-developer-experience"
+  - "kubernetes-orchestration"
+  - "observability-sre-practices"
+  - "mlops-model-deployment-pipelines"
+  - "rag-retrieval-augmented-generation"
+  - "serverless-architecture-lambda-edge"
+  - "caching-strategies-redis-cdn"
+status: "reviewed"
+---
+
+## Overview
+
+Event-Driven Architecture (EDA) is a software design paradigm where the flow of the program is determined by events -- discrete, immutable records of something that happened. Instead of services calling each other synchronously (request-response), they communicate by producing and consuming events through a message broker. This decouples producers from consumers: the order service does not need to know that the inventory service, the analytics service, and the notification service all care about "OrderPlaced" -- it just publishes the event and moves on.
+
+<WhyPrompt
+  question="Why does decoupling producers from consumers matter in large-scale systems?"
+  answer="When producers and consumers are decoupled, each can scale, deploy, and fail independently. The order service does not need to know about or wait for any of its downstream consumers -- which also means a consumer going offline does not break the producer. This is the core resilience guarantee of EDA."
+/>
+
+For engineers building scalable systems and AI-powered products, EDA is not optional knowledge -- it is the backbone of how companies like Uber, Netflix, and LinkedIn process billions of events daily. When you hear "real-time," "reactive," or "streaming" in a system design interview, the interviewer is testing whether you understand event-driven patterns and can choose the right messaging infrastructure. The patterns here -- pub/sub, event sourcing, CQRS, sagas -- are the vocabulary of distributed systems at scale.
+
+Message queues and event brokers are the infrastructure that makes EDA possible. They range from simple task queues (SQS, RabbitMQ) to full event streaming platforms (Kafka, Redpanda) to lightweight messaging systems (NATS, Redis Streams). Choosing the wrong one is a common and expensive mistake. This note covers the patterns, the tools, the trade-offs, and the failure modes you need to know.
+
+## Core Concepts
+
+### Event Types
+
+Not all events are the same. Martin Fowler distinguishes three patterns:
+
+**Event Notification** -- A thin signal that something happened. Contains minimal data (just the event type and an ID). Consumers must call back to the source to get details. Low coupling but adds latency and load on the source.
+```json
+{ "type": "OrderPlaced", "orderId": "abc-123", "timestamp": "2026-03-26T10:00:00Z" }
+```
+
+**Event-Carried State Transfer** -- A fat event that contains all the data consumers need. No callbacks required. Consumers maintain their own local copies of the data. Higher coupling to the event schema, but much better performance and autonomy.
+```json
+{
+  "type": "OrderPlaced",
+  "orderId": "abc-123",
+  "customerId": "cust-456",
+  "items": [{"sku": "WIDGET-1", "qty": 2, "price": 29.99}],
+  "total": 59.98,
+  "shippingAddress": { "city": "Seattle", "zip": "98101" }
+}
+```
+
+**Event Sourcing** -- Every state change is stored as an immutable event in an append-only log. The current state is derived by replaying all events. The event log IS the source of truth, not a derived view.
+
+### Publish/Subscribe (Pub/Sub)
+
+The fundamental EDA pattern. Producers publish events to a topic/channel. Multiple consumers subscribe independently. Key properties:
+- **Fan-out**: One event reaches many consumers
+- **Decoupling**: Producer does not know or care who consumes
+- **Asynchronous**: Producer does not wait for consumers to process
+
+### Event Sourcing
+
+Instead of storing current state (UPDATE account SET balance = 150), you store every state change as an event:
+```
+AccountCreated { id: "acc-1", owner: "Alice" }
+MoneyDeposited { id: "acc-1", amount: 200 }
+MoneyWithdrawn { id: "acc-1", amount: 50 }
+```
+Current balance = replay all events = 0 + 200 - 50 = 150.
+
+**Why it matters**: Complete audit trail, temporal queries ("what was the balance on March 1?"), easy debugging, ability to rebuild state from scratch. Used heavily in financial systems, gaming, and any domain requiring auditability.
+
+**Cost**: Replay can be slow for long-lived aggregates (solution: snapshots). Event schema evolution is harder. Queries against current state require projections.
+
+### CQRS (Command Query Responsibility Segregation)
+
+Separate the write model (commands) from the read model (queries). The write side processes commands and emits events. The read side consumes those events to build query-optimized views (projections).
+
+```
+Write Side: Command -> Validate -> Store Event -> Publish Event
+Read Side:  Consume Event -> Update Projection -> Serve Queries
+```
+
+**Why pair with Event Sourcing**: The event log feeds the projections. You can build multiple read models optimized for different query patterns from the same event stream -- a SQL table for search, a Redis cache for real-time lookups, an Elasticsearch index for full-text search.
+
+**Key insight for interviews**: CQRS lets you scale reads and writes independently. The write side can use a simple append-only store while the read side uses whatever database best fits the query pattern.
+
+<Quiz question="Martin Fowler's 'Event Notification' pattern has a key trade-off compared to 'Event-Carried State Transfer'. What is it?">
+  <Option>Event Notification is faster because it sends more data upfront</Option>
+  <Option correct>Event Notification reduces coupling but requires consumers to call back to the source for details, adding latency</Option>
+  <Option>Event-Carried State Transfer guarantees exactly-once delivery</Option>
+  <Option>Event Notification is only used with Kafka, not RabbitMQ</Option>
+</Quiz>
+
+### Saga Pattern
+
+Manages distributed transactions across multiple services without a global lock. A saga is a sequence of local transactions where each step publishes an event that triggers the next step. If any step fails, compensating transactions undo the previous steps.
+
+**Choreography** -- Each service listens for events and decides what to do next. No central coordinator. Simple for 2-3 steps, becomes "event soup" at scale because the workflow is implicit in the event flow.
+```
+OrderService emits OrderCreated ->
+  PaymentService processes payment, emits PaymentCompleted ->
+    InventoryService reserves stock, emits StockReserved ->
+      ShippingService schedules delivery
+```
+
+**Orchestration** -- A central saga orchestrator (coordinator service) tells each service what to do and handles failures. More complex to build but the workflow is explicit and visible.
+```
+SagaOrchestrator:
+  1. Tell PaymentService to charge -> success
+  2. Tell InventoryService to reserve -> success
+  3. Tell ShippingService to ship -> FAIL
+  4. Tell InventoryService to release (compensate)
+  5. Tell PaymentService to refund (compensate)
+```
+
+**Rule of thumb**: Use choreography for simple flows (2-3 services). Use orchestration when the flow has 4+ steps, conditional branching, or complex compensation logic.
+
+<Diagram
+  title="Choreography vs. Orchestration Saga"
+  steps={[
+    "Choreography: OrderService emits OrderCreated",
+    "PaymentService reacts, emits PaymentCompleted",
+    "InventoryService reacts, emits StockReserved",
+    "Orchestration: SagaOrchestrator tells PaymentService to charge",
+    "SagaOrchestrator tells InventoryService to reserve",
+    "On failure: SagaOrchestrator issues compensating transactions in reverse order"
+  ]}
+/>
+
+## How It Works: Message Brokers Deep Dive
+
+### Apache Kafka
+
+Kafka is a distributed event streaming platform, not just a message queue. It was created at LinkedIn in 2010 by Jay Kreps, Neha Narkhede, and Jun Rao to solve the problem of unified real-time data feeds.
+
+**Architecture**:
+- **Topics** are split into **partitions** (the unit of parallelism)
+- Each partition is an ordered, immutable, append-only log
+- **Consumer groups** enable parallel consumption -- each partition is consumed by exactly one consumer in a group
+- Messages are retained for a configurable period (not deleted on consumption)
+- **Brokers** store partitions; **ZooKeeper** (or KRaft in newer versions) manages cluster metadata
+
+**Key Kafka concepts**:
+- **Partitioning**: Messages with the same key go to the same partition, guaranteeing order per key. Choose partition keys carefully (user_id, order_id).
+- **Consumer Groups**: Scale consumers horizontally. Adding a consumer to a group triggers rebalancing. Max parallelism = number of partitions.
+- **Offsets**: Each consumer tracks its position (offset) in each partition. Can replay from any offset.
+- **Replication**: Each partition has a leader and N replicas. ISR (In-Sync Replicas) ensures durability.
+- **Compacted Topics**: Retain only the latest value per key -- useful for change data capture (CDC) and maintaining state.
+
+**Exactly-Once Semantics (EOS)**:
+1. **Idempotent Producer**: Each producer gets a PID (Producer ID) and each message gets a sequence number. Broker deduplicates retries.
+2. **Transactions**: Atomic writes across multiple partitions. Producer begins transaction, writes to multiple topics/partitions, commits atomically.
+3. **Consumer isolation**: `read_committed` isolation level ensures consumers only see committed transaction messages.
+4. **Performance cost**: Adds a few milliseconds of latency per transaction. Worth it for financial or order processing, overkill for analytics.
+
+**When to use Kafka**: High-throughput event streaming (millions/sec), event sourcing, log aggregation, CDC, stream processing (with Kafka Streams or Flink), when consumers need to replay events, when you need long retention.
+
+### RabbitMQ
+
+A traditional message broker implementing AMQP (Advanced Message Queuing Protocol). Excels at complex routing and task distribution.
+
+**Architecture**:
+- **Exchanges** receive messages and route them to **queues** based on rules
+- Exchange types: **Direct** (exact routing key match), **Topic** (wildcard pattern match), **Fanout** (broadcast to all bound queues), **Headers** (match on headers)
+- **Queues** store messages until consumed. Messages are deleted after acknowledgment.
+- Supports message priority, TTL, and dead letter exchanges
+
+**Key difference from Kafka**: RabbitMQ is a smart broker / dumb consumer model. The broker handles routing, delivery, acknowledgments, retry. Kafka is a dumb broker / smart consumer model -- consumers manage their own offsets and processing logic.
+
+**When to use RabbitMQ**: Complex routing requirements, task queues (background jobs), RPC patterns, when you need per-message acknowledgment, protocol flexibility (AMQP, STOMP, MQTT), when messages should be deleted after processing.
+
+### AWS SQS / SNS
+
+**SQS (Simple Queue Service)**: Fully managed message queue. Two flavors:
+- **Standard**: Near-unlimited throughput, best-effort ordering, at-least-once delivery
+- **FIFO**: Exactly-once processing, guaranteed ordering, 300 msg/sec (3,000 with batching)
+
+**SNS (Simple Notification Service)**: Pub/sub topic service. Publishes to SQS, Lambda, HTTP, email. Combine SNS + SQS for fan-out patterns (SNS topic fans out to multiple SQS queues).
+
+**When to use**: AWS-native architectures, serverless (Lambda triggers), simple decoupling, when you want zero operational overhead.
+
+### Redis Streams
+
+Append-only log data structure built into Redis. Consumer groups, acknowledgments, and pending entry tracking built in.
+
+**When to use**: You already run Redis, need low-latency messaging, real-time analytics, messages have limited retention needs. Not suitable as primary event store for critical data (Redis is primarily in-memory).
+
+### NATS
+
+Lightweight, high-performance messaging. Single binary, minimal operational overhead. JetStream adds persistence, exactly-once delivery, and replay.
+
+**When to use**: Microservice-to-microservice communication, IoT, edge computing, when you need extreme simplicity and low latency. Not ideal for long-term event storage or complex stream processing.
+
+## Broker Comparison Matrix
+
+<CompareTable
+  items={["Kafka", "RabbitMQ", "SQS/SNS", "Redis Streams", "NATS"]}
+  dimensions={["Throughput", "Message Ordering", "Event Replay", "Ops Complexity", "Best For"]}
+  data={[
+    ["Millions/sec", "Per partition", "Yes (offset-based)", "High (ZK/KRaft, ISR)", "Event streaming, CDC, logs"],
+    ["Tens of thousands/sec", "Per queue", "No", "Medium", "Task queues, complex routing"],
+    ["Unlimited (managed)", "FIFO queues only", "No", "Zero (managed)", "Serverless, AWS-native"],
+    ["Hundreds of thousands/sec", "Per stream", "Yes (ID-based)", "Low", "Real-time + caching combo"],
+    ["Millions/sec", "Per subject", "Yes (JetStream)", "Very low", "Lightweight microservices, IoT"]
+  ]}
+/>
+
+| Feature | Kafka | RabbitMQ | SQS/SNS | Redis Streams | NATS |
+|---------|-------|----------|---------|---------------|------|
+| **Throughput** | Millions/sec | Tens of thousands/sec | Virtually unlimited (managed) | Hundreds of thousands/sec | Millions/sec |
+| **Ordering** | Per partition | Per queue | FIFO queues only | Per stream | Per subject |
+| **Retention** | Configurable (days/forever) | Until consumed | 4-14 days | Memory/AOF limited | JetStream configurable |
+| **Delivery** | At-least-once, exactly-once | At-least-once, at-most-once | At-least-once (std), exactly-once (FIFO) | At-least-once | At-most-once, at-least-once, exactly-once (JS) |
+| **Replay** | Yes (offset-based) | No | No | Yes (ID-based) | Yes (JetStream) |
+| **Routing** | Topic + partition key | Exchanges (flexible) | SNS filtering | Consumer groups | Subject hierarchy |
+| **Ops Complexity** | High (ZK/KRaft, partitions, ISR) | Medium | Zero (managed) | Low (already running Redis) | Very low |
+| **Best For** | Event streaming, CDC, logs | Task queues, complex routing | Serverless, AWS-native | Real-time + caching combo | Lightweight microservices |
+
+**Decision heuristic**:
+1. Need to replay events or keep event history? -> **Kafka**
+2. Need complex routing (topic patterns, headers)? -> **RabbitMQ**
+3. Running on AWS, want zero ops? -> **SQS/SNS**
+4. Already running Redis, need lightweight streaming? -> **Redis Streams**
+5. Need ultra-low latency, minimal footprint? -> **NATS**
+
+<WhyPrompt
+  question="Why is Kafka described as a 'dumb broker / smart consumer' while RabbitMQ is a 'smart broker / dumb consumer'?"
+  answer="In Kafka, consumers manage their own offsets (position in the log) and pull messages at their own pace -- the broker just stores and serves the log. In RabbitMQ, the broker handles routing (via exchanges), delivery acknowledgment, retries, and queue management -- consumers just receive what the broker decides to send. This architectural difference makes Kafka more flexible for replay and stream processing, but RabbitMQ easier for complex routing and task distribution."
+/>
+
+## Delivery Guarantees and Idempotency
+
+### The Three Guarantees
+
+**At-most-once**: Fire and forget. Message may be lost, never duplicated. Lowest latency. Use for: metrics, logs where occasional loss is acceptable.
+
+**At-least-once**: Message is guaranteed delivered but may be duplicated. The default for most systems. Requires idempotent consumers to handle duplicates.
+
+**Exactly-once**: Message delivered and processed exactly once. Hardest to achieve. Kafka achieves this via idempotent producers + transactions. SQS FIFO uses deduplication IDs.
+
+### Idempotency Patterns
+
+Since at-least-once is the practical default, making consumers idempotent is critical:
+
+1. **Deduplication table**: Store processed message IDs. Before processing, check if ID exists. Use a unique constraint in the database.
+```sql
+INSERT INTO processed_events (event_id, processed_at)
+VALUES ('evt-123', NOW())
+ON CONFLICT (event_id) DO NOTHING;
+-- If inserted, process the event. If conflict, skip.
+```
+
+2. **Idempotent operations**: Design operations to produce the same result regardless of how many times they run. "Set balance to 150" is idempotent. "Add 50 to balance" is not.
+
+3. **Optimistic concurrency**: Use version numbers. "Update account SET balance = 150 WHERE version = 3" -- if version changed, another consumer already processed it.
+
+4. **Exactly-once with transactional outbox**: Write the event to an outbox table in the same database transaction as the business operation. A separate process reads the outbox and publishes to the broker. Guarantees atomicity between state change and event publication.
+
+## Schema Management
+
+### Format Comparison
+
+| Format | Encoding | Schema Required | Evolution | Best For |
+|--------|----------|-----------------|-----------|----------|
+| **Avro** | Binary (compact) | Yes (schema in registry) | Excellent (built for it) | Kafka ecosystem, data pipelines |
+| **Protobuf** | Binary (compact) | Yes (.proto files) | Good (field tags) | gRPC, cross-language services |
+| **JSON Schema** | Text (verbose) | Optional | Limited | REST APIs, debugging ease |
+
+### Schema Registry
+
+Confluent Schema Registry stores and validates schemas centrally. Every message carries a schema ID instead of the full schema. Benefits:
+- **Validation**: Rejects messages that do not match the registered schema
+- **Compatibility checking**: Ensures new schema versions are compatible
+- **Versioning**: Tracks schema versions per subject (topic)
+
+### Compatibility Modes
+
+- **BACKWARD** (default): New schema can read old data. Safe to add optional fields, remove fields with defaults.
+- **FORWARD**: Old schema can read new data. Safe to remove optional fields, add fields with defaults.
+- **FULL**: Both backward and forward compatible. Safest but most restrictive.
+- **NONE**: No compatibility checking. Dangerous in production.
+
+**Golden rule**: Always use BACKWARD or FULL compatibility. Never remove a required field. Always provide defaults for new fields.
+
+## Error Handling: DLQs, Retries, and Backpressure
+
+### Dead Letter Queues (DLQ)
+
+A DLQ captures messages that fail processing after all retry attempts. Essential for debugging and recovery.
+
+**Implementation pattern** (Uber's approach):
+```
+Main Topic -> Consumer -> [Process]
+                            |
+                          FAIL -> Retry Topic 1 (delay: 1 min)
+                                    |
+                                  FAIL -> Retry Topic 2 (delay: 10 min)
+                                            |
+                                          FAIL -> DLQ Topic (manual review)
+```
+
+**DLQ best practices**:
+- Preserve the original message with error metadata (error message, timestamp, retry count)
+- Separate retryable errors (timeout, temporary unavailability) from non-retryable errors (schema violation, business rule failure)
+- Monitor DLQ depth -- a growing DLQ is a system health signal
+- Build tooling to replay DLQ messages after fixing the root cause
+
+### Retry Strategies
+
+- **Immediate retry**: For transient failures (network blip). Max 2-3 attempts.
+- **Exponential backoff with jitter**: `delay = base * 2^attempt + random_jitter`. Prevents thundering herd.
+- **Separate retry topics** (Uber pattern): Each retry topic has a different delay. Non-blocking -- does not hold up the main consumer.
+
+### Backpressure
+
+When consumers cannot keep up with producers:
+- **Kafka**: Natural backpressure via consumer lag. Consumers pull at their own pace. Scale consumers up to partition count.
+- **RabbitMQ**: Queue depth grows. Use prefetch limits (`basic.qos`) to prevent consumer overload.
+- **General**: Monitor consumer lag. Auto-scale consumers. Never use the DLQ as a backpressure mechanism.
+
+## Choreography vs. Orchestration
+
+| Aspect | Choreography | Orchestration |
+|--------|-------------|---------------|
+| **Coordination** | Implicit (event reactions) | Explicit (central coordinator) |
+| **Visibility** | Hard to trace full workflow | Easy to see workflow state |
+| **Coupling** | Low (services only know events) | Medium (orchestrator knows all services) |
+| **Complexity** | Simple for 2-3 steps | Better for 4+ steps |
+| **Failure handling** | Distributed (each service compensates) | Centralized (orchestrator manages rollback) |
+| **Testing** | Hard (emergent behavior) | Easier (workflow is explicit) |
+| **Risk** | "Event soup" at scale | Single point of failure (mitigate with HA) |
+
+## Practical Applications
+
+### Real-World Architectures
+
+**LinkedIn (Kafka's origin)**: Created Kafka to unify real-time data feeds. Every user action (profile view, job search, message) is an event. Feeds the recommendation engine, ad targeting, and analytics. Processes trillions of events per day.
+
+**Uber**: Uses Kafka + Apache Flink for real-time event processing across pricing, fraud detection, and trip monitoring. Open-sourced uForwarder, a push-based Kafka consumer proxy handling trillions of messages and petabytes of data daily. Uses the multi-retry-topic pattern for reliable reprocessing.
+
+**Netflix**: Every user action (play, pause, rate, search) generates events consumed by the recommendation engine, A/B testing, and content delivery optimization. Processes over a billion events daily using Kafka-based event pipelines.
+
+### AI/ML Pipeline Integration
+
+EDA is the backbone of real-time ML systems:
+
+1. **Feature Stores**: Streaming events feed feature stores (Feast, Tecton) so models see fresh features. Kafka connects raw events to feature computation (via Flink/Spark Streaming) to the online feature store (Redis/DynamoDB).
+
+2. **Streaming Inference**: Model serving triggered by events rather than HTTP requests. Event arrives -> feature lookup -> model prediction -> result event published. Latency: 10-100ms end-to-end.
+
+3. **Real-time ML Pipelines**:
+```
+User Action Event -> Kafka -> Flink (feature computation) -> Feature Store
+                                                                  |
+                                              Model Service <- feature lookup
+                                                    |
+                                              Prediction Event -> Kafka -> Downstream
+```
+
+4. **Training Data Pipelines**: Events flow to data lakes (S3/GCS) for batch training. Same events power both real-time features and training datasets -- closing the online/offline feature skew gap.
+
+5. **RAG Pipeline Integration**: Document change events trigger re-embedding and index updates in real-time, keeping the retrieval index fresh for RAG systems.
+
+## Key Trade-offs
+
+### When to Use EDA
+- High scalability requirements (services scale independently)
+- Loose coupling between services is important
+- Audit trail / event replay needed
+- Multiple consumers need to react to the same event
+- Real-time processing and streaming analytics
+- Resilience (async processing tolerates temporary failures)
+
+### When NOT to Use EDA
+- Simple CRUD applications with few services
+- Strong consistency requirements (EDA is eventually consistent by default)
+- Low-latency synchronous workflows where the user needs an immediate response
+- Small team that cannot manage the operational complexity of brokers
+- When the debugging/tracing overhead is not worth the decoupling benefit
+
+### Key Trade-off Dimensions
+- **Coupling vs. Visibility**: Less coupling = harder to trace end-to-end flows. Invest in distributed tracing (OpenTelemetry).
+- **Throughput vs. Ordering**: Global ordering kills parallelism. Partition-level ordering is the practical middle ground.
+- **Durability vs. Latency**: Synchronous replication (acks=all in Kafka) adds latency but guarantees no data loss.
+- **Flexibility vs. Complexity**: Every new event type and consumer increases the surface area. Schema management and event catalogs become critical.
+
+## Anti-Patterns
+
+1. **Event Soup**: Too many fine-grained events with no clear ownership or naming convention. Fix: establish an event catalog with clear naming (domain.entity.action) and ownership.
+
+2. **Distributed Monolith**: Services technically communicate via events but are so tightly coupled to each other's event schemas and timing that they cannot be deployed independently. Fix: use event-carried state transfer, avoid temporal coupling.
+
+3. **Missing Schema Evolution**: Changing event schemas without backward compatibility breaks consumers. Fix: use a schema registry with compatibility checking from day one.
+
+4. **CRUD Events as Domain Events**: Publishing "UserUpdated" instead of "UserEmailVerified" or "UserAddressChanged". Consumers cannot determine intent. Fix: use domain events that express business meaning.
+
+5. **Synchronous Mindset**: Using events but expecting immediate consistency. Designing UIs that require synchronous confirmation from downstream services. Fix: embrace eventual consistency, design UIs with optimistic updates.
+
+6. **God Event**: One massive event type carrying everything. Fix: split into focused, bounded-context-specific events.
+
+7. **No DLQ Strategy**: Failing messages silently dropped or retried infinitely. Fix: implement DLQ with monitoring and replay tooling from day one.
+
+## Further Reading
+
+- [Designing Event-Driven Systems (Ben Stopford, Confluent)](https://www.confluent.io/designing-event-driven-systems/) -- Free ebook, excellent Kafka-centric introduction
+- [Enterprise Integration Patterns (Hohpe & Woolf)](https://www.enterpriseintegrationpatterns.com/) -- The canonical reference for messaging patterns
+- [Martin Fowler: Event-Driven Architecture](https://martinfowler.com/articles/201701-event-driven.html) -- Event notification vs. event-carried state transfer vs. event sourcing
+- [Confluent Schema Registry Docs](https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html) -- Schema evolution and compatibility
+- [Uber Engineering: Reliable Reprocessing](https://eng.uber.com/reliable-reprocessing/) -- DLQ and retry topic pattern at scale
+- [microservices.io: Saga Pattern](https://microservices.io/patterns/data/saga.html) -- Choreography vs. orchestration patterns
+- [Kafka: The Definitive Guide (Narkhede, Shapira, Palino)](https://www.confluent.io/resources/kafka-the-definitive-guide-v2/) -- Comprehensive Kafka deep-dive
+
+## Cheatsheet
+
+**Core Patterns**:
+- **Pub/Sub**: Producers publish events to topics, multiple consumers subscribe independently
+- **Event Sourcing**: Store every state change as immutable event; derive state by replay
+- **CQRS**: Separate write model (commands/events) from read model (projections)
+- **Saga**: Distributed transaction as sequence of local transactions + compensating actions
+- **Choreography**: Services react to events autonomously (simple flows, 2-3 steps)
+- **Orchestration**: Central coordinator manages workflow (complex flows, 4+ steps)
+
+**Event Types**: Notification (thin signal) | State Transfer (fat event) | Sourcing (immutable log)
+
+**Broker Selection**:
+- Kafka = event streaming, replay, high throughput, CDC
+- RabbitMQ = task queues, complex routing, protocol flexibility
+- SQS/SNS = AWS serverless, zero ops, fan-out
+- Redis Streams = already-have-Redis, low latency, lightweight
+- NATS = ultra-lightweight, microservice comms, edge/IoT
+
+**Delivery Guarantees**:
+- At-most-once: fire & forget (may lose)
+- At-least-once: guaranteed delivery (may duplicate) -- **USE THIS + IDEMPOTENCY**
+- Exactly-once: Kafka EOS (idempotent producer + transactions + read_committed)
+
+**Idempotency**: Dedup table | Idempotent operations | Optimistic concurrency | Transactional outbox
+
+**Schema Evolution**: Always use BACKWARD or FULL compatibility. Never remove required fields. Always add defaults.
+
+**Error Handling**:
+- Retry: exponential backoff + jitter for transient errors
+- DLQ: separate retryable vs non-retryable; preserve original message + error metadata
+- Backpressure: monitor consumer lag, scale consumers, never use DLQ for throttling
+
+**Kafka Key Numbers**:
+- Partitions = max consumer parallelism per group
+- `acks=all` + `min.insync.replicas=2` = no data loss
+- EOS overhead: ~few ms per transaction
+- Retention: configurable (hours to forever)
+
+**Anti-patterns to Avoid**: Event soup | Distributed monolith | CRUD events as domain events | Missing schema registry | No DLQ strategy | God event

@@ -1,0 +1,443 @@
+---
+title: "Transformer Architecture & Attention Mechanisms"
+domain: "ai-engineering"
+tags: [transformer, attention-mechanism, self-attention, positional-encoding, rope, flash-attention, mixture-of-experts, kv-cache, gqa, decoder-only, encoder-decoder]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://arxiv.org/abs/1706.03762"
+  - "https://sebastianraschka.com/blog/2023/self-attention-from-scratch.html"
+  - "https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison"
+  - "https://d2l.ai/chapter_attention-mechanisms-and-transformers/transformer.html"
+  - "https://huggingface.co/blog/not-lain/kv-caching"
+  - "https://blog.eleuther.ai/rotary-embeddings/"
+  - "https://towardsdatascience.com/positional-embeddings-in-transformers-a-math-guide-to-rope-alibi/"
+  - "https://arxiv.org/abs/2305.13245"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "llm-fine-tuning-model-customization"
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "ai-image-generation-diffusion-models"
+status: "draft"
+---
+
+## Overview
+
+The Transformer architecture, introduced in the 2017 paper "Attention Is All You Need" by Vaswani et al., replaced recurrent and convolutional sequence models with a design built entirely on attention mechanisms. This shift enabled massive parallelization during training (no sequential token dependency like RNNs) and demonstrated that attention alone could capture both local syntax and long-range semantic relationships. Every major language model today — GPT-4, Claude, LLaMA, Gemini — is a descendant of this architecture.
+
+For an AI engineer working at the API level (prompting, RAG, fine-tuning, agents), understanding transformer internals unlocks practical superpowers: you can reason about why context windows have limits, why inference is slow for long sequences, why certain prompting strategies work, how KV cache affects serving costs, and what architectural innovations (Flash Attention, GQA, MoE) actually change under the hood. This knowledge turns you from someone who *uses* LLMs into someone who *understands* them.
+
+The core insight is simple: every token "looks at" every other token through learned projections (queries, keys, values), computes relevance scores, and produces a weighted mix of information. Everything else — multi-head attention, positional encoding, normalization, feed-forward networks — is engineering around this central operation to make it work at scale.
+
+<Quiz question="What fundamental capability did the Transformer introduce that replaced RNNs?">
+  <Option>Larger context windows through better memory management</Option>
+  <Option correct>Full parallelization during training — all tokens processed simultaneously, not sequentially</Option>
+  <Option>Automatic feature extraction using convolutional filters</Option>
+  <Option>Bidirectional text understanding through masked language modeling</Option>
+</Quiz>
+
+## Core Concepts
+
+### The Attention Function: Queries, Keys, and Values
+
+The attention mechanism borrows from information retrieval. Think of it as a soft database lookup:
+
+- **Query (Q)**: "What am I looking for?" — the current token's question to the rest of the sequence
+- **Key (K)**: "What do I contain?" — each token's label describing its content
+- **Value (V)**: "Here is my actual content" — what gets returned when a token is deemed relevant
+
+For an input sequence of embeddings X (shape: `[seq_len, d_model]`), we compute:
+
+```
+Q = X @ W_q    # [seq_len, d_k]
+K = X @ W_k    # [seq_len, d_k]
+V = X @ W_v    # [seq_len, d_v]
+```
+
+Where `W_q`, `W_k`, `W_v` are learned projection matrices. The key insight: **Q, K, and V are different linear views of the same input**, letting the model separately learn "what to search for", "what to be found by", and "what to return".
+
+<WhyPrompt
+  question="Why does self-attention use three separate projection matrices (Q, K, V) instead of just one or two?"
+  answer="Each matrix learns a distinct role: W_q learns what information to search for (the query perspective), W_k learns what information to advertise as available (the key perspective), and W_v learns what information to actually return when selected (the value perspective). Using a single matrix would conflate these roles — a token couldn't simultaneously have different 'searchability' and 'returnability' profiles. The separation is what lets, for example, a noun be easily 'found' by verbs (key) while returning different information when found (value) than when it is itself searching (query)."
+/>
+
+<Diagram title="Attention Flow" steps="Input X → W_q / W_k / W_v projections → Q · K^T raw scores → Scale by sqrt(d_k) → Softmax → Attention weights · V → Output" />
+
+### Scaled Dot-Product Attention
+
+The full attention computation:
+
+```
+Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k)) @ V
+```
+
+Step by step:
+
+1. **Compute similarity**: `Q @ K^T` produces a `[seq_len, seq_len]` matrix of raw attention scores. Each entry `(i, j)` measures how much token `i` should attend to token `j`. This is a dot product — geometrically, it measures alignment between vectors.
+
+2. **Scale**: Divide by `sqrt(d_k)`. Without this, for large `d_k`, the dot products grow large in magnitude, pushing softmax into regions with tiny gradients (the "vanishing gradient in softmax" problem). Scaling keeps variance stable.
+
+3. **Softmax**: Convert raw scores to probabilities. Each row sums to 1, creating a probability distribution over which tokens to attend to.
+
+4. **Weighted sum**: Multiply by V. Each output token is now a weighted combination of all value vectors, where weights reflect relevance.
+
+**Computational complexity**: O(n^2 * d) for sequence length n and dimension d. This quadratic scaling in sequence length is *the* fundamental bottleneck that drives innovations like Flash Attention and sliding window attention.
+
+<Quiz question="Why does scaled dot-product attention divide by sqrt(d_k) rather than d_k or some other value?">
+  <Option>To normalize output vectors to unit length</Option>
+  <Option>To ensure Q and K have equal magnitude after projection</Option>
+  <Option correct>Because random dot products of d_k-dimensional vectors have variance proportional to d_k, and dividing by sqrt(d_k) restores variance to ~1, preventing softmax saturation</Option>
+  <Option>To match the scale of the value vectors V</Option>
+</Quiz>
+
+### Multi-Head Attention
+
+Instead of computing one attention function, the transformer runs `h` attention heads in parallel, each with its own W_q, W_k, W_v projections:
+
+```
+head_i = Attention(X @ W_q_i, X @ W_k_i, X @ W_v_i)
+MultiHead(X) = Concat(head_1, ..., head_h) @ W_o
+```
+
+Each head uses dimension `d_k = d_model / h`. With `d_model = 512` and `h = 8`, each head operates on 64-dimensional projections.
+
+**Why multiple heads?** Different heads learn to attend to different relationship types:
+- Some heads track syntactic structure (subject-verb agreement)
+- Some track coreference (pronouns to their antecedents)
+- Some track semantic similarity
+- Some attend to recent tokens (local context)
+
+The final linear projection W_o combines insights from all heads back into `d_model` dimensions.
+
+<CompareTable
+  items={["MHA (standard)", "GQA (grouped)", "MQA (multi-query)"]}
+  dimensions={["Q heads", "K heads", "V heads", "KV cache size", "Quality", "Typical use"]}
+  data={[
+    ["32", "32", "1"],
+    ["32", "8", "1"],
+    ["32", "1", "1"],
+    ["Large (baseline)", "4x smaller", "32x smaller"],
+    ["Best", "Near-identical", "Slight drop"],
+    ["BERT, GPT-2", "LLaMA-3, Mistral", "Older GPT variants"]
+  ]}
+/>
+
+### Positional Encoding
+
+Self-attention is *permutation-equivariant* — it treats the input as a set, not a sequence. Without positional information, "the cat sat on the mat" and "the mat sat on the cat" would produce identical attention patterns. Positional encodings inject order information.
+
+#### Sinusoidal (Original Transformer)
+
+The original paper used fixed sinusoidal functions:
+
+```
+PE(pos, 2i)   = sin(pos / 10000^(2i/d_model))
+PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))
+```
+
+Each dimension oscillates at a different frequency, creating a unique "fingerprint" for each position. Relative positions can be computed via dot products of PE vectors. Added directly to token embeddings.
+
+**Limitation**: Mixes positional and semantic information in the same vector space.
+
+#### RoPE (Rotary Position Embeddings)
+
+Used by LLaMA, Qwen, Mistral, and most modern LLMs. Rather than adding positions to embeddings, RoPE rotates Q and K vectors by position-dependent angles:
+
+```
+RoPE(x, pos) = x * cos(pos * theta) + rotate(x) * sin(pos * theta)
+```
+
+The key property: after rotation, the dot product `q_m^T @ k_n` depends only on the *relative* distance `m - n`, not absolute positions. This gives:
+- **Relative position awareness** without explicit relative position matrices
+- **Zero learnable parameters** — purely geometric
+- **Graceful extrapolation** to longer sequences (with techniques like NTK-aware scaling, YaRN)
+
+RoPE operates on pairs of dimensions, rotating each pair in a 2D plane at increasing frequencies (like clocks running at different speeds).
+
+<WhyPrompt
+  question="Why does positional encoding matter for self-attention, and how does RoPE solve the limitations of sinusoidal encoding?"
+  answer="Self-attention is inherently order-agnostic — it computes relationships between all pairs of tokens simultaneously, treating them as a set. Without positional information, 'dog bites man' and 'man bites dog' are identical. Sinusoidal encoding adds a fixed position vector to each token embedding before attention, but this mixes semantic content with positional information in the same vector space, creating interference. RoPE instead rotates the Q and K vectors by position-dependent angles before the dot product. Because rotation is applied to Q and K (not the embeddings themselves), the dot product q_m · k_n naturally encodes only the relative distance (m-n) through trigonometric identities. This separates positional reasoning from semantic content and produces relative rather than absolute positions — which generalizes better to unseen sequence lengths."
+/>
+
+#### ALiBi (Attention with Linear Biases)
+
+Used by MPT, BLOOM. Instead of modifying embeddings, ALiBi adds a linear bias to attention scores:
+
+```
+Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k) - m * |i - j|) @ V
+```
+
+Where `m` is a head-specific slope and `|i-j|` is the distance between positions. Distant tokens get penalized more heavily. Different heads use different slopes, giving some heads narrow focus and others wide context.
+
+**Trade-off**: ALiBi trains faster and extrapolates well beyond training length, but RoPE tends to perform better within the trained context window and has become dominant in practice.
+
+<CompareTable
+  items={["Sinusoidal", "RoPE", "ALiBi"]}
+  dimensions={["Type", "Learnable params", "Relative positions", "Extrapolation", "Modern adoption", "Where applied"]}
+  data={[
+    ["Additive", "Additive", "Additive bias"],
+    ["None", "None", "None"],
+    ["Indirect (via dot product)", "yes", "yes"],
+    ["Poor", "Good (with YaRN)", "Excellent"],
+    ["Rare (legacy)", "Dominant", "Niche (MPT, BLOOM)"],
+    ["Token embeddings", "Q and K vectors", "Attention scores"]
+  ]}
+/>
+
+### Layer Normalization
+
+Transformers need normalization to stabilize training of deep networks.
+
+#### Pre-Norm vs Post-Norm
+
+- **Post-Norm** (original transformer): `output = LayerNorm(x + Sublayer(x))`. Normalization after the residual connection. Harder to train deep networks — gradients must pass through normalization before reaching the residual path.
+- **Pre-Norm** (modern standard): `output = x + Sublayer(LayerNorm(x))`. Normalization before the sublayer. Gradients flow directly through the residual path, enabling much deeper networks. Used by GPT-2+, LLaMA, etc.
+
+#### RMSNorm
+
+LLaMA and most modern LLMs use RMSNorm instead of LayerNorm:
+
+```
+RMSNorm(x) = x / sqrt(mean(x^2) + epsilon) * gamma
+```
+
+Drops the mean-centering step of LayerNorm (research showed re-centering has little impact on stability). 7-64% faster than LayerNorm with comparable performance.
+
+### Feed-Forward Networks (FFN)
+
+Each transformer layer has an FFN block after attention:
+
+```
+FFN(x) = W_2 @ activation(W_1 @ x + b_1) + b_2
+```
+
+The inner dimension is typically 4x the model dimension (e.g., `d_model=4096` maps to `d_ff=16384`). This is where much of the model's "knowledge" is stored — attention routes information, FFN processes it.
+
+#### SwiGLU Activation
+
+Modern LLMs (LLaMA, Mistral, Qwen) use SwiGLU instead of ReLU:
+
+```
+SwiGLU(x) = Swish(x @ W_gate) * (x @ W_up)
+```
+
+The gating mechanism (`W_gate` path) learns which neurons to activate, while the `W_up` path carries the signal. This avoids ReLU's "dead neuron" problem and provides smoother gradients.
+
+## How It Works
+
+### Full Transformer Block
+
+A single decoder transformer block (modern LLM style):
+
+```
+# Pre-norm + Multi-head self-attention
+h = x + MultiHeadAttention(RMSNorm(x))
+
+# Pre-norm + Feed-forward
+output = h + FFN(RMSNorm(h))
+```
+
+This block is repeated L times (e.g., 32 layers for LLaMA-7B, 80 layers for LLaMA-70B). The residual connections (`x + ...`) are critical — they let gradients flow directly through the network and allow each layer to learn an incremental refinement.
+
+<Diagram title="Transformer Architecture" steps="Token Embeddings + Positional Encoding → Transformer Block x L (Self-Attention → FFN → Residual) → Output Logits → Next Token" />
+
+### Encoder-Decoder vs Decoder-Only
+
+<CompareTable
+  items={["Encoder-Only (BERT)", "Decoder-Only (GPT/LLaMA)", "Encoder-Decoder (T5)"]}
+  dimensions={["Attention type", "Can generate?", "Training objective", "Best for", "Scaling simplicity", "Examples"]}
+  data={[
+    ["Bidirectional", "Causal (masked)", "Bidirectional + Causal"],
+    ["no", "yes", "yes"],
+    ["Masked LM", "Next token prediction", "Seq-to-seq"],
+    ["Classification, embeddings, retrieval", "Generation, reasoning, agents", "Translation, summarization"],
+    ["Moderate", "Best (one stack)", "Complex (two stacks)"],
+    ["BERT, RoBERTa, BGE", "GPT-4, Claude, LLaMA", "T5, BART, Whisper"]
+  ]}
+/>
+
+**Causal mask** (decoder-only): Upper-triangular mask filled with `-inf` before softmax, preventing attention to future tokens.
+
+### KV Cache: Why Inference Is (Not) Slow
+
+During autoregressive generation, each new token needs to attend to all previous tokens. Naively, this recomputes Q, K, V for the entire sequence at every step — O(n^2) per token.
+
+**KV Cache** stores the K and V matrices from all previous tokens. For each new token, we only compute its Q vector, look up cached K and V, and compute attention scores against them.
+
+```
+# Step t: generating token t
+q_t = new_token_embedding @ W_q         # [1, d_k]
+K_cache = append(K_cache, new_k)         # [t, d_k]
+V_cache = append(V_cache, new_v)         # [t, d_v]
+attention_t = softmax(q_t @ K_cache^T / sqrt(d_k)) @ V_cache
+```
+
+**Memory cost**: For each token in the cache, we store K and V vectors for every layer and every head.
+- LLaMA-2-13B: ~1 MB per token in cache
+- 4K context: ~4 GB cache per sequence — comparable to the model weights themselves
+- This is why batch size and context length are the main memory bottlenecks during serving
+
+### Flash Attention
+
+Standard attention materializes the full `[seq_len, seq_len]` attention matrix in GPU HBM (high-bandwidth memory) — that's O(n^2) memory. Flash Attention (Dao et al., 2022) avoids this by:
+
+1. **Tiling**: Breaks Q, K, V into blocks that fit in SRAM (fast on-chip memory, ~20MB on A100)
+2. **Online softmax**: Computes softmax incrementally within each tile, never materializing the full attention matrix
+3. **Kernel fusion**: Combines the matrix multiply, scaling, masking, softmax, and weighted sum into a single GPU kernel — eliminating intermediate HBM reads/writes
+
+**Results**:
+- 2-4x faster than standard attention
+- O(n) memory instead of O(n^2)
+- Enables training with much longer sequences
+- Flash Attention 2 (2023): further optimizations for parallelism
+- Flash Attention 3 (2024): targets H100 Hopper architecture, exploits async tensor cores
+
+### Grouped Query Attention (GQA)
+
+Standard multi-head attention: each head has its own Q, K, V projections. GQA (Ainslie et al., 2023) shares K and V heads across groups of Q heads:
+
+```
+Multi-Head Attention (MHA):  32 Q heads, 32 K heads, 32 V heads
+Grouped Query Attention (GQA): 32 Q heads, 8 K heads, 8 V heads
+Multi-Query Attention (MQA): 32 Q heads, 1 K head, 1 V head
+```
+
+GQA interpolates between MHA and MQA. The benefit is primarily at inference time — the KV cache is 4x smaller with GQA (8 vs 32 KV heads), enabling larger batch sizes and longer contexts. Quality is nearly identical to MHA. Used by LLaMA-2-70B, LLaMA-3, Mistral, Gemma, Qwen.
+
+### Sliding Window Attention
+
+Instead of attending to all previous tokens, each token only attends to the most recent `w` tokens (e.g., `w = 4096`):
+
+```
+Standard causal: token at position i attends to positions [0, i]
+Sliding window:  token at position i attends to positions [max(0, i-w), i]
+```
+
+With L layers and window size w, information can propagate across `L * w` tokens through the residual stream — so a 32-layer model with `w=4096` has an effective receptive field of 131K tokens.
+
+Used by Mistral-7B and Gemma (alternating full and sliding-window attention layers). Reduces the KV cache to a fixed size regardless of sequence length.
+
+### Mixture of Experts (MoE)
+
+MoE replaces the single FFN in each transformer block with multiple "expert" FFNs and a learned router:
+
+```
+# Router selects top-k experts per token
+gate_scores = softmax(x @ W_router)    # [num_experts]
+top_k_experts = topk(gate_scores, k=2)
+
+# Only activated experts compute
+output = sum(gate_i * Expert_i(x) for i in top_k_experts)
+```
+
+**Mixtral 8x7B**: 8 experts per layer, top-2 routing. Total parameters: 47B. Active parameters per token: ~13B. Gets the quality of a much larger model at the inference cost of a smaller one.
+
+**Key challenges**:
+- **Load balancing**: Ensuring tokens are distributed evenly across experts (auxiliary loss)
+- **Communication overhead**: In distributed training, expert tensors may live on different GPUs
+- **Expert collapse**: Some experts getting all traffic while others go unused
+
+## Practical Applications
+
+### Why Context Window Size Matters
+
+Context window = maximum sequence length the model can process. Limited by:
+- Positional encoding range (mitigated by RoPE extrapolation techniques)
+- KV cache memory: grows linearly with context length
+- Attention computation: O(n^2) without optimizations
+- Training data: model may not have seen long enough sequences
+
+Practical implication for RAG: shorter, more relevant chunks often outperform stuffing the full context window.
+
+### Why Certain Prompts Work Better
+
+- **System prompts at the start**: Early tokens are always in the attention window of every subsequent token.
+- **"Let's think step by step"**: Forces the model to generate intermediate tokens, giving the attention mechanism more to work with in later steps.
+- **Few-shot examples**: Provide concrete K/V patterns for the model to attend to when generating.
+- **"Lost in the middle" problem**: Tokens in the middle of long contexts get less attention than those at the start or end — a property of how attention distributions work.
+
+### Inference Optimization Stack
+
+For production serving, the optimizations layer:
+1. **Flash Attention**: Faster attention computation, less memory
+2. **GQA/MQA**: Smaller KV cache
+3. **KV cache quantization**: INT8/FP8 cache reduces memory 2-4x
+4. **Sliding window**: Fixed-size cache for long contexts
+5. **Continuous batching**: New requests join a running batch without waiting
+6. **Speculative decoding**: Small draft model generates candidates, large model verifies in parallel
+7. **PagedAttention** (vLLM): Virtual memory-style KV cache management, eliminates fragmentation
+
+## Key Trade-offs
+
+| Decision | Pro | Con |
+|----------|-----|-----|
+| More attention heads | Richer attention patterns | More compute, larger KV cache |
+| Larger d_model | More representational capacity | Quadratic parameter growth in FFN |
+| GQA over MHA | Smaller KV cache, faster inference | Slight quality loss (usually negligible) |
+| Sliding window | Fixed memory, scales to any length | Information beyond window requires multi-hop through layers |
+| MoE | Large capacity at low inference cost | Complex routing, load balancing, harder to serve |
+| RoPE over ALiBi | Better within-window performance | Harder to extrapolate (needs YaRN, NTK-scaling) |
+| Pre-norm over Post-norm | Stable training for deep nets | Slightly different gradient dynamics |
+| Flash Attention | 2-4x speedup, O(n) memory | Implementation complexity, hardware-specific |
+| Deeper (more layers) | More reasoning capacity | Diminishing returns, harder to train |
+| Wider (larger d_model) | Better knowledge storage | More memory, slower per-token |
+
+## Further Reading
+
+- [Attention Is All You Need (Vaswani et al., 2017)](https://arxiv.org/abs/1706.03762) — The original transformer paper
+- [The Illustrated Transformer (Jay Alammar)](https://jalammar.github.io/illustrated-transformer/) — Best visual introduction
+- [Self-Attention From Scratch (Sebastian Raschka)](https://sebastianraschka.com/blog/2023/self-attention-from-scratch.html) — Code walkthrough
+- [The Big LLM Architecture Comparison (Sebastian Raschka)](https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison) — Comprehensive modern architecture survey
+- [Flash Attention paper (Dao et al., 2022)](https://arxiv.org/abs/2205.14135) — IO-aware attention
+- [GQA paper (Ainslie et al., 2023)](https://arxiv.org/abs/2305.13245) — Grouped query attention
+- [RoPE paper (Su et al., 2021)](https://arxiv.org/abs/2104.09864) — Rotary position embeddings
+- [Dive into Deep Learning: Transformers](https://d2l.ai/chapter_attention-mechanisms-and-transformers/transformer.html) — Textbook-quality reference
+- [KV Caching Explained (Hugging Face)](https://huggingface.co/blog/not-lain/kv-caching) — Practical inference guide
+- [Positional Embeddings Math Guide: RoPE &amp; ALiBi](https://towardsdatascience.com/positional-embeddings-in-transformers-a-math-guide-to-rope-alibi/) — Deep math walkthrough
+
+## Cheatsheet
+
+**Core Attention Formula**:
+```
+Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k)) @ V
+```
+
+**Key Dimensions**:
+- `d_model`: embedding dimension (e.g., 4096)
+- `d_k = d_v = d_model / n_heads`: per-head dimension (e.g., 128)
+- `d_ff = 4 * d_model`: FFN inner dimension (e.g., 16384)
+- KV cache per token per layer: `2 * n_kv_heads * d_k * bytes_per_param`
+
+**Architecture Variants**:
+- **Encoder-only** (BERT): bidirectional, classification/embedding
+- **Decoder-only** (GPT/LLaMA/Claude): causal, generation
+- **Encoder-decoder** (T5/BART): bidirectional input, causal output
+
+**Positional Encoding**:
+- Sinusoidal: original, fixed, absolute
+- RoPE: rotation-based, relative, parameter-free, most popular
+- ALiBi: linear attention bias, good extrapolation, less popular now
+
+**Modern LLM Recipe** (LLaMA-3 style):
+- Pre-norm with RMSNorm
+- GQA (grouped query attention)
+- RoPE positional encoding
+- SwiGLU activation in FFN
+- Flash Attention for training
+- KV cache + continuous batching for serving
+
+**Inference Optimization Hierarchy**:
+1. Flash Attention (compute)
+2. GQA/MQA (KV cache size)
+3. KV cache quantization (memory)
+4. PagedAttention/vLLM (memory management)
+5. Speculative decoding (latency)
+6. Sliding window attention (long context)
+
+**Quick Math**:
+- Attention complexity: O(n^2 * d)
+- KV cache memory: O(n * L * h_kv * d_k)
+- FFN parameters per layer: ~8 * d_model^2 (with SwiGLU)
+- Total parameters (decoder-only): ~12 * L * d_model^2 (rough estimate)

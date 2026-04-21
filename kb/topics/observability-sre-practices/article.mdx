@@ -1,0 +1,1035 @@
+---
+title: "Observability & SRE Practices for AI Systems"
+domain: "devops"
+tags: [observability, sre, monitoring, prometheus, grafana, opentelemetry, distributed-tracing, slo, incident-management, alerting, loki, tempo, langfuse, llm-observability]
+created: "2026-03-24"
+updated: "2026-03-24"
+sources:
+  - "https://sre.google/sre-book/table-of-contents/"
+  - "https://opentelemetry.io/docs/specs/semconv/gen-ai/"
+  - "https://opentelemetry.io/blog/2025/ai-agent-observability/"
+  - "https://sre.google/workbook/alerting-on-slos/"
+  - "https://grafana.com/docs/loki/latest/setup/install/helm/"
+  - "https://langfuse.com/blog/2024-10-opentelemetry-for-llm-observability"
+  - "https://github.com/traceloop/openllmetry"
+  - "https://newrelic.com/blog/observability/alerts-service-levels-error-budgets"
+  - "https://sre.google/sre-book/postmortem-culture/"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "docker-containerization"
+  - "mlops-model-deployment-pipelines"
+  - "system-design-ai-systems"
+  - "ai-agents-agentic-workflows"
+  - "terraform-infrastructure-as-code"
+  - "api-design-developer-experience"
+  - "platform-engineering-internal-developer-platforms"
+  - "event-driven-architecture-message-queues"
+  - "chaos-engineering-resilience-testing"
+  - "serverless-architecture-lambda-edge"
+status: "draft"
+---
+
+## Overview
+
+Observability is the ability to understand a system's internal state by examining its external outputs -- logs, metrics, and traces. Monitoring tells you *when* something is broken; observability tells you *why*. For an AI engineer running LLM services and agent workflows on Kubernetes, observability is non-negotiable: LLM calls are expensive, non-deterministic, and slow compared to traditional APIs. A single runaway agent loop can burn $500 in tokens before anyone notices. A subtle model drift can degrade quality for weeks without triggering a threshold-based alert.
+
+Site Reliability Engineering (SRE) is a discipline that applies software engineering principles to operations. Born at Google, SRE gives you a framework for running production systems reliably without drowning in operational toil. The core insight: reliability is a *feature* that competes with velocity for engineering resources. SRE provides tools -- error budgets, SLOs, blameless postmortems -- to make this trade-off explicit and data-driven rather than political.
+
+This note covers the full observability and SRE stack from an AI engineer's perspective: instrumentation with OpenTelemetry, the LGTM monitoring stack (Loki, Grafana, Tempo, Mimir/Prometheus), SLO-based alerting, incident management, and AI-specific observability for LLM calls, agent traces, and model quality. Everything is grounded in real configs you can deploy on your existing Kubernetes cluster.
+
+## Core Concepts
+
+### The Three Pillars of Observability
+
+Observability rests on three complementary signal types. Each answers different questions, and you need all three working together.
+
+**Logs** -- Discrete events with context. "What happened?"
+- Structured logs (JSON) are mandatory in production. Never use unstructured `print()` in deployed code.
+- Each log line should contain: timestamp, severity, service name, trace_id, span_id, and structured fields.
+- Logs are high-volume and expensive to store. Use log levels aggressively: DEBUG in dev, INFO/WARN/ERROR in prod.
+- For AI: log prompt templates, model names, token counts, latency -- but never log full prompts/responses in production (PII risk, storage cost).
+
+```python
+# Structured logging with Python structlog
+import structlog
+
+logger = structlog.get_logger()
+
+logger.info(
+    "llm_request_completed",
+    model="gpt-4o",
+    prompt_tokens=1250,
+    completion_tokens=340,
+    latency_ms=1823,
+    cache_hit=False,
+    trace_id=span.get_span_context().trace_id,
+    cost_usd=0.0243
+)
+```
+
+**Metrics** -- Numeric measurements over time. "How is the system performing?"
+- Counters (always go up): total requests, total errors, total tokens consumed
+- Gauges (go up and down): active connections, queue depth, GPU memory usage
+- Histograms (distributions): request latency, token count per request, response length
+- Metrics are cheap to store and fast to query. Prometheus can handle millions of time series.
+
+**Traces** -- Request flow across services. "Where is the bottleneck?"
+- A trace is a tree of spans representing a single request's journey through your system.
+- Each span has: operation name, start/end time, parent span, attributes (key-value pairs), status.
+- For AI: a trace might span: API gateway -> auth -> rate limiter -> prompt builder -> LLM call -> response parser -> cache write.
+- Traces are the most valuable signal for debugging agent workflows where a request touches 5-10 services.
+
+**How they correlate:** Every log line and span should carry a `trace_id`. When you see an error in metrics, you click through to find the trace, then drill into the specific span's logs. This correlation is what makes observability more than just "three monitoring tools."
+
+### RED and USE Methods
+
+Two mental frameworks for deciding *what* to measure:
+
+**RED Method** -- for request-driven services (your APIs, LLM endpoints):
+- **R**ate: requests per second
+- **E**rrors: failed requests per second (or error rate %)
+- **D**uration: latency distribution (p50, p95, p99)
+
+**USE Method** -- for infrastructure resources (CPU, memory, GPU, disk):
+- **U**tilization: % of resource capacity in use
+- **S**aturation: amount of work queued/waiting
+- **E**rrors: count of hardware/resource errors
+
+Apply RED to every service boundary. Apply USE to every resource. This gives you comprehensive coverage without drowning in metrics.
+
+<WhyPrompt
+  question="An LLM service shows 0% error rate and normal CPU utilization, but users are complaining about bad responses. Which observability method helps you catch this, and why do RED and USE both miss it?"
+  answer="Neither RED nor USE catches quality degradation. RED tracks request success/failure at the HTTP level — a response with a hallucinated answer returns HTTP 200, so errors stay at 0%. USE tracks infrastructure resources — GPU and CPU are fine because the model is running correctly, it's just producing poor output. You need a fourth signal: AI-specific quality metrics. Track a model_quality_score gauge fed by automated evaluators that sample production outputs. When average quality drops below your SLO threshold (e.g., 0.85 eval score over 7 days), alert. This is model drift — invisible to traditional monitoring."
+/>
+
+### AI-Specific Metrics You Must Track
+
+Beyond RED/USE, AI systems need custom metrics:
+
+| Metric | Type | Why It Matters |
+|--------|------|----------------|
+| `llm_tokens_total{type="prompt\|completion"}` | Counter | Cost tracking, budget alerts |
+| `llm_request_duration_seconds` | Histogram | Latency SLOs, timeout tuning |
+| `llm_cache_hit_ratio` | Gauge | Cost optimization effectiveness |
+| `llm_request_errors_total{error_type="rate_limit\|timeout\|content_filter"}` | Counter | Provider health, fallback triggers |
+| `agent_loop_iterations_total` | Counter | Runaway loop detection |
+| `agent_tool_calls_total{tool="search\|code\|mcp"}` | Counter | Tool usage patterns |
+| `model_quality_score` | Gauge | Online evaluation signal |
+| `token_cost_usd_total` | Counter | Real-time spend tracking |
+
+## How It Works
+
+### OpenTelemetry (OTel) -- The Instrumentation Standard
+
+OpenTelemetry is the CNCF standard for generating, collecting, and exporting telemetry data. It provides a single set of APIs and SDKs across languages, so you instrument once and send data to any backend (Prometheus, Jaeger, Datadog, Grafana Cloud).
+
+**Architecture:**
+
+```
+Your Service (OTel SDK)
+  |
+  v
+OTel Collector (agent mode, runs as DaemonSet)
+  |
+  +---> Prometheus/Mimir (metrics)
+  +---> Loki (logs)
+  +---> Tempo/Jaeger (traces)
+```
+
+**Key components:**
+1. **SDK** -- Instrument your code. Auto-instrumentation covers HTTP, gRPC, DB clients. Manual instrumentation for business logic.
+2. **Collector** -- Receives, processes, and exports telemetry. Runs as a sidecar or DaemonSet on K8s. Handles batching, retry, sampling.
+3. **Exporters** -- Ship data to backends. OTLP (OpenTelemetry Protocol) is the native format.
+
+**Python instrumentation for an LLM service:**
+
+```python
+# pip install opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp
+# pip install opentelemetry-instrumentation-fastapi opentelemetry-instrumentation-httpx
+
+from opentelemetry import trace, metrics
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+
+# Setup
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(endpoint="otel-collector:4317"))
+)
+trace.set_tracer_provider(tracer_provider)
+
+meter_provider = MeterProvider(
+    metric_readers=[PeriodicExportingMetricReader(
+        OTLPMetricExporter(endpoint="otel-collector:4317"),
+        export_interval_millis=10000
+    )]
+)
+metrics.set_meter_provider(meter_provider)
+
+tracer = trace.get_tracer("ai-service")
+meter = metrics.get_meter("ai-service")
+
+# Custom AI metrics
+token_counter = meter.create_counter(
+    "llm.tokens.total",
+    description="Total tokens consumed",
+    unit="tokens"
+)
+llm_duration = meter.create_histogram(
+    "llm.request.duration",
+    description="LLM request latency",
+    unit="s"
+)
+cost_counter = meter.create_counter(
+    "llm.cost.usd",
+    description="Total LLM cost in USD",
+    unit="usd"
+)
+
+# Instrument an LLM call
+import time
+
+async def call_llm(prompt: str, model: str = "gpt-4o"):
+    with tracer.start_as_current_span("llm.chat_completion") as span:
+        span.set_attribute("gen_ai.system", "openai")
+        span.set_attribute("gen_ai.request.model", model)
+        span.set_attribute("gen_ai.request.temperature", 0.7)
+        span.set_attribute("gen_ai.request.max_tokens", 2048)
+
+        start = time.monotonic()
+        try:
+            response = await openai_client.chat.completions.create(
+                model=model, messages=[{"role": "user", "content": prompt}]
+            )
+            duration = time.monotonic() - start
+
+            # Record metrics
+            span.set_attribute("gen_ai.response.model", response.model)
+            span.set_attribute("gen_ai.usage.prompt_tokens", response.usage.prompt_tokens)
+            span.set_attribute("gen_ai.usage.completion_tokens", response.usage.completion_tokens)
+
+            token_counter.add(response.usage.prompt_tokens, {"type": "prompt", "model": model})
+            token_counter.add(response.usage.completion_tokens, {"type": "completion", "model": model})
+            llm_duration.record(duration, {"model": model})
+
+            cost = calculate_cost(model, response.usage)
+            cost_counter.add(cost, {"model": model})
+
+            return response.choices[0].message.content
+        except Exception as e:
+            span.set_status(trace.StatusCode.ERROR, str(e))
+            span.record_exception(e)
+            raise
+```
+
+**Go instrumentation (key setup):**
+
+```go
+// go get go.opentelemetry.io/otel
+// go get go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc
+// go get go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp
+
+import (
+    "go.opentelemetry.io/otel"
+    "go.opentelemetry.io/otel/attribute"
+    "go.opentelemetry.io/otel/trace"
+)
+
+var tracer = otel.Tracer("ai-gateway")
+
+func handleLLMRequest(w http.ResponseWriter, r *http.Request) {
+    ctx, span := tracer.Start(r.Context(), "llm.chat_completion",
+        trace.WithAttributes(
+            attribute.String("gen_ai.system", "openai"),
+            attribute.String("gen_ai.request.model", "gpt-4o"),
+        ),
+    )
+    defer span.End()
+
+    // ... make LLM call with ctx propagation
+    span.SetAttributes(
+        attribute.Int("gen_ai.usage.prompt_tokens", usage.PromptTokens),
+        attribute.Int("gen_ai.usage.completion_tokens", usage.CompletionTokens),
+    )
+}
+```
+
+**OTel Collector config for K8s (otel-collector-config.yaml):**
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+  attributes:
+    actions:
+      - key: k8s.namespace.name
+        action: upsert
+        from_attribute: k8s.namespace.name
+  # Tail-based sampling: keep all errors, sample 10% of success
+  tail_sampling:
+    policies:
+      - name: errors-always
+        type: status_code
+        status_code: { status_codes: [ERROR] }
+      - name: slow-requests
+        type: latency
+        latency: { threshold_ms: 5000 }
+      - name: probabilistic
+        type: probabilistic
+        probabilistic: { sampling_percentage: 10 }
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo-distributor:4317
+    tls:
+      insecure: true
+  prometheusremotewrite:
+    endpoint: http://mimir-distributor:8080/api/v1/push
+  loki:
+    endpoint: http://loki-distributor:3100/loki/api/v1/push
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, tail_sampling]
+      exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheusremotewrite]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, attributes]
+      exporters: [loki]
+```
+
+### OTel GenAI Semantic Conventions
+
+OpenTelemetry has standardized semantic conventions for GenAI operations (experimental, v1.37+). These define attribute names so all tools speak the same language:
+
+| Attribute | Example | Description |
+|-----------|---------|-------------|
+| `gen_ai.system` | `"openai"` | AI provider |
+| `gen_ai.request.model` | `"gpt-4o"` | Requested model |
+| `gen_ai.response.model` | `"gpt-4o-2025-05-13"` | Actual model used |
+| `gen_ai.usage.prompt_tokens` | `1250` | Input tokens |
+| `gen_ai.usage.completion_tokens` | `340` | Output tokens |
+| `gen_ai.request.temperature` | `0.7` | Sampling temperature |
+| `gen_ai.operation.name` | `"chat"` | Operation type |
+
+For **agent spans**, the conventions define:
+- `gen_ai.agent.name` -- name of the agent
+- `gen_ai.agent.description` -- agent purpose
+- Span hierarchy: Agent -> Task -> Tool Call -> LLM Call
+
+### Distributed Tracing for Agent Workflows
+
+Agent workflows are where tracing becomes essential. A single user request might trigger:
+
+```
+[User Request]
+  +-- [API Gateway] 120ms
+  +-- [Auth/Rate Limit] 15ms
+  +-- [Agent Orchestrator] 8500ms
+       +-- [Planning Step - LLM Call] 2100ms
+       +-- [Tool: Web Search] 1200ms
+       +-- [Tool: MCP Database Query] 450ms
+       +-- [Synthesis Step - LLM Call] 3100ms
+       +-- [Response Formatting] 150ms
+  +-- [Cache Write] 25ms
+  +-- [Billing Update] 10ms
+```
+
+**Trace context propagation** ensures every service in the chain shares the same trace ID. In HTTP, this is the `traceparent` header (W3C standard). In gRPC, it is metadata. OTel SDKs handle propagation automatically for instrumented clients.
+
+**Sampling strategies:**
+- **Head-based sampling** (decide at trace start): Simple, predictable cost. Set at 10% for high-traffic services. Drawback: you might miss rare errors.
+- **Tail-based sampling** (decide after trace completes): Keep all errors, slow traces, and a % of normal traces. Requires the collector to buffer spans. This is what you want for AI services -- LLM errors are rare but expensive.
+- **Adaptive sampling**: Adjust rate based on traffic. Google's approach. Most vendors support this now.
+
+Rule of thumb for AI services: **Always keep error traces and traces with latency > 2x p95. Sample 5-20% of normal traces.**
+
+### The LGTM Stack on Kubernetes
+
+The Grafana LGTM stack gives you a fully open-source observability platform:
+
+| Component | Signal | What It Does |
+|-----------|--------|-------------|
+| **Loki** | Logs | Log aggregation, like Prometheus but for logs. Uses labels, not full-text index. |
+| **Grafana** | Visualization | Dashboards, alerting UI, data source federation. |
+| **Tempo** | Traces | Distributed tracing backend. Accepts OTLP, Jaeger, Zipkin formats. |
+| **Mimir** (or Prometheus) | Metrics | Long-term metrics storage. Horizontally scalable Prometheus. |
+
+**Deployment with Helm:**
+
+```bash
+# Add Grafana Helm repo
+helm repo add grafana https://grafana.github.io/helm-charts
+helm repo update
+
+# Install Prometheus (or Mimir for scale)
+helm install prometheus prometheus-community/kube-prometheus-stack \
+  --namespace monitoring --create-namespace \
+  --set grafana.enabled=true \
+  --set prometheus.prometheusSpec.retention=30d \
+  --set prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.resources.requests.storage=50Gi
+
+# Install Loki (log aggregation)
+helm install loki grafana/loki \
+  --namespace monitoring \
+  --set loki.auth_enabled=false \
+  --set singleBinary.replicas=1 \
+  --set monitoring.selfMonitoring.enabled=false
+
+# Install Tempo (distributed tracing)
+helm install tempo grafana/tempo \
+  --namespace monitoring \
+  --set tempo.storage.trace.backend=local \
+  --set tempo.receivers.otlp.protocols.grpc.endpoint=0.0.0.0:4317
+
+# Install OTel Collector as DaemonSet
+helm install otel-collector open-telemetry/opentelemetry-collector \
+  --namespace monitoring \
+  --set mode=daemonset \
+  -f otel-collector-values.yaml
+```
+
+**Grafana data source configuration (provisioning):**
+
+```yaml
+# grafana-datasources.yaml
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    url: http://prometheus-kube-prometheus-prometheus:9090
+    isDefault: true
+  - name: Loki
+    type: loki
+    url: http://loki:3100
+  - name: Tempo
+    type: tempo
+    url: http://tempo:3200
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        filterByTraceID: true
+      tracesToMetrics:
+        datasourceUid: prometheus
+      serviceMap:
+        datasourceUid: prometheus
+```
+
+### SLIs, SLOs, and SLAs
+
+These three concepts form the backbone of SRE reliability management:
+
+**SLI (Service Level Indicator)** -- a quantitative measure of service quality.
+- Availability: `successful_requests / total_requests`
+- Latency: `requests_under_threshold / total_requests` (e.g., % of requests &lt; 500ms)
+- Quality: `correct_responses / total_responses` (for AI: responses passing quality checks)
+
+**SLO (Service Level Objective)** -- a target value for an SLI over a time window.
+- "99.9% of requests succeed over a 30-day rolling window"
+- "95% of LLM requests complete in under 3 seconds"
+- "99% of agent responses pass quality evaluation"
+
+**SLA (Service Level Agreement)** -- an SLO with contractual consequences (refunds, credits). SLAs are business agreements; SLOs are engineering targets. Your SLO should always be stricter than your SLA to provide a buffer.
+
+**Error budget** -- the inverse of your SLO. If your SLO is 99.9% availability, your error budget is 0.1% = 43.2 minutes of downtime per 30 days. The error budget is *permission to fail* -- it lets you move fast when you have budget and forces caution when it is depleted.
+
+**Defining SLOs for AI services:**
+
+| Service | SLI | SLO | Rationale |
+|---------|-----|-----|-----------|
+| Chat API | Availability | 99.9% (30d) | Revenue-critical, user-facing |
+| Chat API | Latency (p99) | &lt; 5s | LLM calls are inherently slow; users tolerate ~5s |
+| Agent API | Success rate | 99.5% (30d) | Agents have more failure modes (tools, loops) |
+| Agent API | Latency (p95) | &lt; 30s | Multi-step workflows are slow by nature |
+| Batch inference | Throughput | 95% jobs complete within 2x estimated time | Background, non-interactive |
+| Model quality | Quality score | > 0.85 avg eval score (7d rolling) | Drift detection |
+
+<Quiz question="Your SLO is 99.9% availability over 30 days. A burn rate of 14.4x is sustained for 1 hour. What does this mean?">
+  <Option>14.4% of requests are currently failing</Option>
+  <Option>The SLA contract has been violated</Option>
+  <Option correct>The entire monthly error budget will be exhausted in approximately 2 days</Option>
+  <Option>A warning-level ticket should be filed</Option>
+</Quiz>
+
+**Prometheus recording rules for SLOs:**
+
+```yaml
+# prometheus-rules.yaml
+groups:
+  - name: slo-rules
+    rules:
+      # Chat API availability SLI
+      - record: sli:chat_api:availability
+        expr: |
+          sum(rate(http_requests_total{service="chat-api",code!~"5.."}[5m]))
+          /
+          sum(rate(http_requests_total{service="chat-api"}[5m]))
+
+      # Chat API latency SLI (% under 5s)
+      - record: sli:chat_api:latency_good
+        expr: |
+          sum(rate(http_request_duration_seconds_bucket{service="chat-api",le="5"}[5m]))
+          /
+          sum(rate(http_request_duration_seconds_count{service="chat-api"}[5m]))
+
+      # Error budget remaining (30-day window)
+      - record: slo:chat_api:error_budget_remaining
+        expr: |
+          1 - (
+            (1 - sli:chat_api:availability)
+            /
+            (1 - 0.999)
+          )
+
+      # Burn rate (how fast budget is consumed vs expected)
+      - record: slo:chat_api:burn_rate_1h
+        expr: |
+          (1 - sli:chat_api:availability)
+          /
+          (1 - 0.999)
+```
+
+### Alerting Strategy
+
+The number one goal: **alert only on conditions that require human action, and alert the right human at the right time.**
+
+**Symptom-based vs cause-based alerts:**
+- Symptom-based (GOOD): "Error rate exceeds SLO burn rate" -- tells you users are affected
+- Cause-based (AVOID): "CPU > 80%" -- causes false alarms, misses real issues where CPU is fine but service is broken
+
+**Multi-window burn rate alerting** (Google's recommended approach):
+
+| Severity | Burn Rate | Short Window | Long Window | Meaning |
+|----------|-----------|-------------|-------------|---------|
+| Critical (page) | 14.4x | 1 hour | 5 min | Budget gone in 2 days |
+| Warning (ticket) | 6x | 6 hours | 30 min | Budget gone in 5 days |
+| Info (dashboard) | 3x | 3 days | 6 hours | Budget gone in 10 days |
+
+```yaml
+# Prometheus alerting rules
+groups:
+  - name: slo-burn-rate-alerts
+    rules:
+      # Page: fast burn on availability
+      - alert: ChatAPIHighBurnRate_Critical
+        expr: |
+          (
+            slo:chat_api:burn_rate_1h > 14.4
+            and
+            slo:chat_api:burn_rate_5m > 14.4
+          )
+        for: 2m
+        labels:
+          severity: critical
+          team: ai-platform
+        annotations:
+          summary: "Chat API error budget burning 14.4x faster than sustainable"
+          description: "At this rate, the 30-day error budget will be exhausted in ~2 days."
+          runbook: "https://wiki.internal/runbooks/chat-api-high-error-rate"
+          dashboard: "https://grafana.internal/d/chat-api-slo"
+
+      # Ticket: slow burn on availability
+      - alert: ChatAPIHighBurnRate_Warning
+        expr: |
+          (
+            slo:chat_api:burn_rate_6h > 6
+            and
+            slo:chat_api:burn_rate_30m > 6
+          )
+        for: 5m
+        labels:
+          severity: warning
+          team: ai-platform
+        annotations:
+          summary: "Chat API error budget burning 6x faster than sustainable"
+          runbook: "https://wiki.internal/runbooks/chat-api-slow-burn"
+
+      # AI-specific: token cost spike
+      - alert: LLMCostSpike
+        expr: |
+          rate(llm_cost_usd_total[1h]) > 2 * rate(llm_cost_usd_total[24h] offset 1d)
+        for: 15m
+        labels:
+          severity: warning
+          team: ai-platform
+        annotations:
+          summary: "LLM costs spiking -- 2x higher than yesterday's hourly rate"
+
+      # AI-specific: agent runaway loop
+      - alert: AgentRunawayLoop
+        expr: |
+          max_over_time(agent_loop_iterations_total[5m]) > 50
+        for: 1m
+        labels:
+          severity: critical
+          team: ai-platform
+        annotations:
+          summary: "Agent loop exceeded 50 iterations -- possible infinite loop"
+```
+
+**Alert routing (Alertmanager config):**
+
+```yaml
+# alertmanager.yaml
+route:
+  receiver: default-slack
+  group_by: [alertname, service]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - match:
+        severity: critical
+      receiver: pagerduty-oncall
+      continue: true
+    - match:
+        severity: critical
+      receiver: slack-urgent
+    - match:
+        severity: warning
+      receiver: slack-warnings
+
+receivers:
+  - name: pagerduty-oncall
+    pagerduty_configs:
+      - service_key: "<your-pagerduty-integration-key>"
+        severity: critical
+  - name: slack-urgent
+    slack_configs:
+      - api_url: "https://hooks.slack.com/services/XXX"
+        channel: "#ai-platform-alerts"
+        title: "{{ .GroupLabels.alertname }}"
+        text: "{{ range .Alerts }}{{ .Annotations.summary }}\n{{ end }}"
+  - name: slack-warnings
+    slack_configs:
+      - api_url: "https://hooks.slack.com/services/XXX"
+        channel: "#ai-platform-warnings"
+  - name: default-slack
+    slack_configs:
+      - api_url: "https://hooks.slack.com/services/XXX"
+        channel: "#ai-platform-info"
+```
+
+### SRE Principles
+
+**Toil reduction** -- Toil is manual, repetitive, automatable work that scales linearly with service size. SRE teams aim for &lt; 50% toil, > 50% engineering. Examples of toil for AI services: manually restarting stuck agent workers, manually updating model configs, manually checking cost dashboards. Automate all of these.
+
+**Error budgets and release velocity** -- When error budget is healthy (> 50% remaining): ship fast, take risks, run experiments. When error budget is depleted (&lt; 10% remaining): freeze non-critical changes, focus on reliability. This creates a self-regulating system -- teams that ship reliable code get more freedom.
+
+**Blameless postmortems** -- After every significant incident, conduct a postmortem that focuses on *systems and processes*, not individuals. The Five Whys technique gets to root cause. Output: timeline, root cause, action items with owners and deadlines. Store postmortems in a searchable system.
+
+**Progressive rollouts** -- Never ship to 100% at once. For AI services:
+1. Canary (1-5% traffic) with automated quality checks
+2. Shadow mode (run new model alongside old, compare outputs, serve old)
+3. Gradual rollout (5% -> 25% -> 50% -> 100%) with automatic rollback on SLO violation
+
+**Capacity planning** -- For AI services, plan around: GPU/TPU compute (most expensive), token throughput (rate limits from providers), memory for context windows, storage for logs/traces. Track: current usage, growth rate, lead time for new resources.
+
+**SRE vs DevOps vs Platform Engineering:**
+- **DevOps** -- cultural movement, "everyone is responsible for production"
+- **SRE** -- specific discipline with quantitative reliability targets and error budgets
+- **Platform Engineering** -- builds internal platforms so product teams self-serve (the "how" to SRE's "what")
+
+<CompareTable
+  items={["DevOps", "SRE", "Platform Engineering"]}
+  dimensions={["Primary focus", "Reliability mechanism", "Who runs production", "Key metric", "Typical output"]}
+  data={[
+    ["Culture & collaboration", "Quantitative reliability targets", "Internal developer platform"],
+    ["CI/CD pipelines, fast delivery", "Error budgets, SLOs, blameless postmortems", "Self-service tooling"],
+    ["All engineers share responsibility", "Dedicated SRE team with toil budget", "Platform team enables product teams"],
+    ["Deployment frequency", "Error budget remaining, SLO compliance", "DORA metrics (lead time, MTTR)"],
+    ["Automated pipelines, shared on-call", "SLO dashboards, runbooks, postmortem database", "Internal portals, golden paths, service templates"]
+  ]}
+/>
+
+### Incident Management
+
+**Severity classification:**
+
+| Level | Criteria | Response | Example |
+|-------|----------|----------|---------|
+| SEV1 | Complete outage, data loss risk | Page oncall, assemble war room, 15min response | API returns 500 for all users |
+| SEV2 | Major degradation, significant user impact | Page oncall, 30min response | LLM latency 10x normal, 50% timeouts |
+| SEV3 | Minor degradation, workaround exists | Ticket, next business day | One agent tool failing, others work |
+| SEV4 | Cosmetic, no user impact | Backlog | Dashboard rendering glitch |
+
+**Incident response lifecycle:**
+
+<Diagram
+  title="Incident Response Lifecycle"
+  steps={[
+    "Detect: Alert fires (SLO burn rate) or user report",
+    "Triage: Assess severity (SEV1–4), decide response level",
+    "Assign IC: For SEV1/2, Incident Commander coordinates — delegates, communicates, does NOT debug",
+    "Communicate: Status page within 15 min (SEV1) or 1 hour (SEV2)",
+    "Mitigate: Restore service first — rollback, failover, feature flag — root cause second",
+    "Resolve: Confirm SLIs are healthy, close incident channel",
+    "Postmortem: Within 48 hours, blameless, documented with action items"
+  ]}
+/>
+
+**Blameless postmortem template:**
+
+```markdown
+# Incident Postmortem: [Title]
+**Date:** YYYY-MM-DD
+**Severity:** SEV1/2/3
+**Duration:** X hours Y minutes
+**Impact:** [who was affected, how many users, revenue impact]
+**Authors:** [who wrote this]
+
+## Summary
+[2-3 sentences: what happened, what was the impact]
+
+## Timeline (all times UTC)
+- HH:MM -- First alert fires
+- HH:MM -- IC assigned
+- HH:MM -- Root cause identified
+- HH:MM -- Mitigation applied
+- HH:MM -- Service fully restored
+
+## Root Cause
+[Technical explanation. Use Five Whys if helpful.]
+
+## What Went Well
+- [Detection was fast because SLO alerts caught it in 2 minutes]
+- [Runbook was accurate and up to date]
+
+## What Went Wrong
+- [Rollback took 30 minutes because deployment pipeline had no fast-path]
+- [Communication to customers was delayed]
+
+## Action Items
+| Action | Owner | Priority | Due Date |
+|--------|-------|----------|----------|
+| Add circuit breaker to LLM calls | @alice | P1 | 2026-04-01 |
+| Update runbook with new failure mode | @bob | P2 | 2026-04-07 |
+| Add canary deployment for model updates | @carol | P2 | 2026-04-15 |
+
+## Lessons Learned
+[What did we learn that applies beyond this incident?]
+```
+
+### AI-Specific Observability
+
+Standard infrastructure observability is necessary but not sufficient for AI systems. You also need to observe the *behavior* of your models and agents.
+
+**LLM Observability platforms:**
+
+| Tool | Type | Key Feature | Best For |
+|------|------|------------|----------|
+| **Langfuse** | OSS, self-hosted | OTel-native, prompt management, evaluations | Teams wanting full control, privacy |
+| **LangSmith** | SaaS (LangChain) | Zero-config with LangChain/LangGraph | LangChain-heavy stacks |
+| **Arize Phoenix** | OSS | Evaluation-focused, embedding drift | ML teams, quality monitoring |
+| **Traceloop OpenLLMetry** | OSS library | Drop-in OTel instrumentation for 20+ LLM providers | Adding LLM traces to existing OTel setup |
+
+**Langfuse setup (self-hosted on K8s):**
+
+```yaml
+# langfuse-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: langfuse
+  namespace: observability
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: langfuse
+  template:
+    metadata:
+      labels:
+        app: langfuse
+    spec:
+      containers:
+        - name: langfuse
+          image: langfuse/langfuse:latest
+          ports:
+            - containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: langfuse-secrets
+                  key: database-url
+            - name: NEXTAUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: langfuse-secrets
+                  key: nextauth-secret
+            - name: NEXTAUTH_URL
+              value: "https://langfuse.internal"
+            - name: LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES
+              value: "true"
+```
+
+**OpenLLMetry for automatic LLM tracing:**
+
+```python
+# pip install traceloop-sdk
+from traceloop.sdk import Traceloop
+
+Traceloop.init(
+    app_name="my-ai-service",
+    api_endpoint="http://otel-collector:4318",  # HTTP OTLP
+    disable_batch=False,
+)
+
+# Now ALL OpenAI/Anthropic/Cohere calls are automatically traced
+# with gen_ai.* semantic conventions
+```
+
+**What to monitor for AI quality:**
+- **Model drift**: Track output distribution over time. If your summarizer starts producing 50% longer outputs, something changed.
+- **Hallucination rate**: Run eval checks on a sample of production responses. Track `quality_check_pass_rate` as a metric.
+- **Token cost tracking**: Per-model, per-tenant, per-feature cost breakdown. Alert on anomalies.
+- **Agent loop health**: Track iterations per request. Set hard limits (e.g., max 20 tool calls). Alert on loops approaching the limit.
+- **MCP server health**: If agents use MCP tools, monitor each MCP server's latency, error rate, and availability as a separate service.
+
+<WhyPrompt
+  question="Your agent service completes every request successfully (0% error rate), but costs have doubled overnight. How would you investigate using observability tooling?"
+  answer="Standard RED metrics won't surface this — all requests return HTTP 200. Start with cost metrics: query `sum(increase(llm_cost_usd_total[1h])) by (service, model)` in Grafana to identify which service and model is responsible. Then drill into traces for that service — filter for requests with high `gen_ai.usage.prompt_tokens + completion_tokens`. Look at agent_loop_iterations_total; if iteration counts jumped from ~5 to ~30 per request, a prompt change likely caused agents to loop on ambiguous inputs. Check the Langfuse trace timeline for a specific expensive request — you'll see the exact tool call sequence and where the loop started. Fix: revert the offending prompt, add a hard max-iterations limit, and add an alert rule: `rate(llm_cost_usd_total[1h]) > 2 * rate(llm_cost_usd_total[24h] offset 1d)`."
+/>
+
+**Grafana dashboard for AI services (JSON snippet for LLM overview panel):**
+
+```json
+{
+  "panels": [
+    {
+      "title": "LLM Request Rate",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum(rate(llm_requests_total[5m])) by (model)",
+          "legendFormat": "{{ model }}"
+        }
+      ]
+    },
+    {
+      "title": "LLM Latency (p50/p95/p99)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, sum(rate(llm_request_duration_seconds_bucket[5m])) by (le, model))",
+          "legendFormat": "p50 {{ model }}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(llm_request_duration_seconds_bucket[5m])) by (le, model))",
+          "legendFormat": "p95 {{ model }}"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(llm_request_duration_seconds_bucket[5m])) by (le, model))",
+          "legendFormat": "p99 {{ model }}"
+        }
+      ]
+    },
+    {
+      "title": "Token Consumption (per hour)",
+      "type": "stat",
+      "targets": [
+        {
+          "expr": "sum(increase(llm_tokens_total[1h])) by (type)",
+          "legendFormat": "{{ type }}"
+        }
+      ]
+    },
+    {
+      "title": "Hourly LLM Cost (USD)",
+      "type": "gauge",
+      "targets": [
+        {
+          "expr": "sum(increase(llm_cost_usd_total[1h]))"
+        }
+      ]
+    },
+    {
+      "title": "Error Budget Remaining (30d)",
+      "type": "gauge",
+      "targets": [
+        {
+          "expr": "slo:chat_api:error_budget_remaining * 100"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "steps": [
+              { "value": 0, "color": "red" },
+              { "value": 25, "color": "orange" },
+              { "value": 50, "color": "green" }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+## Practical Applications
+
+### Scenario 1: Setting Up Monitoring for a New AI Agent Service
+
+You are deploying a new agent service on K8s that handles customer support queries using LLM + tools (search, database, MCP).
+
+**Step 1: Instrument with OTel**
+- Add OTel SDK to your Python/Go service
+- Auto-instrument HTTP/gRPC frameworks
+- Manually instrument LLM calls and tool calls with gen_ai.* attributes
+- Deploy OTel Collector as a DaemonSet
+
+**Step 2: Define SLOs**
+- Availability: 99.5% (agents have more failure modes than simple APIs)
+- Latency p95: &lt; 15 seconds (multi-step agent workflows)
+- Quality: > 90% of responses rated satisfactory by automated eval
+
+**Step 3: Set up LGTM stack**
+- Prometheus for metrics, Loki for logs, Tempo for traces
+- Grafana dashboards: RED metrics per endpoint, token costs, error budget gauge
+- Configure trace-to-logs correlation in Grafana
+
+**Step 4: Configure alerts**
+- SLO burn rate alerts (critical: 14.4x/1h, warning: 6x/6h)
+- Token cost spike alert (2x normal hourly rate)
+- Agent loop runaway alert (> 50 iterations)
+- LLM provider health alert (error rate from OpenAI/Anthropic > 5%)
+
+**Step 5: Create runbooks**
+- For each alert, write a runbook: what to check, how to mitigate, who to escalate to
+- Store runbooks alongside alert definitions, link them in alert annotations
+
+### Scenario 2: Investigating a Production Latency Spike
+
+1. Grafana alert fires: "Chat API latency p99 > 10s for 5 minutes"
+2. Open Grafana dashboard, see latency spike starting at 14:23 UTC
+3. Click "Explore" -> Tempo, search for slow traces (duration > 10s) in that window
+4. Find trace: total duration 12.3s, the `llm.chat_completion` span took 11.8s
+5. Check span attributes: `gen_ai.request.model=gpt-4o`, provider latency spike
+6. Correlate with Loki: search `{service="chat-api"} | json | latency_ms > 10000`
+7. Confirm: all slow requests are to the same model. Provider issue, not our code.
+8. Mitigation: enable fallback to `gpt-4o-mini` via feature flag
+9. Monitor: latency returns to normal within 5 minutes
+10. Follow-up: add automatic fallback when provider latency exceeds 2x baseline
+
+### Scenario 3: Cost Anomaly Detection
+
+Your daily LLM spend suddenly doubles. Investigation:
+1. Check `sum(increase(llm_cost_usd_total[1h])) by (service, model)` in Grafana
+2. Find that the `research-agent` service is responsible
+3. Drill into traces: agent is making 30+ LLM calls per request (usually 5-8)
+4. Root cause: a prompt change caused the agent to loop on ambiguous queries
+5. Fix: revert prompt, add max iteration limit, add alert for `agent_loop_iterations > 20`
+
+## Key Trade-offs
+
+### Observability Stack Choices
+
+| Approach | Pros | Cons | Best For |
+|----------|------|------|----------|
+| **LGTM (open source)** | Full control, no vendor lock-in, free | Operational overhead, you run it | Teams with K8s expertise, cost-sensitive |
+| **Datadog** | Fully managed, excellent UX, AI-native features | Expensive at scale ($$$), vendor lock-in | Teams that value time over money |
+| **Grafana Cloud** | Managed LGTM, familiar OSS tools | Less integrated than Datadog, still costs | Middle ground |
+
+### SLO Strictness
+
+- Too strict SLO (99.99%) -> constant alert fatigue, can never ship features
+- Too loose SLO (99%) -> users have bad experiences before you notice
+- Start with 99.5% for new AI services, tighten as you learn your system's behavior
+
+### Sampling Rate
+
+- 100% traces -> complete visibility but massive storage costs
+- 1% traces -> cheap but you miss rare errors
+- Tail-based sampling at 10% with 100% error retention is the sweet spot for most AI services
+
+### Centralized vs Decentralized Observability
+
+- Centralized (one team owns all observability): consistent standards, but bottleneck
+- Decentralized (each team owns their own): faster iteration, but inconsistent
+- Best: centralized platform (LGTM stack, OTel collector) + decentralized ownership (each team defines their SLOs and dashboards)
+
+## Further Reading
+
+- [Google SRE Book](https://sre.google/sre-book/table-of-contents/) -- The foundational text. Read chapters on SLOs, error budgets, and postmortems.
+- [Google SRE Workbook](https://sre.google/workbook/table-of-contents/) -- Practical exercises for implementing SRE.
+- [OpenTelemetry Documentation](https://opentelemetry.io/docs/) -- Official docs for SDK, Collector, and semantic conventions.
+- [OTel GenAI Semantic Conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) -- Standardized attributes for LLM tracing.
+- [Grafana LGTM Stack Guide](https://grafana.com/docs/) -- Deploying and configuring the full stack.
+- [Langfuse Documentation](https://langfuse.com/docs) -- Self-hosted LLM observability platform.
+- [OpenLLMetry (Traceloop)](https://github.com/traceloop/openllmetry) -- Drop-in OTel instrumentation for LLM providers.
+- [Alerting on SLOs (Google)](https://sre.google/workbook/alerting-on-slos/) -- Multi-window burn rate alerting deep dive.
+- [Practical Monitoring (O'Reilly)](https://www.oreilly.com/library/view/practical-monitoring/9781491957349/) -- Approachable introduction to monitoring concepts.
+
+## Cheatsheet
+
+**Three Pillars:** Logs (what happened), Metrics (how it is performing), Traces (where is the bottleneck)
+
+**RED Method (services):** Rate, Errors, Duration
+**USE Method (resources):** Utilization, Saturation, Errors
+
+**SLI/SLO/SLA hierarchy:**
+- SLI = measurement (e.g., success rate = 99.92%)
+- SLO = target (e.g., success rate >= 99.9% over 30 days)
+- SLA = contract (e.g., if below 99.5%, customer gets credit)
+- Error budget = 1 - SLO (e.g., 0.1% = 43.2 min/month)
+
+**Burn rate alerting thresholds:**
+- Critical (page): 14.4x burn rate over 1h (budget gone in ~2 days)
+- Warning (ticket): 6x burn rate over 6h (budget gone in ~5 days)
+- Info (dashboard): 3x burn rate over 3d (budget gone in ~10 days)
+
+**OTel quick setup (Python):**
+```
+pip install opentelemetry-api opentelemetry-sdk opentelemetry-exporter-otlp
+pip install opentelemetry-instrumentation-fastapi
+opentelemetry-instrument --service_name my-service python app.py
+```
+
+**LGTM Stack:** Loki (logs) + Grafana (viz) + Tempo (traces) + Mimir (metrics)
+
+**Helm install cheat:**
+```bash
+helm install prometheus prometheus-community/kube-prometheus-stack -n monitoring
+helm install loki grafana/loki -n monitoring
+helm install tempo grafana/tempo -n monitoring
+```
+
+**Key AI metrics:** token_count, cost_usd, cache_hit_ratio, agent_loop_iterations, quality_score, provider_error_rate
+
+**Incident severity:**
+- SEV1: complete outage -> page immediately, war room
+- SEV2: major degradation -> page oncall, 30min response
+- SEV3: minor issue -> ticket, next business day
+- SEV4: cosmetic -> backlog
+
+**Postmortem essentials:** Timeline, root cause (Five Whys), action items with owners + dates, what went well, what went wrong
+
+**Agent tracing span hierarchy:** Request -> Agent -> Task -> Tool Call -> LLM Call
+
+**Sampling rule of thumb:** Keep 100% errors + slow traces, sample 10% of normal traces (tail-based)

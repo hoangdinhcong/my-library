@@ -1,0 +1,87 @@
+---
+title: "Stoicism & Mental Models — Interactive Lesson"
+topic: "stoicism-mental-models"
+domain: "lifestyle"
+---
+
+## Exercise 1: The Dichotomy of Control
+
+The Stoics divide everything into two categories: what you can control (your judgments, actions, effort) and what you cannot (other people's decisions, market conditions, outcomes).
+
+<Quiz question="You shipped a feature that received negative user feedback on social media. Which part of this situation is within your control?">
+  <Option>The tone of the social media posts</Option>
+  <Option>Whether users like the feature</Option>
+  <Option correct>How you analyze the feedback and decide what to improve</Option>
+  <Option>Whether your manager defends the decision publicly</Option>
+</Quiz>
+
+## Exercise 2: Identifying Cognitive Biases
+
+Read each scenario and identify the bias at play.
+
+<Quiz question="An investor bought shares in a startup 18 months ago. The startup has clearly pivoted into a market the investor knows nothing about, but they refuse to sell because 'I've already put so much in.' Which bias is most active?">
+  <Option>Confirmation Bias</Option>
+  <Option>Survivorship Bias</Option>
+  <Option correct>Sunk Cost Fallacy</Option>
+  <Option>Loss Aversion</Option>
+</Quiz>
+
+<Quiz question="A PM reads five case studies about successful product launches that used a specific growth framework and concludes the framework is reliable. They have not researched how many teams tried it and failed. Which bias is distorting their conclusion?">
+  <Option>Confirmation Bias</Option>
+  <Option correct>Survivorship Bias</Option>
+  <Option>Sunk Cost Fallacy</Option>
+  <Option>Hanlon's Razor (not a bias, but applied incorrectly)</Option>
+</Quiz>
+
+## Exercise 3: One-Way Door vs. Two-Way Door
+
+<Scenario
+  title="The Database Migration Decision"
+  context="Your startup has 50,000 users. Your lead engineer proposes migrating from PostgreSQL to a distributed NoSQL database to handle future scale. The migration will take 3 months and touches every service. The team is debating how long to deliberate before deciding."
+>
+  <Decision option="Treat it as a two-way door: assign one engineer for a week to prototype, then decide quickly">
+    <Outcome type="mixed">
+      Speed is good, but this is almost certainly a one-way door in practice. A full migration touching every service is extremely difficult and costly to reverse once it goes to production with live user data. The prototype can inform the decision, but the final go/no-go deserves more deliberate analysis — apply Inversion ("what would make this migration fail catastrophically?") and Second-Order Thinking before committing.
+    </Outcome>
+  </Decision>
+  <Decision option="Treat it as a one-way door: apply Inversion, Second-Order Thinking, and bring in an outside database expert before deciding">
+    <Outcome type="good">
+      Correct framing. Architectural decisions that touch all services and are hard to reverse qualify as one-way doors. Deliberate carefully: run Inversion (what fails?), think through second/third-order effects (latency, consistency trade-offs, team expertise gaps, operational complexity), and get outside expertise to challenge your assumptions. Once decided, commit fully — Amor Fati.
+    </Outcome>
+  </Decision>
+  <Decision option="Defer the decision indefinitely until the scaling problem actually becomes urgent">
+    <Outcome type="bad">
+      Deferral is not a neutral choice — it is a choice to stay on the current architecture. This can be valid (if the scale problem is 3 years away) but must be deliberate. Apply Opportunity Cost: what are you not building while you defer? Apply Regret Minimization: at the point of crisis, will you regret not preparing earlier? Make the deferral a conscious, time-bounded decision, not avoidance.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Applying Stoicism to Career Stress
+
+<Scenario
+  title="The Unexpected Reorg"
+  context="Your company announces a reorg. Your team is being dissolved. Your manager tells you your role is being 'restructured' and you will know your new assignment in 3 weeks. Meanwhile, you have a product launch in 2 weeks that you are leading."
+>
+  <Decision option="Spend the 3 weeks networking internally, signaling your value, and researching external options in parallel — while still executing the launch at full quality">
+    <Outcome type="good">
+      This is the Stoic response. You have clearly separated what is within your control (your launch quality, your relationships, your preparation for the outcome) from what is not (the reorg decision, your new assignment, whether leadership values you). Executing the launch well is the highest-leverage signal of your value. Researching external options is prudent, not disloyal. This is the dichotomy of control applied practically.
+    </Outcome>
+  </Decision>
+  <Decision option="Deprioritize the launch — it may not matter for your new role — and focus entirely on finding a new job externally">
+    <Outcome type="bad">
+      This applies Regret Minimization poorly. You are making a one-way door decision (burning your professional reputation with colleagues who will remember the failed launch) based on uncertainty about the future. The launch represents your current circle of competence. Executing it well costs little and may matter enormously — you do not yet know what role you will have. Burning it is irreversible; preparing for outside options is not.
+    </Outcome>
+  </Decision>
+  <Decision option="Do nothing different — the reorg will resolve itself and worrying is useless">
+    <Outcome type="bad">
+      Stoicism does not mean passive acceptance of everything. The Stoic virtue of Wisdom means discerning what is worth acting on. Preparing contingency plans (external job search, internal networking) is wise action, not worry. The Stoics distinguished between productive preparation (within your control) and unproductive catastrophizing (suffering things that have not happened). Act where you can; release what you cannot.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5: TeachBack — The Barbell Strategy
+
+<TeachBack
+  concept="The Barbell Strategy (Nassim Taleb / Seneca)"
+  referenceAnswer="The Barbell Strategy means combining extreme safety with extreme risk while deliberately avoiding the mediocre middle. In investing: 90% in low-risk index funds, 10% in high-conviction asymmetric bets. In careers: stable job income (safe end) while building side projects or public writing (risky end with asymmetric upside). The key insight is that the safe end protects your downside absolutely, while the risky end preserves unlimited upside. The mediocre middle — moderately risky moderate-return bets — gives you neither protection nor upside. Seneca lived this: enormous wealth combined with genuine philosophical detachment from it."
+/>

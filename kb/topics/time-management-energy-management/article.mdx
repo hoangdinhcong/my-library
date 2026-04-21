@@ -1,0 +1,440 @@
+---
+title: "Time Management & Energy Management for Engineers"
+domain: "lifestyle"
+tags: [time-management, energy-management, productivity, chronotype, time-blocking, weekly-review, burnout-prevention, ultradian-rhythms, eisenhower-matrix, PARA]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://knowledge.wharton.upenn.edu/article/whats-your-chronotype-how-brain-science-can-boost-performance/"
+  - "https://link.springer.com/article/10.1007/s41542-025-00229-y"
+  - "https://www.hubermanlab.com/episode/how-to-control-your-cortisol-overcome-burnout"
+  - "https://www.lifehack.org/991281/managing-energy-not-time"
+  - "https://theenergyproject.com/energy-audit/"
+  - "https://fortelabs.com/blog/para/"
+  - "https://asana.com/resources/eisenhower-matrix"
+  - "https://www.frontiersin.org/journals/neuroscience/articles/10.3389/fnins.2020.00360/full"
+  - "https://ahead-app.com/blog/procrastination/the-science-of-time-blocks-why-90-minute-focus-sessions-transform-your-productivity-20241227-203316"
+  - "https://pubmed.ncbi.nlm.nih.gov/7669837/"
+connections:
+  - "second-brain-personal-knowledge-management"
+  - "deep-work-productivity-systems"
+  - "sleep-science-recovery-optimization"
+  - "habit-formation-behavior-design"
+  - "stoicism-mental-models"
+  - "fitness-nutrition-longevity"
+status: "draft"
+---
+
+<WhyPrompt
+  question="Before reading: You have a complex system design task to do. You have 2 hours free at 9 AM and 2 hours free at 3 PM after 4 back-to-back meetings. Which slot do you pick, and why?"
+  answer="9 AM. After 4 consecutive meetings your mental and emotional energy is depleted by cortisol decline and adenosine buildup. The task would take longer and produce lower quality output. Energy, not time availability, determines output quality."
+/>
+
+## Overview
+
+Time management alone is a losing game for engineers. You can schedule every minute of your day perfectly, but if you assign a complex system design problem to a slot when your prefrontal cortex is running on fumes, you produce mediocre work slowly. The missing variable is energy -- the renewable, fluctuating biological resource that determines the actual quality and speed of your cognitive output. Jim Loehr and Tony Schwartz's core thesis in "The Power of Full Engagement" is that managing energy, not time, is the key to high performance and personal renewal. For engineers who juggle deep technical work, meetings, learning, and side projects, this distinction is not academic -- it is the difference between sustainable high output and a slow slide into burnout.
+
+This note builds on the foundation in [Deep Work & Productivity Systems](../deep-work-productivity-systems/note.md), which covers time blocking, the maker's schedule, and flow techniques. Here, we go deeper into the energy dimension: the biology of daily energy cycles, how to audit and design your days around them, and the prioritization frameworks (Eisenhower matrix, PARA) that ensure you spend your best energy on what actually matters. We also cover the weekly review as the keystone habit that keeps the entire system running, and the science of burnout prevention -- what it is neurochemically, how to detect it early, and how to design work patterns that make it structurally unlikely.
+
+The goal is an integrated operating system: not a collection of tips, but a coherent set of frameworks that work together. Chronotype-aware scheduling tells you WHEN. The Eisenhower matrix tells you WHAT. Energy audits tell you HOW MUCH. The weekly review keeps it calibrated. Burnout prevention keeps it sustainable.
+
+## Core Concepts
+
+### The Four Dimensions of Energy
+
+Energy is not a single resource. Loehr and Schwartz's model identifies four interconnected dimensions, each requiring deliberate management:
+
+| Dimension | Fueled By | Depleted By | Engineer Example |
+|-----------|-----------|-------------|-----------------|
+| **Physical** | Sleep, nutrition, exercise, hydration | Sleep debt, sedentary hours, sugar crashes | Coding for 8 hours without standing |
+| **Emotional** | Positive relationships, autonomy, mastery | Conflict, uncertainty, micromanagement | Contentious code review, unclear requirements |
+| **Mental** | Focus, challenge, learning | Multitasking, decision fatigue, context switching | 6 meetings scattered across a coding day |
+| **Spiritual** | Purpose, values alignment, meaning | Misaligned work, ethical compromise, meaninglessness | Building features you believe are pointless |
+
+The key insight: a deficit in ANY dimension degrades ALL dimensions. You cannot compensate for emotional drain with more caffeine (physical). You cannot push through purposelessness with better time management (mental). Each dimension needs its own maintenance protocol.
+
+<CompareTable
+  items={["Physical", "Emotional", "Mental", "Spiritual"]}
+  dimensions={["Fueled By", "Depleted By", "Engineer Example"]}
+  data={[
+    ["Sleep, nutrition, exercise, hydration", "Sleep debt, sedentary hours, sugar crashes", "Coding 8h without standing"],
+    ["Positive relationships, autonomy, mastery", "Conflict, uncertainty, micromanagement", "Contentious code review"],
+    ["Focus, challenge, learning", "Multitasking, decision fatigue, context switching", "6 meetings on a coding day"],
+    ["Purpose, values alignment, meaning", "Misaligned work, ethical compromise", "Building features you believe are pointless"]
+  ]}
+/>
+
+### Chronotype-Based Scheduling
+
+Your chronotype is your genetically influenced preference for sleep-wake timing. It is not a lifestyle choice -- it is driven by the PER3 gene variant and your suprachiasmatic nucleus (SCN) clock. Working against your chronotype costs approximately 10% productivity, according to recent research from the International Conference on Economics, Finance & Business (2025).
+
+**The Three Primary Chronotypes for Scheduling**:
+
+**Lion / Early Chronotype (25% of population)**
+- Cortisol peak: 6:00-8:00 AM
+- Cognitive peak: 6:00-11:00 AM
+- Energy trough: 1:00-3:00 PM
+- Schedule: Deep work 6-11 AM, meetings/shallow after lunch, wind down by 9 PM
+- Risk: Saying yes to early meetings that eat deep work time
+
+**Bear / Intermediate Chronotype (50% of population)**
+- Cortisol peak: 8:00-10:00 AM
+- Cognitive peak: 10:00 AM - 2:00 PM
+- Energy trough: 2:00-4:00 PM (the classic "afternoon slump")
+- Schedule: Morning startup routine, deep work 10-2, shallow/meetings after 2, exercise late afternoon
+- Risk: Wasting the 10-2 peak on meetings because "that's when everyone is available"
+
+**Wolf / Late Chronotype (25% of population)**
+- Cortisol peak: 10:00 AM - 12:00 PM
+- Cognitive peak: 4:00-9:00 PM
+- Energy trough: Morning (brain fog until 10+ AM)
+- Schedule: Admin/communication in morning, creative thinking afternoon, deep work 4-8 PM
+- Risk: Being forced into a Lion's schedule by corporate culture (9 AM standups, early deep work blocks)
+
+**Important**: A 2025 Springer study found that remote work partially mitigates chronotype-schedule misalignment because it provides flexibility to shift work timing. If you have schedule flexibility, use it. Wharton's Neuroscience Initiative has developed scheduling tools that optimize meeting times based on team chronotype distributions.
+
+<Quiz question="Which chronotype has its cognitive peak from 4:00 to 9:00 PM?">
+  <Option>Lion -- the early chronotype</Option>
+  <Option>Bear -- the intermediate chronotype</Option>
+  <Option correct>Wolf -- the late chronotype</Option>
+  <Option>All chronotypes peak at the same time</Option>
+</Quiz>
+
+### Ultradian Rhythms: The 90-Minute Cycle
+
+Beyond the daily circadian rhythm, your body runs shorter ultradian cycles of approximately 90-120 minutes -- the Basic Rest-Activity Cycle (BRAC) discovered by Nathaniel Kleitman. During waking hours, you oscillate between ~90 minutes of higher alertness and ~20 minutes of lower alertness.
+
+**The evidence**: A study in the Journal of Cognition found that professionals who aligned work with these cycles reported 40% higher productivity compared to random interval workers. EEG studies confirm the brain naturally cycles through different alertness states on this timeframe.
+
+**The caveat**: A 1995 PubMed study (PMID: 7669837) found no statistically significant 90-minute periodicity in cognitive performance data. The practical takeaway: the exact cycle length varies between individuals (75-120 minutes). Do not rigidly force 90-minute blocks -- use the rhythm as a guideline and track your own pattern.
+
+**Protocol for engineers**:
+1. Work in focused blocks of 60-120 minutes (find your natural length)
+2. When you notice focus degrading (re-reading the same line, impulse to check phone), that is your trough signal
+3. Take a genuine 15-20 minute break: walk, stretch, look at distance, no screens
+4. Return for the next cycle
+5. Expect 3-5 high-quality cycles per day (not 8 hours of continuous focus)
+
+### The Eisenhower Matrix for Engineers
+
+The Eisenhower matrix sorts tasks into four quadrants by urgency and importance:
+
+```
+                    URGENT                  NOT URGENT
+              +---------------------+---------------------+
+  IMPORTANT   |  Q1: DO FIRST       |  Q2: SCHEDULE       |
+              |  Production bugs    |  System design       |
+              |  Security incidents |  Learning new skills |
+              |  Client-down issues |  Technical debt      |
+              |  Sprint deadlines   |  Side projects       |
+              +---------------------+---------------------+
+  NOT         |  Q3: DELEGATE       |  Q4: DELETE          |
+  IMPORTANT   |  Most emails        |  Most Slack threads  |
+              |  Status meetings    |  Premature optimize  |
+              |  Simple code review |  Perfecting internal |
+              |  FYI notifications  |    docs nobody reads |
+              +---------------------+---------------------+
+```
+
+**The engineer's trap**: Engineers tend to live in Q1 (firefighting) and Q3 (responsive communication), leaving almost no time for Q2 -- which is where career growth, system improvements, and meaningful impact happen. The Eisenhower matrix is not primarily a prioritization tool; it is a Q2 protection tool.
+
+**Weekly Eisenhower audit**:
+1. List everything you did this week
+2. Categorize each item into Q1-Q4
+3. Calculate the percentage split
+4. Target: Q2 should be at least 30-40% of your time
+5. For every Q3 item, ask: "Can I automate, delegate, or batch this?"
+6. For every Q4 item, ask: "Can I simply stop doing this?"
+
+### Energy Audits
+
+An energy audit is a structured self-assessment of which activities, people, times of day, and environments give you energy versus drain it. Unlike time tracking (which tells you WHERE time went), an energy audit tells you what RETURN you got on that time.
+
+**How to conduct an energy audit** (1-week exercise):
+
+1. **Track hourly**: Every hour, rate your energy 1-5 and note what you were doing
+2. **Tag activities**: For each task, mark it as Energy+ (energizing), Energy- (draining), or Neutral
+3. **Note context**: WHO were you with? WHERE were you? What TIME was it?
+4. **End-of-week analysis**: Look for patterns:
+   - Which tasks are consistently Energy+? (Protect and schedule more of these)
+   - Which are consistently Energy-? (Batch, delegate, automate, or eliminate)
+   - Is there a time pattern? (Your Energy+ tasks probably align with your chronotype peak)
+   - Is there a people pattern? (Some collaborators energize; some drain)
+
+**Example findings for an engineer**:
+- Pair programming: Energy+ (social + technical challenge)
+- Solo debugging: Energy+ during morning, Energy- after 3 PM
+- Sprint planning: Energy- (too long, not enough input)
+- Architecture whiteboarding: Energy+ (creative, high autonomy)
+- Email triage: Always Energy- (batch and minimize)
+- 1:1 with skip-level manager: Energy+ (purpose, visibility)
+
+**Action**: Redesign your week to maximize Energy+ activities during peak hours, batch Energy- activities into trough periods, and eliminate what you can.
+
+## How It Works
+
+### The Integrated Weekly System
+
+The individual frameworks are powerful, but they need an integration layer. Here is how they compose into a complete operating system:
+
+<Diagram
+  title="The Integrated Operating System"
+  steps={[
+    "Chronotype: determines WHEN your peak energy windows are",
+    "Energy Audit: determines WHICH tasks match which energy level",
+    "Eisenhower Matrix: determines WHAT deserves your peak energy",
+    "Time Blocking: determines HOW you protect and schedule it all",
+    "Weekly Review: determines WHETHER the system is working"
+  ]}
+/>
+
+**Step-by-step setup**:
+
+1. **Know your chronotype** (take the MEQ or AutoMEQ questionnaire). Map your peak, maintenance, and trough windows.
+2. **Run a 1-week energy audit**. Identify your Energy+, Energy-, and Neutral activities.
+3. **Classify your recurring tasks** using the Eisenhower matrix. Be honest about Q3/Q4.
+4. **Design your ideal week template**:
+   - Peak windows: Q2 deep work only (system design, learning, side projects)
+   - Maintenance windows: Q1 tasks, collaborative work, complex code reviews
+   - Trough windows: Q3 batches (email, Slack, admin), Q4 elimination
+   - Transitions: 15-20 minute breaks between blocks
+5. **Implement via calendar blocking**: Book your deep work blocks as recurring meetings with yourself. They are as important as any external meeting.
+6. **Weekly review**: Every Friday (or Sunday), evaluate and adjust.
+
+### The Weekly Review Protocol
+
+The weekly review is the keystone habit that makes everything else work. Without it, your system drifts within 2-3 weeks as priorities shift and commitments accumulate.
+
+**The 45-minute weekly review** (adapted from GTD + personal additions):
+
+**Phase 1: Clear (10 min)**
+- Process all inboxes to zero (email, Slack saved, notes app, physical desk)
+- Every item becomes: a task, a calendar event, reference material, or trash
+- The goal is not to DO everything -- just to DECIDE about everything
+
+**Phase 2: Reflect (15 min)**
+- Review this week's calendar: What did I actually do?
+- Eisenhower audit: What percentage was Q1/Q2/Q3/Q4?
+- Energy check: How is my energy trending? Any burnout signals?
+- Review goals: Am I making progress on what matters most?
+- Check commitments: Any promises I made that need action?
+
+**Phase 3: Plan (15 min)**
+- Identify the 3 most important outcomes for next week (Q2-focused)
+- Time-block the ideal week template with specific tasks
+- Pre-decide on recurring drains: What meetings can I decline? What can I async?
+- Set one "experiment": a small change to test (e.g., "move standup to 9:30 instead of 9:00")
+
+**Phase 4: Reset (5 min)**
+- Clean workspace (physical and digital)
+- Review personal dashboards/trackers
+- Write one sentence: "This week I will focus on ___"
+
+### PARA for Task and Information Architecture
+
+PARA (Projects, Areas, Resources, Archives) by Tiago Forte is an organizational framework that complements the Eisenhower matrix by organizing information by actionability, not topic:
+
+| Category | Definition | Engineer Examples |
+|----------|-----------|-------------------|
+| **Projects** | Active goals with deadlines | "Ship auth service v2 by March 15", "Complete ML course" |
+| **Areas** | Ongoing responsibilities without deadlines | "Code quality", "Team mentoring", "Health", "Learning" |
+| **Resources** | Reference material for future use | "Kubernetes cheatsheets", "Design pattern notes", "Interview prep" |
+| **Archives** | Inactive items from above categories | "Completed migration project", "Old tech stack notes" |
+
+**How PARA connects to energy management**:
+- **Projects** get time-blocked into your peak energy windows (they are Q2 work that moves the needle)
+- **Areas** get maintenance attention during mid-energy windows (code reviews, mentoring conversations)
+- **Resources** are consumed during learning blocks or troughs (reading, organizing notes)
+- **Archives** are only touched during quarterly reviews
+
+**Forte's key principle**: Organize just-in-time, not just-in-case. Do not spend energy creating elaborate filing systems. Organize as a natural consequence of doing the work.
+
+### Cortisol, Adenosine, and the Biology of Energy
+
+Understanding two key neurochemicals helps you make smarter scheduling decisions:
+
+**Cortisol** -- your energy-deploying hormone:
+- Peaks 30-45 minutes after waking (the Cortisol Awakening Response, or CAR)
+- Healthy pattern: strong morning rise, gradual decline through the day, low by evening
+- Early burnout pattern: excessive morning spike with afternoon crash
+- Late burnout pattern: flat morning (no rise) + evening spike (wired but tired)
+- Action: Get sunlight within 30 minutes of waking to anchor a healthy CAR. Delay caffeine 90 minutes after waking to let natural cortisol peak first.
+
+**Adenosine** -- your sleepiness signal:
+- Builds up throughout waking hours (the longer you are awake, the more adenosine accumulates)
+- Caffeine blocks adenosine receptors (it does not eliminate adenosine -- it masks it)
+- When caffeine wears off, the accumulated adenosine hits you all at once (the "caffeine crash")
+- Action: Use caffeine strategically during your secondary peak or pre-trough, not as a morning crutch. Stop caffeine 8-10 hours before sleep to allow adenosine clearance.
+
+**The cortisol-adenosine interaction explains why**:
+- Mornings feel energetic (high cortisol, low adenosine)
+- Early afternoon is a trough (declining cortisol, rising adenosine)
+- A post-lunch walk helps (physical movement temporarily clears some adenosine)
+- Late-night second winds are dangerous (cortisol should be low, but stress/screens can spike it, overriding adenosine and destroying sleep quality)
+
+## Practical Applications
+
+### Daily Energy Template for a Bear Chronotype Engineer
+
+```
+06:30-07:00  Wake, sunlight, hydration (no caffeine yet)
+07:00-07:30  Light exercise or walk (clears residual adenosine)
+07:30-08:00  Morning routine, planning review, first coffee
+08:00-08:15  Quick email/Slack scan (respond only to true Q1 items)
+08:15-08:30  Standup
+08:30-10:30  [PEAK] Deep Work Block 1 — Primary Q2 project
+10:30-10:50  Break: walk, stretch, water
+10:50-12:30  [PEAK] Deep Work Block 2 — Secondary Q2 or complex Q1
+12:30-13:30  Lunch + genuine rest (no work screens)
+13:30-14:00  [TROUGH] Shallow batch: email, Slack, quick reviews
+14:00-15:30  [RECOVERY] Meetings, pair programming, collaborative work
+15:30-15:45  Break, second coffee (last caffeine of day for 10 PM bedtime)
+15:45-17:00  [MAINTENANCE] Code reviews, documentation, Q3 batch
+17:00-17:30  Shutdown ritual (review, plan tomorrow, "shutdown complete")
+17:30+       Recovery: exercise, family, hobbies (no work)
+```
+
+**Key principles embedded**:
+- Deep work exclusively during chronotype peak (8:30-12:30)
+- Meetings batched into post-lunch trough (when focus would be low anyway)
+- Caffeine timed strategically (not at wake, not after 4 PM)
+- Shutdown ritual creates clean boundary
+- Only 4 hours of scheduled deep work (realistic and sustainable)
+
+### The Energy-Aware Meeting Protocol
+
+Meetings are the largest controllable energy drain for most engineers:
+
+1. **Default to async**: Before accepting any meeting, ask "Can this be a Slack thread, a Loom video, or a shared doc with comments?"
+2. **Batch meetings**: Consolidate into 2-3 "meeting days" or afternoon blocks. Never let a meeting split a deep work block.
+3. **25/50 rule**: Set meetings to 25 or 50 minutes (not 30/60). The buffer prevents back-to-back drain.
+4. **Energy cost assessment**: Before accepting, estimate the energy cost:
+   - Low-cost: Informational, no preparation, passive attendance → attend during trough
+   - Medium-cost: Requires input, some preparation → schedule during maintenance window
+   - High-cost: Contentious, high-stakes, requires deep thought → schedule during peak (but these should be rare)
+5. **Meeting recovery**: After a high-cost meeting, schedule 15 minutes of nothing. Do not immediately jump into deep work with attention residue.
+
+### Burnout Detection and Prevention
+
+Burnout is not "being tired." It is a neurochemical state characterized by dysregulated cortisol, emotional exhaustion, depersonalization, and reduced efficacy. Frontiers in Neuroscience (2020) models it as a phase progression:
+
+**Phase 1 -- Overcommitment**: Working more hours, skipping breaks, feeling "needed." Cortisol elevated but still functional. You feel productive.
+
+**Phase 2 -- Stress symptoms**: Sleep disturbances, irritability, reduced enjoyment of work. Cortisol pattern becoming irregular. You notice you are less effective.
+
+**Phase 3 -- Chronic stress**: Cynicism, withdrawal from colleagues, physical symptoms (headaches, GI issues). Morning cortisol blunted. You start dreading work.
+
+**Phase 4 -- Burnout**: Emotional numbness, inability to concentrate, complete disengagement. Cortisol flat or inverted. Recovery requires weeks to months.
+
+<WhyPrompt
+  question="Why is Phase 1 (Overcommitment) the most dangerous phase, even though you feel productive during it?"
+  answer="Because the positive feeling of being 'needed' and 'productive' masks the biological damage accumulating in your cortisol regulation. By the time symptoms appear in Phase 2, you have already been in a deteriorating state for weeks. The positive feedback loop of overcommitment makes it the hardest phase to interrupt."
+/>
+
+**Early warning signals** (if you notice 3+ of these, intervene immediately):
+- [ ] Sunday anxiety about Monday
+- [ ] Skipping breaks "because there's too much to do"
+- [ ] Reduced patience with colleagues
+- [ ] Tasks that used to be easy now feel overwhelming
+- [ ] Sleep is worse despite being more tired
+- [ ] Loss of interest in learning or side projects
+- [ ] Increased caffeine or alcohol intake
+- [ ] Feeling like you are "going through the motions"
+
+**Prevention architecture** (structural, not willpower-based):
+1. **Hard stop time**: Pick a time and NEVER work past it. Use the shutdown ritual as enforcement.
+2. **Protected recovery**: At least one full non-work day per week. Non-negotiable.
+3. **Quarterly deload**: One week per quarter with reduced commitments (like a training deload in weightlifting).
+4. **Energy audit monthly**: Track drift. If Q2 time is shrinking, something is wrong.
+5. **Social connection**: Isolation accelerates burnout. Maintain at least one energizing professional relationship.
+6. **Purpose reconnection**: Monthly ask yourself: "Why does this work matter to me?" If you cannot answer, that is a signal.
+
+## Key Trade-offs
+
+### Time Management vs. Energy Management
+
+| Dimension | Time Management Only | Energy-Aware Management |
+|-----------|---------------------|------------------------|
+| Scheduling | Fill every slot efficiently | Match task difficulty to energy level |
+| Breaks | Optional, earned by completing tasks | Required, non-negotiable recovery |
+| Productivity metric | Hours worked | Quality output per energy unit |
+| Burnout risk | High (ignores biological limits) | Low (respects cycles) |
+| Flexibility | Rigid adherence to plan | Adaptive based on daily energy state |
+
+<Quiz question="What percentage of your weekly time should ideally be spent in Q2 (Important, Not Urgent) work?">
+  <Option>5-10% -- most time should go to urgent firefighting</Option>
+  <Option>10-20% -- Q2 is a bonus, not a target</Option>
+  <Option correct>30-40% -- Q2 is where career growth and meaningful impact happen</Option>
+  <Option>60-70% -- Q2 should dominate all other quadrants</Option>
+</Quiz>
+
+### Rigid Systems vs. Flexible Systems
+
+- **Rigid** (exact schedule, no deviation): Works for 2-3 weeks, then life disrupts it, you feel like a failure, abandon the system entirely
+- **Flexible** (frameworks + weekly calibration): Survives disruptions because the weekly review adapts. The template is a default, not a mandate
+- **Recommendation**: Design your ideal week as a template. Follow it when possible. When life disrupts it, do not guilt-spiral -- just course-correct at the next weekly review.
+
+### Individual Optimization vs. Team Constraints
+
+You cannot fully optimize your schedule in isolation. Standups, sprint ceremonies, and collaborative sessions constrain your calendar. The realistic approach:
+- Identify your ONE non-negotiable deep work block (the most important slot in your day)
+- Defend it absolutely -- decline or reschedule anything that conflicts
+- Be flexible with everything else
+- Communicate your system to your team: "I am most productive in deep work from 8:30-10:30, I'd prefer meetings after 2 PM"
+
+### When NOT to Use These Frameworks
+
+- **Crisis mode**: During a production outage or hard deadline, abandon the system and execute. Resume it after the crisis.
+- **Early career**: If you are new to a role, absorb first. Optimizing your schedule before you understand the job creates fragile efficiency around the wrong tasks.
+- **Over-optimization trap**: If you spend more time managing your system than doing actual work, simplify. The system serves the work, not the reverse.
+
+## Further Reading
+
+- **"The Power of Full Engagement"** by Jim Loehr & Tony Schwartz -- The foundational text on energy management
+- **"When: The Scientific Secrets of Perfect Timing"** by Daniel Pink -- Chronotype science applied to daily scheduling
+- **"Getting Things Done"** by David Allen -- The weekly review and inbox-zero methodology
+- **"The PARA Method"** by Tiago Forte -- Organizing information by actionability
+- [Huberman Lab: How to Control Cortisol & Overcome Burnout](https://www.hubermanlab.com/episode/how-to-control-your-cortisol-overcome-burnout) -- Science of cortisol management
+- [Wharton: How Brain Science Can Boost Performance](https://knowledge.wharton.upenn.edu/article/whats-your-chronotype-how-brain-science-can-boost-performance/) -- Chronotype research from Wharton Neuroscience Initiative
+- [The Energy Project: Energy Audit](https://theenergyproject.com/energy-audit/) -- Free energy self-assessment tool
+- [Deep Work & Productivity Systems](../deep-work-productivity-systems/note.md) -- Companion note on deep work theory, time blocking, flow techniques
+- [Sleep Science & Recovery Optimization](../sleep-science-recovery-optimization/note.md) -- Sleep architecture and chronotype biology
+
+## Cheatsheet
+
+**Chronotype Quick Reference**:
+- Lion (25%): Peak 6-11 AM. Deep work early, meetings after lunch.
+- Bear (50%): Peak 10 AM-2 PM. Protect mid-morning/early afternoon for deep work.
+- Wolf (25%): Peak 4-9 PM. Communication morning, deep work late afternoon/evening.
+
+**Eisenhower Quick Sort**:
+- Q1 (Urgent + Important): Do now. Keep under 20% of week.
+- Q2 (Not Urgent + Important): Schedule into peak energy. Target 30-40%.
+- Q3 (Urgent + Not Important): Batch, delegate, automate. Minimize ruthlessly.
+- Q4 (Not Urgent + Not Important): Eliminate. Stop doing these.
+
+**Energy Audit in 3 Steps**:
+1. Track energy 1-5 hourly for one week
+2. Tag each activity as Energy+, Energy-, or Neutral
+3. Redesign week: Energy+ tasks in peaks, Energy- tasks in troughs
+
+**Weekly Review Phases** (45 min):
+1. Clear inboxes (10 min)
+2. Reflect on week + Eisenhower audit (15 min)
+3. Plan next week's 3 priorities + time blocks (15 min)
+4. Reset workspace + one-sentence intention (5 min)
+
+**Burnout Prevention Checklist**:
+- Hard stop time every day
+- One full rest day per week
+- Quarterly deload week
+- Monthly energy audit
+- Active social connection
+- Purpose reconnection monthly
+
+**Caffeine Protocol**:
+- Delay 90 min after waking (let cortisol peak naturally)
+- Use strategically at secondary peak or pre-trough
+- Stop 8-10 hours before bedtime
+
+**The Formula**: Right task + Right time + Right energy level = Disproportionate output

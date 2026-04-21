@@ -1,0 +1,133 @@
+---
+title: "LLM Agent Frameworks - Exercises"
+topic: "llm-agents-frameworks-langgraph-crewai"
+domain: "ai-engineering"
+---
+
+## Exercise 1 — Conditional Routing in LangGraph
+
+<Quiz question="You need to build a pipeline where Agent A's output determines whether Agent B or Agent C runs next. Which LangGraph construct handles this?">
+  <Option>graph.add_edge(A, B)</Option>
+  <Option correct>graph.add_conditional_edges(A, router_fn)</Option>
+  <Option>graph.add_parallel([B, C])</Option>
+  <Option>graph.add_branch(A, condition)</Option>
+</Quiz>
+
+**Key insight:** `add_conditional_edges` takes a source node and a routing function that receives the current state and returns the name of the next node to execute. This is the core mechanism for dynamic branching in LangGraph graphs.
+
+---
+
+## Exercise 2 — AutoGen GroupChat Risk
+
+<Quiz question="What is the primary risk of using AutoGen's GroupChat with speaker_selection_method='auto' in production?">
+  <Option>Agents cannot use tools in GroupChat</Option>
+  <Option>Only 2 agents can participate at a time</Option>
+  <Option correct>Unpredictable token costs and non-deterministic execution</Option>
+  <Option>It requires Docker to be installed</Option>
+</Quiz>
+
+**Key insight:** LLM-based speaker selection means conversations can spiral unpredictably — the LLM decides who speaks next, so token usage is non-deterministic. In production, this translates to surprise billing and hard-to-reproduce bugs. AutoGen's strength (natural conversation) is also its main production risk.
+
+---
+
+## Exercise 3 — CrewAI to Production Migration
+
+<Quiz question="A team prototyped with CrewAI and needs to move to production. What is the recommended migration path?">
+  <Option>Rewrite everything in raw API calls for maximum performance</Option>
+  <Option correct>Migrate to LangGraph — map agents to nodes, task deps to edges, add checkpointing</Option>
+  <Option>Add CrewAI Enterprise license for production features</Option>
+  <Option>Switch to AutoGen for better Microsoft enterprise support</Option>
+</Quiz>
+
+**Key insight:** The industry pattern is: prototype fast with CrewAI, then productionize with LangGraph. Agents become nodes, task dependencies become edges, and you gain checkpointing, state replay, and streaming. The migration is structurally clean because both frameworks share a DAG-like mental model.
+
+---
+
+## Exercise 4 — Testability by Design
+
+<Quiz question="Which framework's state management approach makes it easiest to unit test individual agent steps?">
+  <Option correct>LangGraph — nodes are pure functions taking/returning typed state dicts</Option>
+  <Option>CrewAI — tasks have expected_output for automatic validation</Option>
+  <Option>AutoGen — conversations can be replayed deterministically</Option>
+  <Option>All three are equally testable</Option>
+</Quiz>
+
+**Key insight:** LangGraph nodes are pure functions: `def my_node(state: MyState) -&gt; dict`. To test, create a mock state dict, call the function, and assert the returned updates. No framework orchestration needed. CrewAI and AutoGen tangle execution with coordination, making unit isolation harder.
+
+---
+
+## Exercise 5 — CrewAI Dynamic Delegation
+
+<Quiz question="Which CrewAI feature lets an agent dynamically hand off work to another agent without pre-defined routing?">
+  <Option>Process.hierarchical</Option>
+  <Option>context=[other_task]</Option>
+  <Option correct>allow_delegation=True</Option>
+  <Option>memory=True</Option>
+</Quiz>
+
+**Key insight:** `allow_delegation=True` on an Agent lets it autonomously decide to route a sub-task to another agent based on its own judgment. This is different from `Process.hierarchical` (which defines a fixed manager/worker structure) or `context` (which just passes data between tasks).
+
+---
+
+## Exercise 6 — Choosing a Framework
+
+<Scenario
+  title="Picking the Right Framework"
+  context="You're building an AI customer support system for a fintech company. It must handle compliance-sensitive queries, support human escalation at any point, have predictable monthly costs, and be auditable (you need to replay any conversation for compliance review). What framework do you choose?"
+>
+  <Decision option="LangGraph">
+    Graph nodes provide explicit state at every step, `interrupt_before`/`interrupt_after` enables clean human escalation, checkpointing to PostgreSQL gives you full replay, and deterministic edges keep token costs predictable.
+    <Outcome correct>
+      Correct choice. LangGraph's checkpointing, human-in-the-loop interrupts, and deterministic state make it the clear winner for compliance-sensitive production systems. Every execution step is persisted and replayable.
+    </Outcome>
+  </Decision>
+  <Decision option="CrewAI">
+    Use CrewAI Flows with `allow_delegation=True` and build custom escalation logic on top.
+    <Outcome>
+      Not ideal here. CrewAI lacks built-in state checkpointing and human interrupt primitives at the granularity fintech compliance requires. You'd end up reimplementing what LangGraph provides out of the box.
+    </Outcome>
+  </Decision>
+  <Decision option="AutoGen">
+    Use GroupChat with a human proxy agent for escalation and log all conversations.
+    <Outcome>
+      Risky choice. AutoGen's `speaker_selection_method="auto"` makes costs unpredictable — a hard constraint in fintech. Logging conversations is not the same as checkpointed state replay. The non-deterministic execution also complicates compliance audits.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 7 — Research Pipeline Scenario
+
+<Scenario
+  title="Prototype vs. Production Decision"
+  context="Your team has two weeks to demo a research + writing pipeline to stakeholders. The demo just needs to show the concept working end-to-end. After demo approval, you'll spend two months building the production version. How do you structure your effort?"
+>
+  <Decision option="Build with LangGraph from the start">
+    Use LangGraph for both demo and production to avoid rewriting.
+    <Outcome>
+      Suboptimal use of demo time. LangGraph requires more boilerplate — defining TypedDict state, wiring explicit edges, configuring checkpointers. For a two-week demo proving a concept, this slows you down without adding demo value.
+    </Outcome>
+  </Decision>
+  <Decision option="Prototype with CrewAI, then migrate to LangGraph">
+    Use CrewAI's Agent/Task/Crew pattern for rapid prototyping, then migrate agents-to-nodes and tasks-to-edges in production.
+    <Outcome correct>
+      Best approach. CrewAI's role-based metaphor lets you spin up a working demo in days. The migration to LangGraph is structurally clean: each CrewAI Agent becomes a LangGraph node, task dependencies become edges, and you add checkpointing and streaming for production. You get speed-to-demo AND production reliability.
+    </Outcome>
+  </Decision>
+  <Decision option="Use AutoGen for both phases">
+    AutoGen's conversational approach is flexible enough for both demo and production.
+    <Outcome>
+      Problematic for production. AutoGen works well for demo (natural conversation flow impresses stakeholders) but the non-deterministic execution and unpredictable costs will surface as blockers during the production hardening phase.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 8 — Teach Back
+
+<TeachBack
+  concept="The core architectural difference between LangGraph, CrewAI, and AutoGen, and when you would choose each"
+  referenceAnswer="LangGraph models workflows as directed graphs with explicit typed state — every node is a pure function, state is checkpointed after each node, and conditional edges control branching. Choose LangGraph when you need production reliability, auditability, human-in-the-loop, cost predictability, or streaming. CrewAI uses a team metaphor: Agents have roles and goals, Tasks have descriptions and expected outputs, a Crew orchestrates them. The two-layer system (Crews for collaboration + Flows for orchestration) enables fast prototyping. Choose CrewAI when you need to prototype quickly or when a role-based team structure naturally matches the domain. AutoGen orchestrates agents through multi-turn conversations in a GroupChat, with an LLM selecting the next speaker. Its strength is iterative refinement and collaborative reasoning (code review, brainstorming). Avoid AutoGen in production when cost predictability or determinism matters. The industry pattern is: prototype with CrewAI, productionize with LangGraph."
+/>

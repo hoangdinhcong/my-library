@@ -1,0 +1,132 @@
+---
+title: "Prompt Caching & Context Optimization - Exercises"
+topic: "prompt-caching-context-optimization"
+domain: "ai-engineering"
+---
+
+## Exercise 1: KV Cache Complexity
+
+<Quiz question="What happens to per-token inference latency as sequence length doubles, assuming KV cache is active?">
+  <Option>Latency quadruples (4x) because attention still scales with sequence pairs</Option>
+  <Option correct>Per-token latency roughly doubles — KV cache gives O(n) scaling, not O(n^2)</Option>
+  <Option>Latency stays the same because the cache eliminates all recomputation</Option>
+  <Option>Latency halves because longer sequences amortize the fixed cache overhead</Option>
+</Quiz>
+
+**Key insight:** With KV cache, generating each new token only attends to already-stored K/V matrices — O(n) per token instead of O(n^2) for the full sequence. Doubling sequence length doubles the amount of attention each token must compute, so latency scales linearly, not quadratically.
+
+---
+
+## Exercise 2: Cache Invalidation
+
+<Quiz question="Your Anthropic system prompt starts with 'Current time: 2026-04-09T14:30:00Z'. What is the effect on prompt caching?">
+  <Option>Only the timestamp portion is re-processed; everything after it is still cached</Option>
+  <Option>Caching works normally — providers strip timestamps before computing the cache key</Option>
+  <Option>The first request is cached, subsequent requests reuse it because the rest is identical</Option>
+  <Option correct>The entire cache is invalidated on every request because the prefix changed</Option>
+</Quiz>
+
+**Key insight:** All providers use exact prefix matching. A single character difference anywhere in the prefix invalidates everything that follows. Variable data (timestamps, session IDs, request IDs) must never appear before stable content.
+
+---
+
+## Exercise 3: Cache Control Placement
+
+<Quiz question="You have 15 tool definitions (3K tokens) followed by a system prompt (2K tokens) and user queries (~100 tokens each). Where should you place the Anthropic cache_control breakpoint?">
+  <Option>On the first tool definition — cache as early as possible</Option>
+  <Option>On the user query message — keep the cached region as small as possible</Option>
+  <Option correct>After the system prompt — mark the last stable block before variable content</Option>
+  <Option>On every other tool definition to balance cache write costs</Option>
+</Quiz>
+
+**Key insight:** Place the `cache_control` breakpoint at the end of the longest stable prefix. Caching only the tool definitions misses the system prompt savings; caching the user query would include variable content. The system prompt — the last stable block — is the correct boundary.
+
+---
+
+## Exercise 4: Conversation Memory Strategy
+
+<Scenario
+  title="Customer Support Chatbot at 30 Turns"
+  context="Your customer support chatbot has accumulated 30 conversation turns (~15K tokens of history). The context window is getting expensive and slow. You need to decide how to manage this history going forward."
+>
+  <Decision label="Keep all 30 turns verbatim">
+    <Outcome type="negative">
+      Complete context preserved but token cost grows unbounded. At 100+ turns, the system becomes prohibitively expensive and slower with every message. The oldest turns also have minimal influence on the current reply due to the 'lost in the middle' effect.
+    </Outcome>
+  </Decision>
+  <Decision label="Keep only the last 3 turns, discard the rest">
+    <Outcome type="negative">
+      Cheap but dangerous. Critical facts established earlier (customer account details, previously agreed resolutions, user preferences) are silently lost. The agent may contradict itself or ask for information already provided.
+    </Outcome>
+  </Decision>
+  <Decision label="Summarize older turns, keep the most recent 5-8 verbatim">
+    <Outcome type="positive">
+      Best approach. A compressed summary retains essential facts (account info, issue description, actions taken) while verbatim recent turns preserve conversational coherence. Token cost stays bounded while context quality remains high.
+    </Outcome>
+  </Decision>
+  <Decision label="Truncate from the beginning to fit within 8K tokens">
+    <Outcome type="negative">
+      Simple to implement but loses the conversation's most informative part — the initial problem description. Truncating from the start is almost always worse than summarizing.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 5: RAG System Caching
+
+<Quiz question="Your RAG system handles 200 requests/hour. Each request: 6K-token system prompt (always identical) + 2K retrieved chunks (different per query) + 200-token user query. Which statement is correct?">
+  <Option>Cache the retrieved chunks — they are the largest variable component</Option>
+  <Option>Caching provides no benefit here because requests arrive too frequently</Option>
+  <Option>Switch to OpenAI for this workload since it has no write premium</Option>
+  <Option correct>Cache the 6K system prompt; retrieved chunks change per request and cannot be cached</Option>
+</Quiz>
+
+**Key insight:** Only stable, identical prefixes can be cached. The system prompt is always identical, so it is always cacheable. Retrieved chunks vary per query by definition — they represent dynamic retrieval results, so caching them is not possible without defeating the purpose of RAG.
+
+---
+
+## Exercise 6: Effective vs. Advertised Context Limits
+
+<Quiz question="You need to process 180K tokens of context. The model's advertised context window is 200K tokens. What is the best approach?">
+  <Option>Send all 180K tokens — it is within the stated limit so it will work correctly</Option>
+  <Option>Use a model with a 1M context window to ensure a safety margin</Option>
+  <Option>Split into exactly two 90K requests and concatenate the results</Option>
+  <Option correct>Use RAG or map-reduce to work with the most relevant portions; stay under 120-140K tokens</Option>
+</Quiz>
+
+**Key insight:** Research shows performance degrades significantly before the advertised limit — often around 60-70% of the stated maximum. A 200K model may become unreliable near 130K tokens. Additionally, information in the middle of long contexts suffers the 'lost in the middle' effect. Use retrieval or map-reduce to send only the most relevant content.
+
+---
+
+## Exercise 7: Agentic Workflow TTL Design
+
+<Scenario
+  title="Long-Running Agent with Tool Caching"
+  context="You are building an agentic workflow where a single agent run makes 15 sequential tool calls. Each tool call takes 3-8 minutes to complete. Your agent has 3K tokens of tool definitions and a 4K system prompt. You are using Anthropic's explicit caching."
+>
+  <Decision label="Use the default 5-minute cache TTL">
+    <Outcome type="negative">
+      The cache expires between tool calls. By the time the agent makes its third or fourth tool call (12-20+ minutes in), the cached prefix has expired. Every subsequent call re-processes the full 7K token prefix at standard input cost, eliminating most of the savings.
+    </Outcome>
+  </Decision>
+  <Decision label="Use the 1-hour cache TTL with cache_control on the system prompt">
+    <Outcome type="positive">
+      Correct approach. The 1-hour TTL covers the entire agent run, even if individual tool calls take several minutes. The 3K tool definitions + 4K system prompt are cached once at 1.25x write cost, then read at 0.1x cost for all 14 subsequent calls. Savings scale with the number of tool calls.
+    </Outcome>
+  </Decision>
+  <Decision label="Cache only the tool definitions, not the system prompt">
+    <Outcome type="negative">
+      Better than no caching, but leaves 4K tokens of system prompt uncached. Since both components are stable throughout the agent run, caching both maximizes savings. Partial caching of a stable prefix is always suboptimal.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 8: TeachBack — Prompt Structure for Caching
+
+<TeachBack
+  concept="Optimal prompt structure for maximum cache hit rate"
+  referenceAnswer="Structure prompts with the most stable content first and the most variable content last. The correct order is: (1) tool definitions, (2) system prompt and instructions, (3) few-shot examples and reference documents, (4) conversation history from earlier turns, (5) the current user query. This order ensures that the longest stable prefix is always cached, and only the variable tail (the new user query) must be processed fresh each request. A single changed character anywhere in the prefix invalidates everything after it, so variable content — timestamps, session IDs, retrieved chunks, user queries — must never appear before stable content."
+/>

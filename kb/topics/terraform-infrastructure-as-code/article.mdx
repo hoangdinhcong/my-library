@@ -1,0 +1,775 @@
+---
+title: "Terraform & Infrastructure as Code (IaC)"
+domain: "devops"
+tags: [terraform, iac, infrastructure-as-code, hcl, aws, devops, cloud, provisioning, state-management]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://developer.hashicorp.com/terraform"
+  - "https://developer.hashicorp.com/terraform/language/backend/s3"
+  - "https://developer.hashicorp.com/terraform/language/expressions/dynamic-blocks"
+  - "https://spacelift.io/blog/terraform-best-practices"
+  - "https://www.runatlantis.io/"
+  - "https://aws.amazon.com/blogs/machine-learning/deploy-and-manage-machine-learning-pipelines-with-terraform-using-amazon-sagemaker/"
+connections:
+  - "ci-cd-pipelines"
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "system-design-ai-systems"
+  - "platform-engineering-internal-developer-platforms"
+  - "gitops-argocd-flux"
+  - "serverless-architecture-lambda-edge"
+status: "draft"
+---
+
+## Overview
+
+Terraform is an open-source Infrastructure as Code (IaC) tool created by HashiCorp that lets you define, provision, and manage cloud infrastructure using a declarative configuration language called HCL (HashiCorp Configuration Language). Instead of clicking through cloud consoles or writing imperative scripts, you describe your desired end state -- VPCs, subnets, EC2 instances, Kubernetes clusters, DNS records -- and Terraform figures out the API calls needed to make reality match your declaration. This is the same paradigm shift that Dockerfiles brought to application packaging: reproducible, version-controlled, reviewable infrastructure.
+
+<WhyPrompt
+  question="Why does infrastructure-as-code matter more than cloud console click-ops?"
+  answer="Console changes are invisible to code review, impossible to reproduce exactly, and silently drift over time. IaC makes infrastructure auditable, testable, and idempotent -- the same config applied repeatedly produces the same result, enabling reliable CI/CD for infrastructure the same way it works for application code."
+/>
+
+For an AI engineer already deploying containers on Kubernetes with CI/CD pipelines, Terraform fills the critical gap beneath your application layer. Your CI/CD pipeline deploys your app, but who provisions the EKS cluster, the RDS database, the S3 buckets for model artifacts, the IAM roles? Terraform does. It is the foundation layer that makes everything above it reproducible and auditable. With Terraform, you can spin up an entire ML training environment -- GPU instances, SageMaker endpoints, VPC networking, security groups -- from a single `terraform apply`, and tear it down just as easily with `terraform destroy`.
+
+Terraform's power comes from its provider ecosystem (4800+ providers covering AWS, GCP, Azure, Kubernetes, Datadog, GitHub, and more), its state management system that tracks what exists in the real world, and its plan-before-apply workflow that shows you exactly what will change before anything is modified. The BSL license change in 2023 spawned OpenTofu as an open-source fork, but Terraform remains the dominant tool with the largest ecosystem and enterprise support through Terraform Cloud/Enterprise.
+
+## Core Concepts
+
+### IaC Principles
+
+**Declarative vs. Imperative**: Terraform is declarative -- you describe *what* you want, not *how* to get there. Compare with imperative approaches (Bash scripts, Ansible playbooks with shell commands) where you specify step-by-step actions. Declarative code is idempotent by nature: running it twice produces the same result.
+
+**Idempotency**: Apply the same Terraform configuration 10 times -- after the first apply creates resources, subsequent applies change nothing (assuming no external drift). This is critical for CI/CD: you can safely run `terraform apply` on every merge without fear of duplication.
+
+**Drift Detection**: `terraform plan` compares your declared state against the real world (via provider APIs) and shows differences. If someone manually changed a security group rule in the AWS console, Terraform detects the drift and offers to reconcile it.
+
+**Immutable Infrastructure**: Rather than patching running servers (mutable), Terraform encourages replacing resources entirely. Change an AMI? Terraform destroys the old instance and creates a new one. This eliminates configuration drift and "snowflake servers."
+
+### HCL Syntax Fundamentals
+
+```hcl
+# Provider configuration -- tells Terraform which cloud API to talk to
+provider "aws" {
+  region = "us-west-2"
+}
+
+# Resource -- the fundamental building block
+resource "aws_instance" "ml_training" {
+  ami           = "ami-0c55b159cbfafe1f0"
+  instance_type = "p3.2xlarge"  # GPU instance for ML
+
+  tags = {
+    Name        = "ml-training-server"
+    Environment = "dev"
+    ManagedBy   = "terraform"
+  }
+}
+
+# Variable -- parameterize your config
+variable "environment" {
+  type        = string
+  default     = "dev"
+  description = "Deployment environment"
+  validation {
+    condition     = contains(["dev", "staging", "prod"], var.environment)
+    error_message = "Environment must be dev, staging, or prod."
+  }
+}
+
+# Output -- expose values after apply
+output "instance_ip" {
+  value       = aws_instance.ml_training.public_ip
+  description = "Public IP of the ML training server"
+}
+
+# Local -- computed intermediate values
+locals {
+  common_tags = {
+    Project     = "ml-platform"
+    Environment = var.environment
+    ManagedBy   = "terraform"
+  }
+}
+
+# Data source -- read existing infrastructure (not managed by this config)
+data "aws_ami" "ubuntu" {
+  most_recent = true
+  owners      = ["099720109477"]  # Canonical
+
+  filter {
+    name   = "name"
+    values = ["ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*"]
+  }
+}
+```
+
+**Key distinctions**:
+- `resource` = Terraform manages the lifecycle (create, update, destroy)
+- `data` = Read-only lookup of existing infrastructure
+- `variable` = Input parameters (set via CLI, `.tfvars`, env vars)
+- `output` = Exposed values (consumed by other modules or displayed)
+- `locals` = Computed values within a module (DRY helper)
+
+### Providers
+
+Providers are plugins that translate HCL into cloud API calls. You declare them and pin versions:
+
+```hcl
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"  # Any 5.x version
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = ">= 2.25.0"
+    }
+  }
+}
+```
+
+**Version constraints**: `~> 5.0` means >= 5.0, &lt; 6.0. `>= 2.25.0` means any version 2.25.0 or higher. Always pin providers to avoid breaking changes in CI/CD.
+
+## How It Works
+
+### The Terraform Workflow
+
+<Diagram
+  title="Terraform Core Workflow"
+  steps={[
+    "terraform init — Download providers and initialize backend",
+    "terraform plan — Compute diff between desired and actual state",
+    "terraform apply — Execute the plan (create/update/destroy resources)",
+    "terraform destroy — Remove all resources managed by this config"
+  ]}
+/>
+
+**init**: Downloads provider plugins, initializes the backend (local or remote state), downloads modules. Run once per new config or after adding providers/modules.
+
+**plan**: The most important step. Terraform reads your `.tf` files, queries the real world via provider APIs, compares against its state file, and outputs a diff showing exactly what will be created (+), changed (~), or destroyed (-). In CI/CD, always save the plan: `terraform plan -out=tfplan` and apply the saved plan: `terraform apply tfplan`. This prevents drift between plan and apply.
+
+**apply**: Executes the plan. Creates resources in dependency order (VPC before subnet before EC2), updates in-place where possible, destroys and recreates where needed. Terraform builds a dependency graph (DAG) automatically from resource references.
+
+### State Management
+
+State is Terraform's memory of what it has created. The `terraform.tfstate` file maps your HCL resources to real cloud resource IDs.
+
+**Why state exists**: Cloud APIs don't have a "diff" endpoint. Terraform needs to know that `aws_instance.ml_training` corresponds to `i-0abc123def456` so it can check if it still exists and whether its attributes match your config.
+
+**Remote backends** (production requirement):
+
+```hcl
+# S3 backend with native locking (Terraform >= 1.10)
+terraform {
+  backend "s3" {
+    bucket       = "my-company-terraform-state"
+    key          = "prod/ml-platform/terraform.tfstate"
+    region       = "us-west-2"
+    encrypt      = true
+    use_lockfile = true  # Native S3 locking, replaces DynamoDB
+  }
+}
+
+# Legacy: S3 + DynamoDB locking (still works, but deprecated)
+terraform {
+  backend "s3" {
+    bucket         = "my-company-terraform-state"
+    key            = "prod/ml-platform/terraform.tfstate"
+    region         = "us-west-2"
+    encrypt        = true
+    dynamodb_table = "terraform-locks"
+  }
+}
+```
+
+**Key state operations**:
+
+| Command | Purpose |
+|---------|---------|
+| `terraform state list` | List all resources in state |
+| `terraform state show aws_instance.ml_training` | Show details of one resource |
+| `terraform import aws_instance.ml_training i-0abc123` | Import existing resource into state |
+| `terraform state mv aws_instance.old aws_instance.new` | Rename resource in state (avoid destroy/recreate) |
+| `terraform state rm aws_instance.orphan` | Remove from state without destroying |
+| `terraform state pull` | Download remote state to stdout |
+| `terraform state push` | Upload local state to remote backend |
+
+**State locking**: Prevents two engineers (or CI jobs) from running `terraform apply` simultaneously, which would corrupt state. S3 native locking (Terraform 1.10+) replaces the old DynamoDB approach. Terraform Cloud handles locking automatically.
+
+**Critical rule**: Never manually edit the state file. Never commit it to Git (it contains secrets like database passwords, API keys). Always use remote backends with encryption.
+
+<WhyPrompt
+  question="Why does Terraform need a state file at all? Can't it just query the cloud API every time?"
+  answer="Cloud APIs expose read endpoints but not a 'diff' endpoint. Terraform needs to remember which HCL resource (aws_instance.ml_training) maps to which real cloud resource ID (i-0abc123def456) to compute changes. Without state, Terraform would have no reliable way to detect renames, detect external drift, or know which resources it is responsible for managing."
+/>
+
+### Modules
+
+Modules are reusable packages of Terraform configuration. Think of them as functions for infrastructure.
+
+```hcl
+# Calling a module
+module "vpc" {
+  source  = "terraform-aws-modules/vpc/aws"
+  version = "5.5.0"
+
+  name = "ml-platform-vpc"
+  cidr = "10.0.0.0/16"
+
+  azs             = ["us-west-2a", "us-west-2b", "us-west-2c"]
+  private_subnets = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+  public_subnets  = ["10.0.101.0/24", "10.0.102.0/24", "10.0.103.0/24"]
+
+  enable_nat_gateway = true
+  single_nat_gateway = var.environment != "prod"
+
+  tags = local.common_tags
+}
+
+# Using module outputs
+resource "aws_instance" "app" {
+  subnet_id = module.vpc.private_subnets[0]
+  # ...
+}
+```
+
+**Module sources**: Terraform Registry (`terraform-aws-modules/vpc/aws`), Git repos (`git::https://...`), local paths (`./modules/my-module`), S3 buckets.
+
+**Module composition pattern** (recommended structure):
+
+```
+infrastructure/
+  modules/
+    networking/          # VPC, subnets, security groups
+    compute/             # EC2, ASG, launch templates
+    data-stores/         # RDS, ElastiCache, S3
+    ml-platform/         # SageMaker, GPU instances
+  environments/
+    dev/
+      main.tf            # Composes modules with dev parameters
+      terraform.tfvars
+    staging/
+      main.tf
+    prod/
+      main.tf
+```
+
+### Workspaces
+
+Workspaces allow multiple state files from a single configuration. Useful for simple environment separation:
+
+```bash
+terraform workspace new staging
+terraform workspace new prod
+terraform workspace select staging
+terraform apply
+```
+
+Access workspace name in HCL: `terraform.workspace`. However, many teams prefer the directory-per-environment pattern (shown above) for better isolation.
+
+## Advanced Patterns
+
+### for_each vs count
+
+```hcl
+# count -- use for N identical resources
+resource "aws_instance" "worker" {
+  count         = var.worker_count
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = "t3.medium"
+  tags = { Name = "worker-${count.index}" }
+}
+
+# for_each -- use when each instance is different (PREFERRED)
+variable "instances" {
+  default = {
+    web    = "t3.medium"
+    api    = "t3.large"
+    worker = "c5.xlarge"
+  }
+}
+
+resource "aws_instance" "app" {
+  for_each      = var.instances
+  ami           = data.aws_ami.ubuntu.id
+  instance_type = each.value
+  tags = { Name = each.key }
+}
+```
+
+**Why prefer for_each**: With `count`, removing item [1] from a list of 3 forces items [2] to become [1], triggering a destroy/recreate. With `for_each` using map keys, removing "api" only affects that one resource. This is critical in production.
+
+<Quiz question="You have 3 EC2 instances created with count = 3. You remove the middle one from your list. What happens?">
+  <Option>Only the middle instance is destroyed</Option>
+  <Option correct>The middle and last instances are destroyed and the last is recreated with a new index</Option>
+  <Option>Terraform errors and aborts without changes</Option>
+  <Option>Nothing changes — Terraform detects the right instance to remove</Option>
+</Quiz>
+
+### Dynamic Blocks
+
+```hcl
+variable "ingress_rules" {
+  default = [
+    { port = 80,  cidr = "0.0.0.0/0",    description = "HTTP" },
+    { port = 443, cidr = "0.0.0.0/0",    description = "HTTPS" },
+    { port = 8080, cidr = "10.0.0.0/16", description = "App internal" },
+  ]
+}
+
+resource "aws_security_group" "web" {
+  name   = "web-sg"
+  vpc_id = module.vpc.vpc_id
+
+  dynamic "ingress" {
+    for_each = var.ingress_rules
+    content {
+      from_port   = ingress.value.port
+      to_port     = ingress.value.port
+      protocol    = "tcp"
+      cidr_blocks = [ingress.value.cidr]
+      description = ingress.value.description
+    }
+  }
+}
+```
+
+**Rule**: Use dynamic blocks only when the number of nested blocks is truly variable. For fixed structures, write them out explicitly -- it is more readable.
+
+### Conditional Resources
+
+```hcl
+# Create monitoring only in prod
+resource "aws_cloudwatch_metric_alarm" "cpu" {
+  count = var.environment == "prod" ? 1 : 0
+  # ...
+}
+
+# Conditional with for_each
+resource "aws_route53_record" "alias" {
+  for_each = var.create_dns ? toset(["www", "api"]) : toset([])
+  # ...
+}
+```
+
+### Provisioners (and Why to Avoid Them)
+
+```hcl
+resource "aws_instance" "app" {
+  # ...
+
+  # AVOID: breaks declarative model, not idempotent
+  provisioner "remote-exec" {
+    inline = ["sudo apt-get update && sudo apt-get install -y nginx"]
+  }
+}
+```
+
+**Why avoid**: Provisioners run imperative commands, break idempotency, do not appear in `plan`, and cannot be rolled back. Use instead: pre-baked AMIs (Packer), user_data scripts, configuration management (Ansible), or container images.
+
+### templatefile Function
+
+```hcl
+resource "aws_instance" "app" {
+  user_data = templatefile("${path.module}/init.sh.tftpl", {
+    db_host     = aws_db_instance.main.address
+    environment = var.environment
+    region      = var.region
+  })
+}
+```
+
+## Practical Applications
+
+### AI/ML Infrastructure with Terraform
+
+As an AI engineer, here is how Terraform provisions your ML stack:
+
+```hcl
+# GPU training instance
+resource "aws_instance" "gpu_training" {
+  ami           = "ami-0123456789abcdef0"  # Deep Learning AMI
+  instance_type = "p3.8xlarge"             # 4x V100 GPUs
+
+  root_block_device {
+    volume_size = 500
+    volume_type = "gp3"
+    throughput  = 500
+  }
+
+  tags = merge(local.common_tags, {
+    Name    = "gpu-training-${var.experiment_id}"
+    Purpose = "model-training"
+  })
+}
+
+# SageMaker endpoint for model serving
+resource "aws_sagemaker_endpoint" "inference" {
+  name                 = "model-serving-${var.environment}"
+  endpoint_config_name = aws_sagemaker_endpoint_configuration.config.name
+
+  tags = local.common_tags
+}
+
+resource "aws_sagemaker_endpoint_configuration" "config" {
+  name = "model-config-${var.environment}"
+
+  production_variants {
+    variant_name           = "primary"
+    model_name             = aws_sagemaker_model.trained.name
+    instance_type          = "ml.g4dn.xlarge"
+    initial_instance_count = var.environment == "prod" ? 2 : 1
+  }
+}
+
+# S3 bucket for model artifacts
+resource "aws_s3_bucket" "model_artifacts" {
+  bucket = "ml-models-${var.environment}-${data.aws_caller_identity.current.account_id}"
+  tags   = local.common_tags
+}
+
+resource "aws_s3_bucket_versioning" "model_artifacts" {
+  bucket = aws_s3_bucket.model_artifacts.id
+  versioning_configuration { status = "Enabled" }
+}
+```
+
+### Multi-Environment Pattern
+
+```hcl
+# environments/prod/main.tf
+module "ml_platform" {
+  source = "../../modules/ml-platform"
+
+  environment        = "prod"
+  gpu_instance_type  = "p3.8xlarge"
+  gpu_instance_count = 3
+  sagemaker_instance = "ml.g4dn.xlarge"
+  enable_monitoring  = true
+  enable_backup      = true
+  min_capacity       = 2
+  max_capacity       = 10
+}
+```
+
+### CI/CD Integration: GitHub Actions
+
+```yaml
+# .github/workflows/terraform.yml
+name: Terraform
+on:
+  pull_request:
+    paths: ['infrastructure/**']
+  push:
+    branches: [main]
+    paths: ['infrastructure/**']
+
+permissions:
+  id-token: write    # OIDC for AWS
+  contents: read
+  pull-requests: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.0
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::role/terraform-ci
+          aws-region: us-west-2
+
+      - run: terraform init
+      - run: terraform validate
+      - run: terraform plan -out=tfplan
+      - run: terraform show -json tfplan > plan.json
+
+      # Post plan as PR comment
+      - uses: actions/github-script@v7
+        if: github.event_name == 'pull_request'
+        with:
+          script: |
+            const plan = require('fs').readFileSync('plan.json', 'utf8');
+            // Post summary to PR...
+
+  apply:
+    needs: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production  # Requires approval
+    steps:
+      - run: terraform apply -auto-approve tfplan
+```
+
+### Atlantis (PR-based Terraform)
+
+Atlantis is a self-hosted application that automates Terraform via pull request comments:
+
+1. Open PR with Terraform changes
+2. Atlantis auto-runs `terraform plan` and comments the output on the PR
+3. Reviewers see exactly what will change
+4. Comment `atlantis apply` after approval
+5. Atlantis runs `terraform apply` and comments the result
+
+This is the gold standard for team Terraform workflows -- every infrastructure change goes through code review with a visible plan.
+
+## Key Trade-offs
+
+### Terraform Strengths
+- **Multi-cloud**: Single tool for AWS + GCP + Azure + Kubernetes + SaaS
+- **Mature ecosystem**: 4800+ providers, battle-tested modules
+- **Plan-before-apply**: No surprises in production
+- **State-based**: Accurate tracking of real-world resources
+- **HCL readability**: Easier for ops teams than general-purpose languages
+
+### Terraform Weaknesses
+- **State file complexity**: Single biggest source of problems (conflicts, corruption, secrets exposure)
+- **HCL limitations**: No real loops, limited error handling, awkward for complex logic
+- **BSL license**: No longer fully open source (use OpenTofu if this matters)
+- **Slow feedback loop**: Large plans can take minutes
+- **Provider lag**: New cloud features may take weeks/months to appear in providers
+- **No rollback**: Failed applies leave partial state; you must fix forward
+
+### When to Use What
+
+<CompareTable
+  items={["Terraform", "OpenTofu", "Pulumi", "CloudFormation/CDK", "Crossplane"]}
+  dimensions={["License", "Language", "Cloud scope", "Best for"]}
+  data={[
+    ["BSL 1.1", "HCL", "Multi-cloud", "Multi-cloud teams, mature ecosystem"],
+    ["MPL 2.0 (open source)", "HCL", "Multi-cloud", "Same as Terraform but fully open source"],
+    ["Open-source SDK", "Python/TypeScript/Go/C#", "Multi-cloud", "Developer teams needing real language logic"],
+    ["Proprietary (AWS)", "JSON/YAML or TS/Python", "AWS only", "AWS shops needing tight service integration"],
+    ["Apache 2.0", "YAML/Go", "Multi-cloud via K8s", "Kubernetes-native teams wanting GitOps for cloud"]
+  ]}
+/>
+
+## Testing and Validation
+
+### Static Analysis Pipeline
+
+```bash
+# 1. Format check (style)
+terraform fmt -check -recursive
+
+# 2. Validate syntax and provider schemas
+terraform validate
+
+# 3. Lint for best practices and potential errors
+tflint --init
+tflint --recursive
+
+# 4. Security scanning (misconfigurations)
+checkov -d . --framework terraform
+
+# 5. Policy as code (custom org rules)
+conftest test tfplan.json -p policy/
+```
+
+### TFLint Example
+
+```hcl
+# .tflint.hcl
+plugin "aws" {
+  enabled = true
+  version = "0.30.0"
+  source  = "github.com/terraform-linters/tflint-ruleset-aws"
+}
+
+rule "terraform_naming_convention" {
+  enabled = true
+  format  = "snake_case"
+}
+```
+
+### Policy as Code with OPA
+
+```rego
+# policy/enforce_tags.rego
+package terraform
+
+deny[msg] {
+  resource := input.planned_values.root_module.resources[_]
+  not resource.values.tags.ManagedBy
+  msg := sprintf("Resource %s must have ManagedBy tag", [resource.address])
+}
+
+deny[msg] {
+  resource := input.planned_values.root_module.resources[_]
+  resource.type == "aws_instance"
+  not startswith(resource.values.instance_type, "t3")
+  not startswith(resource.values.instance_type, "t4")
+  msg := sprintf("Instance %s must use t3 or t4 type (got %s)", [
+    resource.address, resource.values.instance_type
+  ])
+}
+```
+
+### Integration Testing with Terratest
+
+```go
+// test/ml_platform_test.go
+package test
+
+import (
+    "testing"
+    "github.com/gruntwork-io/terratest/modules/terraform"
+    "github.com/stretchr/testify/assert"
+)
+
+func TestMLPlatform(t *testing.T) {
+    opts := &terraform.Options{
+        TerraformDir: "../environments/test",
+        Vars: map[string]interface{}{
+            "environment": "test",
+            "gpu_count":   0,  // No GPUs in test
+        },
+    }
+
+    defer terraform.Destroy(t, opts)
+    terraform.InitAndApply(t, opts)
+
+    vpcID := terraform.Output(t, opts, "vpc_id")
+    assert.NotEmpty(t, vpcID)
+
+    bucketName := terraform.Output(t, opts, "model_bucket")
+    assert.Contains(t, bucketName, "test")
+}
+```
+
+### Sentinel (Terraform Cloud/Enterprise)
+
+```hcl
+# sentinel/restrict-instance-types.sentinel
+import "tfplan/v2" as tfplan
+
+allowed_types = ["t3.micro", "t3.small", "t3.medium", "t3.large"]
+
+main = rule {
+  all tfplan.resource_changes as _, rc {
+    rc.type is "aws_instance" implies
+      rc.change.after.instance_type in allowed_types
+  }
+}
+```
+
+## Common Pitfalls
+
+<Quiz question="A teammate manually added an inbound port 5432 rule to your production security group in the AWS console. What happens on the next terraform apply?">
+  <Option>Terraform detects the new rule and adds it to state automatically</Option>
+  <Option>Terraform skips the security group because it was modified manually</Option>
+  <Option correct>Terraform removes the manually added rule to reconcile state with your config</Option>
+  <Option>Terraform errors and asks you to import the change first</Option>
+</Quiz>
+
+1. **State file in Git**: State contains secrets (passwords, tokens). Never commit it. Use remote backends with encryption.
+
+2. **No state locking**: Two people running `apply` simultaneously corrupts state. Always enable locking.
+
+3. **Unpinned provider versions**: `hashicorp/aws` without a version constraint means Terraform downloads the latest, which may have breaking changes. Always use `version = "~> 5.0"`.
+
+4. **Monolithic state**: One state file for all infrastructure means a single `apply` touches everything. Split by component/service for smaller blast radius.
+
+5. **`count` with lists**: Removing an item from the middle of a list shifts all subsequent indices, causing unnecessary destroy/recreate. Use `for_each` with maps instead.
+
+6. **Secrets in variables**: `terraform.tfvars` checked into Git with database passwords. Use environment variables, Vault, or AWS Secrets Manager with data sources.
+
+7. **Manual changes**: Someone tweaks a security group in the console. Next `apply` reverts it. Solution: run `plan` regularly to detect drift; enforce a "no manual changes" policy.
+
+8. **Large blast radius**: Applying a change to a shared VPC module could affect everything in that VPC. Use `terraform plan -target=aws_instance.specific` for surgical changes (sparingly).
+
+9. **Ignoring plan output**: Rubber-stamping `apply` without reading the plan. Terraform tells you it will destroy your production database -- read the plan.
+
+10. **Provider version mismatch in teams**: Different team members with different provider versions. Pin versions in `required_providers` and use `.terraform.lock.hcl` (commit this file).
+
+## Further Reading
+
+- [Terraform Documentation](https://developer.hashicorp.com/terraform) -- Official docs, always the primary reference
+- [Terraform: Up & Running (3rd Edition)](https://www.terraformupandrunning.com/) by Yevgeniy Brikman -- The definitive Terraform book
+- [Terraform Best Practices](https://www.terraform-best-practices.com/) -- Community-maintained guide
+- [Spacelift Blog: 21 Terraform Best Practices](https://spacelift.io/blog/terraform-best-practices) -- Practical ops-focused advice
+- [Atlantis](https://www.runatlantis.io/) -- PR-based Terraform automation
+- [OpenTofu](https://opentofu.org/) -- Open-source Terraform fork
+- [Terratest](https://terratest.gruntwork.io/) -- Infrastructure testing framework
+- [Checkov](https://www.checkov.io/) -- Static analysis for IaC security
+
+## Cheatsheet
+
+### Essential Commands
+```bash
+terraform init              # Initialize, download providers/modules
+terraform plan              # Show what will change (DRY RUN)
+terraform plan -out=tfplan  # Save plan for exact apply
+terraform apply tfplan      # Apply saved plan
+terraform apply             # Plan + apply interactively
+terraform destroy           # Destroy all managed resources
+terraform fmt -recursive    # Format all .tf files
+terraform validate          # Check syntax and provider schemas
+terraform output            # Show all outputs
+terraform graph | dot -Tpng > graph.png  # Visualize dependency graph
+```
+
+### State Commands
+```bash
+terraform state list                     # List all resources
+terraform state show <resource>          # Show resource details
+terraform import <resource> <id>         # Import existing resource
+terraform state mv <old> <new>           # Rename in state
+terraform state rm <resource>            # Remove from state (no destroy)
+terraform state pull > backup.tfstate    # Backup remote state
+```
+
+### Key HCL Patterns
+```hcl
+# Ternary conditional
+instance_type = var.env == "prod" ? "m5.xlarge" : "t3.micro"
+
+# for expression (transform lists/maps)
+upper_names = [for n in var.names : upper(n)]
+name_map    = { for n in var.names : n => upper(n) }
+
+# Splat expression
+instance_ids = aws_instance.workers[*].id
+
+# String interpolation
+name = "app-${var.environment}-${var.region}"
+
+# Null coalescing with try()
+value = try(var.optional_map["key"], "default")
+```
+
+### Version Constraint Syntax
+```
+= 5.0.0     # Exact version
+>= 5.0.0    # Minimum version
+~> 5.0      # >= 5.0, < 6.0 (pessimistic)
+~> 5.0.0    # >= 5.0.0, < 5.1.0
+>= 5.0, < 6.0  # Range
+```
+
+### Backend Setup Checklist
+- [ ] S3 bucket with versioning enabled
+- [ ] Encryption enabled (SSE-S3 or KMS)
+- [ ] State locking enabled (native S3 for TF >= 1.10, DynamoDB for older)
+- [ ] Bucket policy restricting access to CI/CD role + admins
+- [ ] Key path convention: `{env}/{component}/terraform.tfstate`
+- [ ] `.terraform.lock.hcl` committed to Git
+
+### Testing Pyramid
+```
+Unit:        terraform validate, terraform fmt
+Lint:        tflint (best practices, provider rules)
+Security:    checkov, tfsec (misconfiguration scanning)
+Policy:      OPA/Conftest or Sentinel (org rules)
+Integration: terratest (deploy, validate, destroy)
+```

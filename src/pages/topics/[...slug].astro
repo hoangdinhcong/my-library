@@ -1,0 +1,297 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { Sidebar } from '@/components/layout/Sidebar';
+import { MobileHeader } from '@/components/layout/MobileHeader';
+import { BottomNav } from '@/components/layout/BottomNav';
+import { TopicSidebar } from '@/components/layout/TopicSidebar';
+import { TOCSidebar } from '@/components/layout/TOCSidebar';
+import { DomainBadge } from '@/components/shared/DomainBadge';
+import { Quiz } from '@/components/mdx/Quiz';
+import { Option } from '@/components/mdx/Option';
+import { WhyPrompt } from '@/components/mdx/WhyPrompt';
+import { Diagram } from '@/components/mdx/Diagram';
+import { CompareTable } from '@/components/mdx/CompareTable';
+import { Scenario } from '@/components/mdx/Scenario';
+import { Decision } from '@/components/mdx/Decision';
+import { Outcome } from '@/components/mdx/Outcome';
+import { Story } from '@/components/mdx/Story';
+import { FlashcardDeck } from '@/components/mdx/FlashcardDeck';
+import { FlashcardRecall, FlashcardMC, FlashcardTF, FlashcardFillBlank, FlashcardMatching } from '@/components/flashcard';
+import { TeachBack } from '@/components/mdx/TeachBack';
+import { ConceptMap } from '@/components/mdx/ConceptMap';
+import { TabBar } from '@/components/topics/TabBar';
+import { getCollection, render } from 'astro:content';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseFlashcards } from '@/lib/flashcard-parser';
+
+export async function getStaticPaths() {
+  const [topics, topicsVi, allLessons] = await Promise.all([
+    getCollection('topics'),
+    getCollection('topicsVi'),
+    getCollection('lessons'),
+  ]);
+  const lessonTopicIds = new Set(allLessons.map(l => l.data.topic));
+
+  // Build a map of Vietnamese articles by topic slug
+  const viArticleMap = new Map();
+  for (const viTopic of topicsVi) {
+    const slug = viTopic.id.replace(/\/articlevi$/, '');
+    viArticleMap.set(slug, viTopic);
+  }
+
+  const paths = [];
+
+  for (const topic of topics) {
+    const topicSlug = topic.id.replace(/\/(article|note)$/, '');
+    const topicDir = path.resolve(`./kb/topics/${topicSlug}`);
+    const topicVi = viArticleMap.get(topicSlug);
+
+    const availableTabs: Record<string, boolean> = {
+      lesson: lessonTopicIds.has(topicSlug),
+      flashcards: fs.existsSync(path.join(topicDir, 'flashcards.md')),
+      mindmap: fs.existsSync(path.join(topicDir, 'mindmap.json')),
+      story: fs.existsSync(path.join(topicDir, 'story.mdx')),
+    };
+
+    // Article (default) - only article tab needs topicVi for language switching
+    paths.push({
+      params: { slug: topicSlug },
+      props: { topic, topicVi, tab: 'article', availableTabs },
+    });
+
+    // Lesson tab
+    if (availableTabs.lesson) {
+      const lessonEntry = allLessons.find(l => l.data.topic === topicSlug);
+      paths.push({
+        params: { slug: `${topicSlug}/lesson` },
+        props: { topic, tab: 'lesson', availableTabs, lessonEntry },
+      });
+    }
+
+    // Flashcards tab
+    if (availableTabs.flashcards) {
+      const raw = fs.readFileSync(path.join(topicDir, 'flashcards.md'), 'utf-8');
+      const cards = parseFlashcards(raw);
+      paths.push({
+        params: { slug: `${topicSlug}/flashcards` },
+        props: { topic, tab: 'flashcards', availableTabs, flashcards: cards },
+      });
+    }
+
+    // Mindmap tab
+    if (availableTabs.mindmap) {
+      const raw = fs.readFileSync(path.join(topicDir, 'mindmap.json'), 'utf-8');
+      const mindmapData = JSON.parse(raw);
+      paths.push({
+        params: { slug: `${topicSlug}/mindmap` },
+        props: { topic, tab: 'mindmap', availableTabs, mindmapData },
+      });
+    }
+
+    // Story tab
+    if (availableTabs.story) {
+      paths.push({
+        params: { slug: `${topicSlug}/story` },
+        props: { topic, tab: 'story', availableTabs },
+      });
+    }
+  }
+
+  return paths;
+}
+
+const { topic, topicVi, tab, availableTabs, lessonEntry, flashcards, mindmapData } = Astro.props;
+
+const topicSlug = topic.id.replace(/\/(article|note)$/, '');
+const currentPath = `/topics/${topicSlug}`;
+const hasVietnamese = !!topicVi;
+
+// Always render article (needed for headings in TOC)
+const { Content, headings } = await render(topic);
+
+// Render Vietnamese content only on article tab
+let ContentVi: any = null;
+if (topicVi && tab === 'article') {
+  const rendered = await render(topicVi);
+  ContentVi = rendered.Content;
+}
+
+let LessonContent: any = null;
+if (tab === 'lesson' && lessonEntry) {
+  const rendered = await render(lessonEntry);
+  LessonContent = rendered.Content;
+}
+
+const allTopics = await getCollection('topics');
+const topicMetas = allTopics.map(t => ({
+  slug: t.id.replace(/\/(article|note)$/, ''),
+  title: t.data.title,
+  domain: t.data.domain,
+  tags: t.data.tags,
+  status: t.data.status,
+  connections: t.data.connections,
+  created: t.data.created,
+  updated: t.data.updated,
+  sources: t.data.sources,
+}));
+
+const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario, Decision, Outcome, Story, FlashcardDeck, TeachBack, ConceptMap, FlashcardRecall, FlashcardMC, FlashcardTF, FlashcardFillBlank, FlashcardMatching };
+---
+<BaseLayout title={topic.data.title}>
+  <div class="flex min-h-screen" style="position: relative; z-index: 1;">
+    <Sidebar currentPath={currentPath} client:load />
+    <div class="flex min-w-0 flex-1 flex-col">
+      <MobileHeader currentPath={currentPath} client:load />
+      <div class="flex flex-1 lg:pl-[260px]">
+        <TopicSidebar topics={topicMetas} currentSlug={topicSlug} client:load />
+        <main class="flex-1 pb-16 lg:pb-0" style="min-width: 0;">
+          <div class="flex">
+            <div class="flex-1 min-w-0">
+              <div class="mx-auto max-w-3xl px-5 py-6 sm:px-8 lg:px-10 lg:py-8">
+
+                <!-- Back link -->
+                <a
+                  href="/topics"
+                  class="back-link"
+                  style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 16px; padding: 6px 0; transition: var(--transition);"
+                >
+                  ← Back to Catalogue
+                </a>
+
+                <!-- Header -->
+                <div class="mb-5">
+                  <h1 style="font-family: var(--font-display); font-size: 38px; font-weight: 400; line-height: 1.2; margin-bottom: 8px;">
+                    {topic.data.title}
+                  </h1>
+                  <!-- Meta row -->
+                  <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;">
+                    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary);">
+                      <span style={`width: 8px; height: 8px; border-radius: 50%; background: var(--text-accent); display: inline-block;`}></span>
+                      <DomainBadge domain={topic.data.domain} client:load />
+                    </span>
+                    {topic.data.created && (
+                      <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary);">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+                        {topic.data.created}
+                      </span>
+                    )}
+                    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary);">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                      Flashcards
+                    </span>
+                    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-mastery-proficient);">
+                      45% mastery
+                    </span>
+                    {hasVietnamese && (
+                      <button
+                        id="lang-toggle"
+                        type="button"
+                        style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; font-size: 12px; font-weight: 500; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; transition: all 0.15s; color: var(--text-secondary);"
+                      >
+                        <span id="lang-flag">EN</span>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <!-- Tab bar -->
+                <TabBar slug={topicSlug} currentTab={tab} availableTabs={availableTabs} />
+
+                <!-- Tab content -->
+                {tab === 'article' && (
+                  <>
+                    <article id="article-en" class="prose-athenaeum">
+                      <Content components={mdxComponents} />
+                    </article>
+                    {ContentVi && (
+                      <article id="article-vi" class="prose-athenaeum" style="display: none;">
+                        <ContentVi components={mdxComponents} />
+                      </article>
+                    )}
+                  </>
+                )}
+
+                {tab === 'lesson' && LessonContent && (
+                  <article class="prose-athenaeum">
+                    <LessonContent components={mdxComponents} />
+                  </article>
+                )}
+
+                {tab === 'flashcards' && flashcards && (
+                  <FlashcardDeck cards={flashcards} />
+                )}
+
+                {tab === 'mindmap' && mindmapData && (
+                  <div style="min-height: 500px;">
+                    <ConceptMap nodes={mindmapData.nodes} edges={mindmapData.edges} />
+                  </div>
+                )}
+
+              </div>
+            </div>
+            <TOCSidebar
+              headings={headings}
+              connections={topic.data.connections}
+              sources={topic.data.sources}
+              topicMetas={topicMetas}
+              client:load
+            />
+          </div>
+        </main>
+      </div>
+    </div>
+    <BottomNav currentPath={currentPath} client:load />
+  </div>
+</BaseLayout>
+
+<style>
+  .back-link {
+    color: var(--text-tertiary);
+    transition: color 0.15s;
+  }
+  .back-link:hover {
+    color: var(--text-accent);
+  }
+  #lang-toggle:hover {
+    border-color: var(--border-warm);
+    color: var(--text-primary);
+  }
+</style>
+
+<script is:inline define:vars={{ hasVietnamese }}>
+  (function() {
+    if (!hasVietnamese) return;
+
+    const toggle = document.getElementById('lang-toggle');
+    const flag = document.getElementById('lang-flag');
+    const articleEn = document.getElementById('article-en');
+    const articleVi = document.getElementById('article-vi');
+
+    if (!toggle || !articleEn || !articleVi) return;
+
+    function setLang(lang) {
+      localStorage.setItem('language', lang);
+      if (lang === 'vi') {
+        articleEn.style.display = 'none';
+        articleVi.style.display = 'block';
+        if (flag) flag.textContent = 'VI';
+      } else {
+        articleEn.style.display = 'block';
+        articleVi.style.display = 'none';
+        if (flag) flag.textContent = 'EN';
+      }
+    }
+
+    // Initialize from localStorage
+    const saved = localStorage.getItem('language') || 'en';
+    setLang(saved);
+
+    // Toggle on click
+    toggle.addEventListener('click', function() {
+      const current = localStorage.getItem('language') || 'en';
+      setLang(current === 'en' ? 'vi' : 'en');
+    });
+  })();
+</script>

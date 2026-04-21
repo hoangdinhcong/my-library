@@ -1,0 +1,85 @@
+---
+title: "Building Profitable Side Projects — Interactive Lesson"
+topic: "profitable-side-projects"
+domain: "product-ideas"
+---
+
+## Exercise 1: The Profit Equation
+
+<Quiz question="According to the profit equation (Traffic x Conversion x Price - Costs), which variable gives solo founders the highest leverage?">
+  <Option>Traffic — getting more visitors to your site</Option>
+  <Option>Costs — minimizing infrastructure expenses</Option>
+  <Option correct>Price — charging what the value is actually worth</Option>
+  <Option>Conversion rate — optimizing landing pages</Option>
+</Quiz>
+
+## Exercise 2: Tech Stack Decision
+
+<Quiz question="You are building a micro-SaaS with authentication, a database, and Stripe payments. What is the most cost-effective stack to start at $0/month?">
+  <Option>AWS EC2 + RDS + Cognito + Lambda</Option>
+  <Option correct>Next.js + Supabase + Stripe + Vercel</Option>
+  <Option>Django + PostgreSQL on Heroku + Auth0</Option>
+  <Option>Firebase + Google Cloud Run + Paddle</Option>
+</Quiz>
+
+## Exercise 3: Pricing a New AI Tool
+
+<Scenario
+  title="Pricing Your First AI Tool"
+  context="You have built an AI tool that automates report generation for marketing managers. Based on user interviews, it saves approximately 8 hours per week per user. The average marketing manager earns $60/hour. You need to set your pricing tier."
+>
+  <Decision option="Price at $9/month — low barrier, maximum signups">
+    <Outcome result="Struggling">
+      At $9/month, you capture only 0.25% of the value you deliver ($480/month saved). Support costs alone will eat your margins. With 100 users you make $900 MRR but spend significant time on support. You are underpricing by ~5x and training customers to expect a low-value tool.
+    </Outcome>
+  </Decision>
+  <Decision option="Price at $49/month — captures ~2.5% of value delivered">
+    <Outcome result="Good">
+      At $49/month, you capture about 2.5% of the $1,920/month in value delivered. This is the Pro sweet spot for SaaS. With 100 users that is $4,900 MRR. Users who pay $49 are serious — lower churn, better feedback, and they actually use the product.
+    </Outcome>
+  </Decision>
+  <Decision option="Price at $199/month — enterprise tier, fewer users">
+    <Outcome result="Depends on your market">
+      At $199/month you capture about 10% of value — entirely reasonable. But you need to ensure the product is polished and the onboarding is strong. This works well if your target is teams or managers with budget approval. Consider using $199 as your Business tier with a $49 Starter.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Distribution Strategy
+
+<Quiz question="An indie hacker just launched a developer tool for React performance auditing. They have zero audience. Which distribution channel should they invest in FIRST for long-term sustainable growth?">
+  <Option>Run Google Ads targeting React developers immediately</Option>
+  <Option>Launch on Product Hunt for an initial traffic spike</Option>
+  <Option correct>Write SEO-targeted blog posts about React performance problems and include the tool as a solution</Option>
+  <Option>Cold email CTOs at React-heavy companies</Option>
+</Quiz>
+
+## Exercise 5: The Scope Decision
+
+<Scenario
+  title="Feature Request vs. Shipping"
+  context="Your micro-SaaS has 25 paying customers at $49/month ($1,225 MRR). Three customers have requested an 'AI-generated weekly summary email.' It would take you about 2 weekends (roughly 20 hours) to build. Your product's main value prop is automated data analysis."
+>
+  <Decision option="Build it immediately — customers are asking for it">
+    <Outcome result="Risky without validation">
+      Three customers asking does not mean all 25 want it or that it will drive new signups. You spend 20 hours building a feature that may only retain 3 users. Apply the Scope Hammer: will this directly increase revenue or retention in the next 30 days? Validate first — ask all 25 customers if they would churn without this feature.
+    </Outcome>
+  </Decision>
+  <Decision option="Survey all customers and only build if 8+ say they would upgrade or churn without it">
+    <Outcome result="Smart">
+      This is the right move. If 8+ customers confirm it is important, the ROI is clear — building it could prevent churn or enable upsell. If fewer respond positively, add it to the backlog and focus on distribution instead. Every feature decision should pass the 30-day revenue test.
+    </Outcome>
+  </Decision>
+  <Decision option="Skip it and instead spend those 20 hours on SEO content">
+    <Outcome result="Often better">
+      20 hours of SEO content could drive compounding organic traffic for months or years. If your distribution channel is underdeveloped, investing in growth almost always beats adding features in early stage. Satisfied customers rarely churn over missing nice-to-have features; they churn over lack of core value.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: TeachBack
+
+<TeachBack
+  concept="Value-based pricing for a solo founder's SaaS product"
+  referenceAnswer="Value-based pricing means charging based on the outcome you deliver to the customer, not your development costs. The formula is: Price = (Value delivered to customer) x 10-20%. For example, if your tool saves a marketing manager 10 hours per week at $50/hour, you deliver $2,000/month in value. Charging $49-$99/month captures only 2.5-5% of that value — an easy yes. Most indie hackers underprice by 2-5x because they anchor to their costs or compare to cheap SaaS tools instead of to the alternative (the customer doing it manually or hiring someone)."
+/>

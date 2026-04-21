@@ -1,0 +1,265 @@
+---
+title: "Kiến trúc bảo mật Zero Trust"
+domain: "devops"
+tags: [zero-trust, security, beyondcorp, spiffe, opa, microsegmentation, identity-based-access, cloud-security]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://csrc.nist.gov/pubs/sp/800/207/final"
+  - "https://www.cisa.gov/zero-trust-maturity-model"
+  - "https://cloud.google.com/beyondcorp"
+  - "https://spiffe.io/"
+  - "https://www.openpolicyagent.org/"
+  - "https://platformengineering.org/blog/zero-trust-architecture-for-platform-engineers-securing-modern-developer-platforms"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "observability-sre-practices"
+  - "gitops-argocd-flux"
+  - "platform-engineering-internal-developer-platforms"
+status: "draft"
+---
+
+## Tổng quan
+
+Kiến trúc bảo mật Zero Trust là mô hình bảo mật loại bỏ sự tin cậy ngầm định khỏi kiến trúc mạng. Thay vì cách tiếp cận "lâu đài và hào" truyền thống — nơi mọi thứ bên trong vành đai doanh nghiệp được tin cậy — zero trust hoạt động theo nguyên tắc **"không bao giờ tin, luôn xác minh."** Mỗi yêu cầu, dù từ bên trong hay bên ngoài mạng, phải được xác thực, ủy quyền, và xác nhận liên tục trước khi được cấp quyền truy cập. Mô hình này được chính thức hóa bởi NIST SP 800-207 và phổ biến hóa bởi sáng kiến BeyondCorp của Google sau các cuộc tấn công Operation Aurora năm 2009.
+
+Đối với kỹ sư làm việc với Kubernetes, service meshes, và CI/CD pipelines, zero trust không phải là triết lý bảo mật trừu tượng — mà là tập hợp cụ thể các mẫu kiến trúc chi phối cách các dịch vụ xác thực lẫn nhau, cách chính sách mạng được thực thi, và cách quyết định truy cập được đưa ra tại runtime. Sự chuyển đổi từ bảo mật dựa trên vành đai sang bảo mật dựa trên danh tính ảnh hưởng trực tiếp đến cách bạn thiết kế hạ tầng, triển khai workloads, và quản lý secrets.
+
+Sự cấp bách là thực tế: đến năm 2026, Gartner dự đoán rằng 10% doanh nghiệp lớn sẽ có chương trình zero trust hoàn chỉnh (tăng từ dưới 1% vào năm 2023). Đối với môi trường cloud-native nơi workloads phù du, địa chỉ IP vô nghĩa, và bề mặt tấn công trải dài nhiều cloud, zero trust đang trở thành kỳ vọng cơ sở thay vì mục tiêu mong ước.
+
+<WhyPrompt
+  question="Tại sao vị trí mạng không còn là ranh giới bảo mật tin cậy trong hệ thống cloud-native?"
+  answer="Workloads cloud-native có tính phù du — pod khởi động lại với IP mới, dịch vụ mở rộng theo chiều ngang, và workloads trải rộng nhiều cloud và vùng. Địa chỉ IP không còn là danh tính đáng tin cậy. Hơn nữa, sau khi bị xâm nhập, kẻ tấn công bên trong vành đai có thể di chuyển ngang mà không bị kiểm tra. Zero trust coi danh tính (không phải vị trí) là ranh giới bảo mật, vì vậy mọi yêu cầu đều được xác minh bất kể nguồn gốc."
+/>
+
+## Các khái niệm cốt lõi
+
+### Ba trụ cột của Zero Trust
+
+1. **Xác minh rõ ràng** — Xác thực và ủy quyền mọi yêu cầu dựa trên tất cả điểm dữ liệu có sẵn: danh tính người dùng, tình trạng thiết bị, vị trí, danh tính dịch vụ, phân loại workload, và độ nhạy cảm dữ liệu. Không bao giờ dựa vào vị trí mạng như proxy cho sự tin cậy.
+
+2. **Quyền truy cập tối thiểu** — Cấp quyền tối thiểu cần thiết, trong thời gian ngắn nhất có thể. Sử dụng chính sách just-in-time (JIT) và just-enough-access (JEA). Database sản xuất cấp quyền chỉ đọc mặc định và tạm thời nâng lên quyền ghi chỉ cho migrations.
+
+3. **Giả định đã bị xâm nhập** — Thiết kế hệ thống như thể kẻ tấn công đã ở bên trong mạng. Giảm thiểu phạm vi thiệt hại thông qua microsegmentation, mã hóa end-to-end, và giám sát liên tục. Xác minh mọi di chuyển ngang.
+
+### Các thành phần kiến trúc NIST SP 800-207
+
+NIST định nghĩa ba thành phần logic tạo thành control plane cho zero trust:
+
+- **Policy Engine (PE)** — Bộ não. Đưa ra quyết định truy cập dựa trên chính sách doanh nghiệp, thông tin đe dọa, và ngữ cảnh. Quyết định cấp, từ chối, hoặc thu hồi quyền truy cập.
+- **Policy Administrator (PA)** — Thực thi quyết định của PE. Tạo thông tin xác thực hoặc token cho phiên cụ thể, cấu hình điểm thực thi.
+- **Policy Enforcement Point (PEP)** — Cổng kiểm soát. Nằm trong đường dữ liệu, kích hoạt hoặc chấm dứt kết nối dựa trên hướng dẫn PA. Trong Kubernetes, đây tương ứng với service mesh sidecars, network policies, hoặc API gateways.
+
+### Mô hình trưởng thành Zero Trust CISA — Năm trụ cột
+
+Mô hình trưởng thành của CISA chia zero trust thành năm trụ cột, mỗi trụ cột tiến từ Traditional đến Optimal:
+
+<CompareTable
+  items={["Identity", "Devices", "Networks", "Applications", "Data"]}
+  dimensions={["Phạm vi", "Ánh xạ Cloud-Native"]}
+  data={[
+    ["Xác thực người dùng và dịch vụ, MFA, SSO", "OIDC, SPIFFE/SPIRE, Workload Identity"],
+    ["Kiểm kê thiết bị, kiểm tra sức khỏe, tuân thủ", "Node attestation, chấm điểm tin cậy thiết bị"],
+    ["Microsegmentation, lưu lượng mã hóa", "NetworkPolicy, service mesh mTLS"],
+    ["Truy cập an toàn đến ứng dụng, bảo mật API", "OPA Gatekeeper, admission controllers"],
+    ["Phân loại, mã hóa, DLP", "Mã hóa at rest/in transit, RBAC trên kho dữ liệu"]
+  ]}
+/>
+
+Xuyên suốt: **Visibility & Analytics** (logging, SIEM), **Automation & Orchestration** (policy-as-code, tự động khắc phục).
+
+## Cách hoạt động
+
+### BeyondCorp: Câu chuyện khởi nguồn
+
+Google phát triển BeyondCorp bắt đầu từ năm 2011 để đối phó với Operation Aurora. Insight chính: **vành đai mạng không phải là ranh giới bảo mật**. Kiến trúc của BeyondCorp:
+
+1. **Không cần VPN** — Nhân viên truy cập ứng dụng nội bộ từ bất kỳ mạng nào. Mạng bạn kết nối không quyết định bạn có thể truy cập gì.
+2. **Tin cậy thiết bị** — Mỗi thiết bị có chứng chỉ từ kho thiết bị. Trust Inferrer liên tục đánh giá tư thế thiết bị (mức patch OS, mã hóa ổ đĩa, bảo vệ endpoint).
+3. **Access Proxy** — Tất cả yêu cầu đi qua access proxy kiểm tra cả danh tính người dùng (SSO) và tin cậy thiết bị trước khi chuyển đến ứng dụng.
+4. **Truy cập nhận biết ngữ cảnh** — Quyết định truy cập kết hợp: Bạn là ai? Thiết bị nào? Tình trạng thiết bị? Tài nguyên gì? Thời gian/vị trí nào?
+
+<Diagram
+  title="Luồng truy cập BeyondCorp"
+  steps={[
+    "User + Device khởi tạo yêu cầu",
+    "Access Proxy nhận yêu cầu",
+    "Kiểm tra danh tính: xác thực SSO",
+    "Tin cậy thiết bị: Trust Inferrer đánh giá tư thế thiết bị",
+    "Access Control Engine áp dụng quyết định chính sách",
+    "Yêu cầu được chuyển đến ứng dụng (hoặc bị từ chối)"
+  ]}
+/>
+
+### SPIFFE/SPIRE: Danh tính Workload cho Cloud-Native
+
+Trong Kubernetes, pods phù du — IPs thay đổi liên tục, và các cơ chế danh tính truyền thống (IP allowlists, API keys tĩnh) không còn hoạt động. SPIFFE và SPIRE giải quyết vấn đề này.
+
+**SPIFFE** (Secure Production Identity Framework For Everyone) là tiêu chuẩn CNCF graduated định nghĩa:
+
+- **SPIFFE ID** — URI xác định duy nhất một workload: `spiffe://trust-domain/path` (vd: `spiffe://prod.mycompany.com/payment-service`)
+- **SVID** (SPIFFE Verifiable Identity Document) — Chứng chỉ X.509 ngắn hạn chứa SPIFFE ID. Thường có hiệu lực vài phút đến vài giờ, tự động xoay vòng.
+
+**SPIRE** (SPIFFE Runtime Environment) là triển khai tham chiếu. **Cách attestation hoạt động:**
+
+1. **Node Attestation** — SPIRE Agent trên mỗi node chứng minh danh tính với SPIRE Server bằng tín hiệu đặc thù platform (Kubernetes service account token, AWS instance identity document, GCP metadata).
+2. **Workload Attestation** — Khi pod yêu cầu danh tính, SPIRE Agent cục bộ kiểm tra thuộc tính pod (namespace, service account, labels, container image hash) so với các entry đã đăng ký.
+3. **Cấp SVID** — Nếu attestation thành công, agent lấy SVID ngắn hạn từ server. Workload sử dụng SVID này cho mTLS với các dịch vụ khác.
+4. **Tự động xoay vòng** — SVIDs được gia hạn trước khi hết hạn. Không cần quản lý chứng chỉ thủ công.
+
+**Lợi ích chính: Không có secrets tĩnh.** Không mật khẩu, API keys, hay chứng chỉ dài hạn lưu trong biến môi trường hay Kubernetes Secrets.
+
+### Microsegmentation với Network Policies
+
+Microsegmentation thực thi ranh giới mạng chi tiết giữa các workload riêng lẻ thay vì các phân đoạn mạng rộng.
+
+**Kubernetes NetworkPolicy — mặc định chặn tất cả:**
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: production
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+```
+
+**Chỉ cho phép giao tiếp cụ thể:**
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-payment-to-database
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: payment-service
+      ports:
+        - port: 5432
+```
+
+### OPA (Open Policy Agent) như Policy Engine
+
+OPA là policy engine đa năng tách rời quyết định chính sách khỏi mã ứng dụng. Trong zero trust, OPA đóng vai trò Policy Engine theo mô hình NIST.
+
+<WhyPrompt
+  question="Tại sao tách biệt quyết định chính sách khỏi mã ứng dụng bằng OPA?"
+  answer="Nhúng logic ủy quyền vào mã ứng dụng tạo ra nhiều vấn đề: chính sách bị phân tán trên các dịch vụ, thay đổi một quy tắc yêu cầu tái triển khai, và không có một nơi duy nhất để kiểm toán chính sách hiện có. OPA tập trung chính sách dưới dạng mã — Rego policies được quản lý phiên bản, kiểm thử, và triển khai độc lập với các dịch vụ. Điều này cũng cho phép chính sách đồng nhất trên các dịch vụ khác nhau (Go, Python, Java) vì OPA đánh giá qua giao diện JSON/HTTP tiêu chuẩn."
+/>
+
+**Ví dụ Rego policy — RBAC với ngữ cảnh:**
+
+```rego
+package authz
+
+default allow = false
+
+allow {
+    input.method == "GET"
+    input.path == ["api", "v1", "orders"]
+    token.payload.role == "viewer"
+    token.payload.department == "finance"
+}
+```
+
+## Ứng dụng thực tế
+
+### Các giai đoạn triển khai cho môi trường Cloud-Native
+
+**Giai đoạn 1: Khám phá và Baseline (Tuần 1-4)**
+- Kiểm toán tất cả mẫu giao tiếp giữa dịch vụ
+- Lập bản đồ hệ thống danh tính
+- Triển khai giám sát mạng
+- Kiểm kê tất cả secrets
+
+**Giai đoạn 2: Nền tảng danh tính (Tuần 5-8)**
+- Triển khai SPIRE với các dịch vụ không quan trọng trước
+- Chuyển từ danh tính dựa trên IP sang dựa trên chứng chỉ
+- Triển khai workload identity cho API nhà cung cấp cloud
+- Bật mTLS qua service mesh ở chế độ permissive
+
+**Giai đoạn 3: Thực thi chính sách (Tuần 9-12)**
+- Triển khai OPA Gatekeeper ở chế độ audit
+- Viết NetworkPolicies bắt đầu với default-deny
+- Chuyển service mesh mTLS từ permissive sang strict
+
+**Giai đoạn 4: Cứng hóa liên tục (Liên tục)**
+- Siết chặt chính sách dựa trên mẫu quan sát
+- Tích hợp kiểm tra chính sách vào CI/CD pipelines
+- Tự động hóa khắc phục vi phạm chính sách
+
+## Các đánh đổi chính
+
+### Ưu điểm
+
+- **Giảm phạm vi thiệt hại** — Dịch vụ bị xâm nhập không thể di chuyển ngang tự do
+- **Không có điểm lỗi đơn** — Không có VPN concentrator làm điểm nghẽn
+- **Phù hợp cloud-native** — Hoạt động với workloads phù du, multi-cloud, hybrid
+- **Phù hợp tuân thủ** — Ánh xạ trực tiếp đến NIST, CISA, và các framework quy định
+- **Khả năng kiểm toán** — Mọi quyết định truy cập được ghi log và quy trách nhiệm
+
+### Thách thức
+
+- **Phức tạp vận hành** — Nhiều thành phần hơn đáng kể so với bảo mật vành đai
+- **Chi phí hiệu suất** — mTLS, đánh giá chính sách, và xác thực token thêm độ trễ (thường 1-5ms mỗi hop)
+- **Đường cong học tập ban đầu** — Nhóm cần hiểu SPIFFE, OPA/Rego, NetworkPolicies
+- **Tích hợp hệ thống cũ** — Không phải mọi hệ thống đều hỗ trợ giao thức danh tính hiện đại
+- **Bùng nổ chính sách** — Thiếu kỷ luật, Rego policies và NetworkPolicies trở nên khó bảo trì
+
+<Quiz question="Một pod payment-service bị kẻ tấn công xâm nhập. Trong kiến trúc Zero Trust với NetworkPolicy default-deny và mTLS bắt buộc, điều gì hạn chế đáng kể nhất khả năng di chuyển ngang của kẻ tấn công?">
+  <Option>Kẻ tấn công không thể exfiltrate dữ liệu vì tất cả lưu lượng được mã hóa</Option>
+  <Option correct>Kẻ tấn công không thể kết nối đến các dịch vụ khác vì không có SVID nào cho phép giao tiếp chéo dịch vụ mà không có ủy quyền chính sách rõ ràng</Option>
+  <Option>Kẻ tấn công lập tức bị phát hiện và pod tự động bị kết thúc</Option>
+  <Option>Kẻ tấn công không thể tiếp cận database vì nó ở VPC riêng</Option>
+</Quiz>
+
+## Đọc thêm
+
+- [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final) — Tiêu chuẩn nền tảng
+- [CISA Zero Trust Maturity Model v2.0](https://www.cisa.gov/zero-trust-maturity-model) — Framework đánh giá trưởng thành
+- [Google BeyondCorp Papers](https://cloud.google.com/beyondcorp) — Triển khai gốc phổ biến hóa zero trust
+- [SPIFFE.io](https://spiffe.io/) — Tài liệu và hướng dẫn chính thức SPIFFE/SPIRE
+- [OPA Documentation](https://www.openpolicyagent.org/docs/latest/) — Policy engine dạng mã
+
+## Cheatsheet
+
+**Nguyên tắc cốt lõi:** Không bao giờ tin, luôn xác minh. Giả định đã bị xâm nhập.
+
+**Control Plane NIST:**
+- Policy Engine (PE) = quyết định truy cập
+- Policy Administrator (PA) = thực thi quyết định
+- Policy Enforcement Point (PEP) = thực thi tại đường dữ liệu
+
+**Năm trụ cột CISA:** Identity, Devices, Networks, Applications, Data
+
+**Tham khảo nhanh SPIFFE/SPIRE:**
+- Định dạng SPIFFE ID: `spiffe://trust-domain/workload-path`
+- SVID = chứng chỉ X.509 ngắn hạn với SPIFFE ID nhúng
+- SPIRE Server = ký SVIDs; SPIRE Agent = mỗi node, xác thực workloads
+- Node attestation: đặc thù platform (K8s SA token, AWS IID)
+- Workload attestation: namespace, service account, labels, image hash
+
+**Thứ tự triển khai:**
+1. Khám phá mẫu lưu lượng (chế độ quan sát)
+2. Triển khai nền tảng danh tính (SPIRE, workload identity)
+3. Thực thi chính sách (NetworkPolicy, AuthorizationPolicy, OPA)
+4. Cứng hóa liên tục (siết chặt quy tắc, tự động hóa khắc phục)
+
+**CI/CD Zero Trust:**
+- Signed commits + signed images (cosign/Sigstore)
+- OIDC federation cho CI runners (không dùng keys dài hạn)
+- Policy gates trước khi triển khai
+- SLSA cho nguồn gốc build

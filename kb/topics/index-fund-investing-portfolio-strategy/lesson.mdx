@@ -1,0 +1,70 @@
+---
+title: "Index Fund Investing & Portfolio Strategy — Interactive Lesson"
+topic: "index-fund-investing-portfolio-strategy"
+domain: "personal-finance"
+---
+
+## Lesson 1: The Case for Passive Investing
+
+Over a 20-year period, the vast majority of actively managed funds fail to beat their benchmark index after fees. The Efficient Market Hypothesis explains why: prices already reflect available information, so the cost of finding an edge (research, fees, trading costs) reliably exceeds the benefit.
+
+<Quiz question="According to the SPIVA U.S. Scorecard, what percentage of actively managed domestic funds underperformed their benchmark over the 20-year period ending 2024?">
+  <Option>About 50% — it's essentially a coin flip</Option>
+  <Option>About 72% — a clear majority but room for skilled managers</Option>
+  <Option correct>About 94% — nearly all active funds fail to beat the index</Option>
+  <Option>About 38% — most active funds actually outperform</Option>
+</Quiz>
+
+## Lesson 2: Understanding Expense Ratios
+
+Expense ratios silently compound against you. A 1% annual fee on a $100,000 investment at 7% gross return costs approximately $187,000 over 30 years — roughly 25% of potential wealth destroyed by fees alone.
+
+<Quiz question="You are choosing between two S&P 500 index funds. Fund A has a 0.03% expense ratio. Fund B has a 1.00% expense ratio. Starting with $100,000 at a 7% gross return over 30 years, approximately how much more will Fund A produce?">
+  <Option>About $10,000 more</Option>
+  <Option>About $50,000 more</Option>
+  <Option correct>About $180,000 more — the 1% annual difference compounds massively</Option>
+  <Option>The same — expense ratios only matter for large portfolios</Option>
+</Quiz>
+
+## Lesson 3: The Investment Priority Waterfall
+
+Not all investment accounts are equal. The correct order maximizes tax advantages before moving to taxable accounts.
+
+<Quiz question="You just started a new job with a 401(k) match: your employer matches 50 cents for every dollar you contribute, up to 6% of salary. You also have $7,500 available to invest this year. What should you do first?">
+  <Option>Open a Roth IRA and invest the full $7,500 there first for tax-free growth</Option>
+  <Option correct>Contribute at least 6% to your 401(k) to capture the full employer match — that's an instant 50% return</Option>
+  <Option>Put everything in a taxable brokerage account for maximum flexibility</Option>
+  <Option>Max out an HSA first since it has triple tax advantage</Option>
+</Quiz>
+
+## Lesson 4: Rebalancing Under Pressure
+
+<Scenario
+  title="Your Portfolio Has Drifted — What Do You Do?"
+  context="It is January 2025. Your target allocation is 70% US stocks / 20% international / 10% bonds. After a strong US bull run, your current allocation has shifted to 82% US / 12% international / 6% bonds. You have $500 to invest this month. Your accounts are split: 401(k) with pre-tax dollars, and a taxable brokerage account."
+>
+  <Decision id="sell-winners">Sell US stocks in taxable brokerage and buy international and bonds to rebalance immediately</Decision>
+  <Outcome for="sell-winners">Partially correct — rebalancing is right, but selling in a taxable account triggers capital gains taxes. A better approach is to rebalance inside your 401(k) first (no tax cost there), then direct new contributions to underweight assets.</Outcome>
+
+  <Decision id="new-contributions">Direct this month's $500 entirely into VXUS and BND (the underweight assets), and also rebalance inside the 401(k) where there's no tax consequence</Decision>
+  <Outcome for="new-contributions">Correct approach. Cash-flow rebalancing (directing new money to underweight assets) avoids triggering taxes. The 401(k) is the right place for any sell/buy rebalancing since there's no capital gains event there.</Outcome>
+
+  <Decision id="do-nothing">Do nothing — a 12% drift is not significant enough to worry about</Decision>
+  <Outcome for="do-nothing">Risky over time. While small drifts are acceptable, an 82% US stock allocation significantly increases your concentration risk. The 5% drift threshold (rebalance when any asset class drifts more than 5% from target) suggests action is warranted here.</Outcome>
+</Scenario>
+
+## Lesson 5: FIRE Number and Savings Rate
+
+<Quiz question="A software engineer earns $150,000/year and spends $60,000/year, investing the $90,000 difference. Using the 4% withdrawal rule, what is their FIRE number, and roughly how many years will it take to reach financial independence (assuming 7% real return)?">
+  <Option>FIRE number $1M, approximately 10 years</Option>
+  <Option correct>FIRE number $1.5M, approximately 12-13 years at a 60% savings rate</Option>
+  <Option>FIRE number $2.5M, approximately 25 years</Option>
+  <Option>FIRE number $1.5M, approximately 20+ years — the savings rate doesn't matter that much</Option>
+</Quiz>
+
+## Lesson 6: TeachBack — The Survivorship Bias Problem
+
+<TeachBack
+  concept="Survivorship Bias in Active Fund Performance"
+  referenceAnswer="Survivorship bias occurs when poorly performing funds are quietly merged into other funds or closed entirely, so their bad track record disappears from databases. This makes the remaining (surviving) funds look better than they really are as a group. For example, if 100 active funds launch and 40 fail over 15 years, performance databases only show the 60 survivors. The 0.17-1%+ inflation in apparent active fund performance this creates means that even the commonly-cited 'only 94% of funds underperform' statistic is actually an understatement — the true underperformance rate of all active funds launched is even higher."
+/>

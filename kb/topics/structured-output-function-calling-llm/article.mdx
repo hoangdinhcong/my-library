@@ -1,0 +1,508 @@
+---
+title: "Structured Output & Function Calling in LLMs"
+domain: "ai-engineering"
+tags: [structured-output, function-calling, tool-use, json-mode, pydantic, schema-enforcement, constrained-decoding, openai, anthropic, instructor]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://developers.openai.com/api/docs/guides/structured-outputs"
+  - "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+  - "https://python.useinstructor.com/"
+  - "https://vellum.ai/blog/when-should-i-use-function-calling-structured-outputs-or-json-mode"
+  - "https://www.aidancooper.co.uk/constrained-decoding/"
+  - "https://agenta.ai/blog/the-guide-to-structured-outputs-and-function-calling-with-llms"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+  - "llm-agents-frameworks-langgraph-crewai"
+  - "model-context-protocol-mcp"
+  - "api-design-developer-experience"
+  - "llm-evaluation-testing-strategies"
+status: "draft"
+---
+
+## Overview
+
+Structured output and function calling are the two foundational mechanisms that transform LLMs from text generators into programmable components in software systems. Without them, every LLM integration requires fragile regex parsing, retry loops, and hope. With them, you get guaranteed schema-compliant JSON, type-safe tool invocations, and the ability to treat an LLM as a reliable function in your codebase.
+
+<WhyPrompt
+  question="Why is regex-based LLM output parsing considered an anti-pattern in 2026?"
+  answer="Regex is fragile against format variation, model updates, and edge cases. Every major provider now offers schema-enforced structured output via constrained decoding — guaranteeing 100% compliance. Regex signals you're not using the available tools, creating maintenance burden and false failures."
+/>
+
+The landscape has matured rapidly. OpenAI shipped native Structured Outputs (with constrained decoding) in August 2024, guaranteeing 100% schema compliance. Anthropic followed in November 2025 with `output_config.format` for JSON schema enforcement and `strict: true` for tool parameters. Google Gemini offers similar guarantees. The old approach of prompt-engineering JSON and praying is now legacy. In 2026, if you are parsing LLM output with regex, you are doing it wrong.
+
+This topic covers three distinct but related mechanisms -- JSON mode, structured outputs, and function calling -- along with the underlying technology (constrained decoding), cross-provider patterns, library abstractions (Instructor, Pydantic, Zod), and production reliability strategies. The focus is on building AI pipelines that produce structured data you can trust.
+
+## Core Concepts
+
+### The Three Mechanisms
+
+**JSON Mode** is the simplest form: the model guarantees syntactically valid JSON, but provides zero schema enforcement. You get `{"random": "keys"}` instead of the structure you asked for. OpenAI now considers JSON mode "legacy" -- always prefer structured outputs.
+
+**Structured Outputs** enforce a specific JSON schema via constrained decoding. You define the exact shape (fields, types, required properties), and the model mathematically cannot produce output that violates it. This is used when the LLM's response IS the structured data -- extraction, classification, report generation.
+
+**Function Calling (Tool Use)** is when the model decides to invoke a function you have defined, producing structured parameters for that function. The model does not execute the function -- it returns a tool_use block with the function name and arguments, and your code handles execution. This is used when the LLM needs to interact with external systems.
+
+<Quiz question="You need to classify customer support tickets into predefined categories (billing, technical, refund, other). Which mechanism is most appropriate?">
+  <Option>Function Calling -- define a classify_ticket tool with category parameter</Option>
+  <Option correct>Structured Output (response_format) -- the LLM response IS the classification</Option>
+  <Option>JSON Mode -- just ensure valid JSON output</Option>
+  <Option>Either Function Calling or Structured Output works equally well</Option>
+</Quiz>
+
+### When to Use Which
+
+| Use Case | Mechanism | Why |
+|----------|-----------|-----|
+| Data extraction from text | Structured Output (response_format) | Output IS the structured data |
+| Classification / labeling | Structured Output (response_format) | Fixed enum output |
+| Agent calling APIs | Function Calling (tool_use) | Model chooses which tool and params |
+| Multi-step reasoning with actions | Function Calling (tool_use) | Model needs to act on the world |
+| Routing between tools | Function Calling (tool_use) | Model selects from N tools |
+| Generating UI components | Structured Output (response_format) | Fixed component schema |
+| Text-to-SQL | Function Calling with Structured Output | Tool = query executor, params = SQL |
+
+<Diagram
+  title="Constrained Decoding Pipeline"
+  steps={[
+    "JSON schema compiled into FSM or CFG state machine",
+    "At each token step, engine checks valid tokens for current state",
+    "Invalid tokens masked to -infinity probability",
+    "Model samples only from valid token set",
+    "Output mathematically guaranteed to match schema"
+  ]}
+/>
+
+### Constrained Decoding: How It Actually Works
+
+Under the hood, structured outputs use **constrained decoding** -- modifying the token probability distribution at each generation step to zero out tokens that would violate the schema. The process:
+
+1. Before generation starts, the JSON schema is compiled into a state machine (finite-state automaton or context-free grammar)
+2. At each token generation step, the engine checks which tokens are valid given the current state
+3. Invalid tokens get their probability set to negative infinity (masked out)
+4. The model samples only from valid tokens
+
+This is why structured outputs guarantee 100% schema compliance -- it is mathematically impossible to produce invalid output. The performance overhead is near-zero with modern implementations like XGrammar (used by vLLM, SGLang) and llguidance.
+
+Key distinction: **FSM-based** engines (Outlines) handle flat schemas efficiently but cannot handle recursive structures. **CFG-based** engines (XGrammar, llama.cpp grammar mode) handle recursive and deeply nested schemas.
+
+## How It Works
+
+### OpenAI Structured Outputs
+
+OpenAI provides structured outputs through two paths:
+
+**Path 1: response_format with json_schema**
+
+```python
+from openai import OpenAI
+from pydantic import BaseModel
+
+class CalendarEvent(BaseModel):
+    name: str
+    date: str
+    participants: list[str]
+
+client = OpenAI()
+completion = client.beta.chat.completions.parse(
+    model="gpt-4o-2024-08-06",
+    messages=[
+        {"role": "system", "content": "Extract the event details."},
+        {"role": "user", "content": "Alice and Bob are meeting next Tuesday for lunch."},
+    ],
+    response_format=CalendarEvent,
+)
+event = completion.choices[0].message.parsed  # CalendarEvent instance
+```
+
+**Path 2: Function calling with strict mode**
+
+```python
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": "Get current weather for a location",
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "location": {"type": "string"},
+                "unit": {"type": "string", "enum": ["celsius", "fahrenheit"]}
+            },
+            "required": ["location", "unit"],
+            "additionalProperties": False
+        }
+    }
+}]
+
+response = client.chat.completions.create(
+    model="gpt-4o",
+    messages=[{"role": "user", "content": "What's the weather in Tokyo?"}],
+    tools=tools,
+)
+# response.choices[0].message.tool_calls[0].function.arguments is valid JSON
+```
+
+**Schema restrictions (OpenAI):**
+- `additionalProperties: false` is required at every object level
+- All fields must be listed in `required` (use nullable types for optional fields)
+- No `$ref` to external schemas (inline everything)
+- Supported: `string`, `number`, `boolean`, `integer`, `object`, `array`, `enum`, `anyOf`
+- Max nesting depth: 5 levels
+- Max 100 properties per object
+
+### Anthropic Structured Outputs
+
+Anthropic offers two complementary features:
+
+**JSON Outputs via output_config.format**
+
+```python
+from pydantic import BaseModel
+from anthropic import Anthropic
+
+class Analysis(BaseModel):
+    sentiment: str
+    confidence: float
+    key_topics: list[str]
+
+client = Anthropic()
+response = client.messages.parse(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Analyze: Great product, fast shipping!"}],
+    output_format=Analysis,
+)
+result = response.parsed_output  # Analysis instance
+```
+
+**Strict Tool Use**
+
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    tools=[{
+        "name": "record_summary",
+        "description": "Record a structured summary of the article",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string"},
+                "author": {"type": "string"},
+                "summary": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["title", "author", "summary", "tags"]
+        }
+    }],
+    tool_choice={"type": "tool", "name": "record_summary"},
+    messages=[{"role": "user", "content": article_text}],
+)
+# response.content[0].input is a dict matching the schema
+```
+
+**Key Anthropic details:**
+- `output_config.format` (formerly `output_format`) replaces the beta header approach
+- SDK `.parse()` method handles Pydantic/Zod conversion automatically
+- `strict: true` on tools enables constrained decoding for tool parameters
+- Without `strict`, tool params are best-effort (may occasionally violate schema)
+- GA on Claude Sonnet 4.5, Opus 4.5, Haiku 4.5, Sonnet 4.6, Opus 4.6
+
+### Google Gemini
+
+```python
+from google import genai
+from pydantic import BaseModel
+
+class Recipe(BaseModel):
+    recipe_name: str
+    ingredients: list[str]
+
+client = genai.Client()
+response = client.models.generate_content(
+    model="gemini-2.0-flash",
+    contents="List a recipe for banana bread.",
+    config=genai.types.GenerateContentConfig(
+        response_mime_type="application/json",
+        response_schema=Recipe,
+    ),
+)
+```
+
+### The Instructor Library (Provider-Agnostic)
+
+Instructor wraps any LLM client to add structured output with automatic validation and retries:
+
+```python
+import instructor
+from openai import OpenAI
+from pydantic import BaseModel, field_validator
+
+class UserInfo(BaseModel):
+    name: str
+    age: int
+    email: str
+
+    @field_validator("age")
+    @classmethod
+    def validate_age(cls, v):
+        if v < 0 or v > 150:
+            raise ValueError("Age must be between 0 and 150")
+        return v
+
+# Patch the client
+client = instructor.from_openai(OpenAI())
+
+# Works with any provider: instructor.from_anthropic(), instructor.from_gemini()
+user = client.chat.completions.create(
+    model="gpt-4o",
+    response_model=UserInfo,
+    max_retries=3,  # Auto-retry on validation failure
+    messages=[{"role": "user", "content": "Extract: John is 25, john@example.com"}],
+)
+# user is a validated UserInfo instance
+```
+
+**Why use Instructor over native SDKs?**
+- Automatic retry with validation error feedback (model sees what went wrong)
+- Works across 15+ providers with identical API
+- Pydantic validators run AFTER schema enforcement, catching semantic errors
+- Streaming support for partial objects
+- Supports complex patterns: union types, optional fields, nested models
+
+## Practical Applications
+
+### Pattern 1: Extraction Pipeline
+
+```python
+from pydantic import BaseModel
+from anthropic import Anthropic
+
+class Invoice(BaseModel):
+    vendor: str
+    invoice_number: str
+    total_amount: float
+    line_items: list[dict]
+    due_date: str
+
+client = Anthropic()
+
+def extract_invoice(document_text: str) -> Invoice:
+    response = client.messages.parse(
+        model="claude-sonnet-4-5-20250514",
+        max_tokens=2048,
+        output_format=Invoice,
+        messages=[
+            {"role": "user", "content": f"Extract invoice details:\n\n{document_text}"}
+        ],
+    )
+    return response.parsed_output
+```
+
+### Pattern 2: Router Agent with Tool Selection
+
+```python
+tools = [
+    {"name": "search_docs", "description": "Search documentation", ...},
+    {"name": "query_database", "description": "Run SQL query", ...},
+    {"name": "send_email", "description": "Send an email", ...},
+]
+
+# Model chooses which tool based on user intent
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    tools=tools,
+    messages=[{"role": "user", "content": user_query}],
+)
+
+for block in response.content:
+    if block.type == "tool_use":
+        result = execute_tool(block.name, block.input)
+        # Send result back for next turn
+```
+
+### Pattern 3: Streaming Structured Output
+
+```python
+import instructor
+from openai import OpenAI
+from pydantic import BaseModel
+
+class Report(BaseModel):
+    title: str
+    sections: list[str]
+    conclusion: str
+
+client = instructor.from_openai(OpenAI())
+
+# Stream partial objects as they are generated
+for partial in client.chat.completions.create_partial(
+    model="gpt-4o",
+    response_model=Report,
+    messages=[{"role": "user", "content": "Write a report on Q4 sales"}],
+):
+    # partial.title may be set before sections
+    print(partial.model_dump())
+```
+
+### Pattern 4: Validation with Business Logic
+
+```python
+from pydantic import BaseModel, field_validator, model_validator
+
+class BookingRequest(BaseModel):
+    check_in: str
+    check_out: str
+    guests: int
+    room_type: str
+
+    @field_validator("guests")
+    @classmethod
+    def validate_guests(cls, v):
+        if v < 1 or v > 10:
+            raise ValueError("Guests must be between 1 and 10")
+        return v
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        if self.check_in >= self.check_out:
+            raise ValueError("Check-out must be after check-in")
+        return self
+```
+
+<Quiz question="What happens when constrained decoding forces the model away from its top-10 preferred tokens?">
+  <Option>The generation fails and the API returns an error</Option>
+  <Option>The model falls back to JSON mode automatically</Option>
+  <Option correct>Output quality can degrade as the model selects lower-probability alternatives</Option>
+  <Option>The model retries with a relaxed schema</Option>
+</Quiz>
+
+## Key Trade-offs
+
+### Structured Outputs via response_format
+
+| Pros | Cons |
+|------|------|
+| 100% schema compliance (constrained decoding) | Schema restrictions (no recursive types on some providers) |
+| No retry logic needed for format | Quality can degrade with very complex schemas |
+| Native SDK support (Pydantic, Zod) | First request with new schema has compilation latency |
+| Works for data extraction, classification | Not suitable for tool-calling workflows |
+
+### Function Calling / Tool Use
+
+| Pros | Cons |
+|------|------|
+| Model can choose which tool to invoke | More complex request/response flow |
+| Natural for agent and agentic patterns | Requires tool execution loop in your code |
+| Parameters are schema-validated (with strict) | Model may hallucinate tool calls in edge cases |
+| Supports multi-turn conversations | Token overhead from tool definitions in context |
+
+### Instructor / Abstraction Libraries
+
+| Pros | Cons |
+|------|------|
+| Provider-agnostic code | Extra dependency |
+| Automatic retry with error feedback | Slightly higher latency from validation round-trips |
+| Pydantic validators catch semantic errors | May lag behind provider-specific features |
+| Battle-tested in production | Abstraction can obscure provider-specific behavior |
+
+### Quality vs. Constraint Tension
+
+When constrained decoding forces the model away from its preferred tokens, output **quality** can suffer. If the model's top-10 tokens are all invalid under the schema, it must choose from lower-probability alternatives. Mitigations:
+- Keep schemas simple and aligned with natural language patterns
+- Use `description` fields in schema properties to guide the model
+- Fine-tune on your specific output format for high-volume pipelines
+- Test with and without constraints to measure quality impact
+
+### Provider Comparison (April 2026)
+
+| Feature | OpenAI | Anthropic | Google Gemini |
+|---------|--------|-----------|---------------|
+| JSON schema enforcement | response_format + strict | output_config.format | response_schema |
+| Schema compliance | 100% (constrained decoding) | 100% (constrained decoding) | 100% (constrained decoding) |
+| Pydantic/Zod SDK support | Yes (.parse()) | Yes (.parse()) | Yes (response_schema) |
+| Strict tool params | strict: true on tools | strict: true on tools | Automatic |
+| Recursive schemas | No | No | No |
+| Max schema depth | 5 levels | Not documented | Not documented |
+| Streaming structured | Yes | Yes | Yes |
+| First-schema latency | ~10s compilation | Minimal | Minimal |
+
+## Further Reading
+
+- [OpenAI Structured Outputs Guide](https://developers.openai.com/api/docs/guides/structured-outputs) -- Official reference with schema restrictions and examples
+- [Anthropic Structured Outputs Docs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) -- output_config.format and strict tool use
+- [Instructor Library](https://python.useinstructor.com/) -- Provider-agnostic structured output with retries
+- [Constrained Decoding Deep Dive](https://www.aidancooper.co.uk/constrained-decoding/) -- How FSM/CFG-based decoding works
+- [Vellum: When to Use Function Calling vs Structured Outputs vs JSON Mode](https://vellum.ai/blog/when-should-i-use-function-calling-structured-outputs-or-json-mode) -- Decision framework
+- [Pydantic for LLMs](https://pydantic.dev/articles/llm-intro) -- Schema design patterns for LLM outputs
+- [XGrammar Paper](https://arxiv.org/html/2501.10868v1) -- Benchmark on structured output generation engines
+
+## Cheatsheet
+
+**Decision Tree:**
+- Need structured LLM response? → Structured Output (response_format / output_config)
+- Need LLM to call your code? → Function Calling (tool_use)
+- Need both? → Combine: structured output for response + tools for actions
+- Never use JSON mode alone in production
+
+**OpenAI Quick Pattern:**
+```python
+# Structured output
+completion = client.beta.chat.completions.parse(
+    model="gpt-4o", response_format=MyPydanticModel, messages=[...]
+)
+result = completion.choices[0].message.parsed
+
+# Function calling
+response = client.chat.completions.create(
+    model="gpt-4o", tools=[...], messages=[...]
+)
+tool_call = response.choices[0].message.tool_calls[0]
+```
+
+**Anthropic Quick Pattern:**
+```python
+# Structured output
+response = client.messages.parse(
+    model="claude-sonnet-4-5-20250514", output_format=MyPydanticModel, messages=[...]
+)
+result = response.parsed_output
+
+# Tool use
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514", tools=[...], tool_choice={"type": "tool", "name": "x"},
+    messages=[...]
+)
+tool_input = response.content[0].input
+```
+
+**Schema Design Rules:**
+- Always set `additionalProperties: false`
+- Put all fields in `required`, use nullable types for optional
+- Add `description` to every property (guides the model)
+- Keep nesting under 5 levels
+- Prefer enums over free-text for categorical fields
+- Use `anyOf` for union types
+
+**Instructor Pattern:**
+```python
+client = instructor.from_openai(OpenAI())  # or from_anthropic, from_gemini
+result = client.chat.completions.create(
+    model="gpt-4o", response_model=MyModel, max_retries=3, messages=[...]
+)
+```
+
+**Production Checklist:**
+- [ ] Use structured outputs (not JSON mode) for all extraction
+- [ ] Enable `strict: true` on all tool definitions
+- [ ] Add Pydantic validators for business logic beyond schema
+- [ ] Set `max_retries` with Instructor for validation failures
+- [ ] Log raw LLM responses before parsing for debugging
+- [ ] Monitor schema compilation latency on first call (OpenAI)
+- [ ] Test complex schemas for quality degradation
+- [ ] Use streaming for large structured responses

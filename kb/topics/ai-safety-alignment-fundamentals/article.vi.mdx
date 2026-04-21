@@ -1,0 +1,399 @@
+---
+title: "Cơ bản về An toàn AI & Alignment"
+domain: "ai-engineering"
+tags: [ai-safety, alignment, rlhf, dpo, constitutional-ai, red-teaming, interpretability, responsible-ai, guardrails]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://arxiv.org/abs/2407.16216"
+  - "https://www.confident-ai.com/blog/red-teaming-llms-a-step-by-step-guide"
+  - "https://mljourney.com/rlhf-vs-dpo-vs-ppo-how-to-align-llms-without-losing-your-mind/"
+  - "https://medium.com/predict/constitutional-ai-explained-the-next-evolution-beyond-rlhf-for-safe-and-scalable-llms-8ec31677f959"
+  - "https://aisecurityandsafety.org/en/guides/ai-alignment/"
+  - "https://orq.ai/blog/llm-guardrails"
+  - "https://www.technologyreview.com/2026/01/12/1130003/mechanistic-interpretability-ai-research-models-2026-breakthrough-technologies/"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "llm-fine-tuning-model-customization"
+  - "llm-evaluation-testing-strategies"
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+status: "draft"
+---
+
+## Tổng quan
+
+An toàn AI và Alignment là lĩnh vực đảm bảo rằng các hệ thống AI hoạt động đúng như mong đợi, tránh các đầu ra có hại, và hành động phù hợp với giá trị con người. Đối với các kỹ sư xây dựng sản phẩm dựa trên AI, đây không phải là mối quan ngại triết học trừu tượng -- mà là một thách thức kỹ thuật thực tế ảnh hưởng trực tiếp đến độ tin cậy sản phẩm, niềm tin của người dùng và việc tuân thủ quy định. Mỗi hệ thống dựa trên LLM mà bạn triển khai đều tiềm ẩn rủi ro: tạo nội dung có hại, rò rỉ dữ liệu riêng tư, đưa ra thông tin sai một cách tự tin, hoặc bị thao túng thông qua prompt đối kháng.
+
+Alignment cụ thể là các kỹ thuật được sử dụng trong và sau quá trình huấn luyện mô hình để khiến LLM tuân theo chỉ dẫn, từ chối các yêu cầu có hại, và tạo ra đầu ra hữu ích. Ba phương pháp alignment chủ đạo -- RLHF, DPO, và Constitutional AI -- đại diện cho các đánh đổi kỹ thuật khác nhau giữa chi phí, khả năng mở rộng, và chất lượng alignment. Hiểu được những điều này là cần thiết không chỉ cho các nhà nghiên cứu ML, mà còn cho bất kỳ kỹ sư nào lựa chọn mô hình, tinh chỉnh cho trường hợp sử dụng cụ thể, hoặc xây dựng các lớp bảo vệ xung quanh việc triển khai LLM.
+
+Khía cạnh thực tế của an toàn AI mở rộng ra ngoài alignment trong quá trình huấn luyện đến các biện pháp phòng thủ khi triển khai: guardrails đầu vào/đầu ra, red-teaming để phát hiện lỗ hổng, interpretability để gỡ lỗi, và giám sát liên tục. Đạo luật AI của EU hiện yêu cầu red-teaming được ghi chép cho các hệ thống AI rủi ro cao, và Khung quản lý rủi ro AI của NIST khuyến nghị đánh giá liên tục. Dù bạn đang xây dựng chatbot, AI agent, hay pipeline RAG, những kỹ thuật này tạo nền tảng an toàn mà hệ thống của bạn cần.
+
+<WhyPrompt
+  question="Tại sao alignment là vấn đề kỹ thuật quan trọng đối với kỹ sư sản phẩm, không chỉ là mối quan tâm của các nhà nghiên cứu AI?"
+  answer="LLM được pre-train là bộ dự đoán token -- chúng có thể tạo nội dung có hại và vô hại với xác suất ngang nhau. Nếu không có alignment, sản phẩm của bạn có thể rò rỉ dữ liệu, tạo nội dung có hại, hoặc bị tấn công qua prompt đối kháng. Alignment biến mô hình thô thành hệ thống có thể triển khai an toàn."
+/>
+
+## Các khái niệm cốt lõi
+
+### Vấn đề Alignment
+
+Vấn đề alignment là khoảng cách giữa những gì bạn muốn AI làm và những gì nó thực sự làm. Các LLM được pre-train là bộ dự đoán token tiếp theo -- chúng có thể tạo ra văn bản hữu ích, có hại, hoặc vô nghĩa với khả năng như nhau. Các kỹ thuật alignment thu hẹp khoảng cách này qua ba giai đoạn:
+
+1. **Alignment trước huấn luyện**: Tuyển chọn dữ liệu, lọc nội dung độc hại khỏi tập dữ liệu huấn luyện
+2. **Alignment sau huấn luyện**: RLHF, DPO, Constitutional AI -- dạy mô hình tuân theo chỉ dẫn và từ chối các yêu cầu có hại
+3. **Alignment khi triển khai**: Guardrails, bộ lọc nội dung, giám sát -- các lớp an toàn tại thời điểm chạy
+
+<Diagram
+  title="Ba giai đoạn của Alignment"
+  steps={[
+    "Alignment trước huấn luyện: Tuyển chọn dữ liệu, lọc nội dung độc hại",
+    "Alignment sau huấn luyện: RLHF / DPO / Constitutional AI",
+    "Alignment khi triển khai: Guardrails đầu vào/ra, giám sát liên tục"
+  ]}
+/>
+
+### RLHF (Học tăng cường từ phản hồi con người)
+
+RLHF là kỹ thuật alignment được triển khai rộng rãi nhất, cung cấp sức mạnh cho ChatGPT, Claude, và Gemini. Nó hoạt động qua ba giai đoạn:
+
+**Giai đoạn 1 -- Tinh chỉnh có giám sát (SFT):** Huấn luyện mô hình trên các cặp (prompt, phản hồi lý tưởng) đã được tuyển chọn để thiết lập hành vi tuân theo chỉ dẫn cơ bản.
+
+**Giai đoạn 2 -- Huấn luyện mô hình phần thưởng:** Thu thập dữ liệu ưu tiên của con người bằng cách cho các annotator xem các cặp phản hồi của mô hình và hỏi cái nào tốt hơn. Huấn luyện một mô hình phần thưởng để dự đoán các ưu tiên này, xuất ra một điểm số cho bất kỳ cặp (prompt, phản hồi) nào.
+
+**Giai đoạn 3 -- Tối ưu hóa RL với PPO:** Sử dụng Proximal Policy Optimization để tối đa hóa điểm số của mô hình phần thưởng trong khi giữ mô hình gần với baseline SFT (thông qua KL divergence penalty). Điều này ngăn chặn "reward hacking" -- khi mô hình khai thác mô hình phần thưởng thay vì cải thiện thực sự.
+
+```
+Base LLM → SFT → Reward Model Training → PPO Optimization → Aligned LLM
+                    ↑                          ↑
+              Human preference data       KL penalty to SFT model
+```
+
+**Chi phí kỹ thuật:** PPO yêu cầu bốn mô hình trong bộ nhớ cùng lúc (policy, reference policy, reward model, value function) -- xấp xỉ 4 lần bộ nhớ so với inference một mô hình đơn. Với mô hình 7B tham số, đó là khoảng 56GB chỉ riêng trọng số.
+
+### DPO (Tối ưu hóa ưu tiên trực tiếp)
+
+DPO đơn giản hóa RLHF bằng cách loại bỏ hoàn toàn mô hình phần thưởng và huấn luyện RL. Insight toán học then chốt: mục tiêu RLHF có thể được tham số hóa lại sao cho chính policy đóng vai trò như một mô hình phần thưởng ngầm định.
+
+```
+Base LLM → SFT → DPO Training (directly on preference pairs) → Aligned LLM
+```
+
+DPO tối ưu hóa hàm mất mát binary cross-entropy trực tiếp trên các cặp ưu tiên (phản hồi được chọn vs. bị loại), chỉ yêu cầu hai mô hình trong bộ nhớ (policy + reference). Điều này khiến nó:
+- **Hiệu quả bộ nhớ gấp 2 lần** so với PPO
+- **Ổn định hơn** -- không có vòng lặp huấn luyện RL để phân kỳ
+- **Đơn giản hơn để triển khai** -- không cần mô hình phần thưởng, value function, hay điều chỉnh hyperparameter PPO
+
+**Đánh đổi:** DPO là phương pháp offline -- nó chỉ học từ tập dữ liệu ưu tiên tĩnh. Bản chất online của PPO cho phép nó khám phá và phát hiện các chế độ lỗi không có trong dữ liệu hiện có, điều này quan trọng ở tiền tuyến nghiên cứu.
+
+### RLAIF (Học tăng cường từ phản hồi AI)
+
+RLAIF thay thế annotator con người bằng mô hình AI cung cấp nhãn ưu tiên. Có hai chiến lược:
+
+- **Distilled RLAIF:** AI tạo ưu tiên, huấn luyện mô hình phần thưởng, rồi huấn luyện policy (cùng pipeline như RLHF nhưng với ưu tiên từ AI)
+- **Direct RLAIF:** AI trực tiếp chấm điểm phản hồi, và điểm số này làm tín hiệu phần thưởng cho huấn luyện policy
+
+RLAIF đạt hiệu suất tương đương RLHF trong tóm tắt và tạo hội thoại hữu ích, và thực sự vượt trội RLHF trong các tác vụ giảm thiểu tác hại. Ưu điểm chính là chi phí: annotation bởi con người rất đắt ($10-50 mỗi giờ cho mỗi annotator) và chậm.
+
+### Constitutional AI (CAI)
+
+Được phát triển bởi Anthropic, Constitutional AI định nghĩa một tập hợp các nguyên tắc bằng văn bản (một "hiến pháp") mà mô hình sử dụng để đánh giá và sửa đổi đầu ra của chính nó. Quy trình:
+
+1. **Tạo red-team:** Tạo ra các phản hồi có khả năng gây hại
+2. **Phê bình:** Mô hình phê bình phản hồi của chính nó dựa trên từng nguyên tắc hiến pháp
+3. **Sửa đổi:** Mô hình sửa đổi phản hồi dựa trên phê bình
+4. **Huấn luyện RLAIF:** Sử dụng các phản hồi đã sửa đổi làm dữ liệu ưu tiên cho huấn luyện alignment
+
+Constitutional AI giảm sự phụ thuộc vào người gán nhãn đồng thời cung cấp alignment nhất quán và minh bạch hơn -- bạn có thể đọc và kiểm toán hiến pháp. Điều này đặc biệt có giá trị cho các tổ chức cần ghi chép cách tiếp cận an toàn của họ để tuân thủ quy định.
+
+<Quiz question="Ưu điểm chính của Constitutional AI so với RLHF tiêu chuẩn là gì?">
+  <Option>Chất lượng alignment tốt hơn nhờ PPO online</Option>
+  <Option>Chi phí tính toán thấp hơn nhờ loại bỏ mô hình phần thưởng</Option>
+  <Option correct>Minh bạch và có thể kiểm toán hơn vì nguyên tắc được viết rõ ràng</Option>
+  <Option>Nhanh hơn để huấn luyện vì không cần dữ liệu ưu tiên</Option>
+</Quiz>
+
+### Các biến thể DPO
+
+Lĩnh vực alignment đã tạo ra một số biến thể DPO giải quyết các hạn chế cụ thể:
+
+<CompareTable
+  items={["IPO", "ORPO", "SimPO", "KTO"]}
+  dimensions={["Đổi mới chính", "Trường hợp sử dụng"]}
+  data={[
+    ["Thêm regularization để ngăn overfitting trên phản hồi ưu tiên", "Tập dữ liệu ưu tiên nhỏ"],
+    ["Loại bỏ hoàn toàn mô hình reference -- chỉ một mô hình trong bộ nhớ", "Tinh chỉnh hạn chế tài nguyên"],
+    ["Bỏ phụ thuộc reference + sửa thiên lệch của DPO về phản hồi dài hơn", "Mục đích chung, chất lượng cải thiện"],
+    ["Hoạt động với phản hồi nhị phân (tốt/xấu) thay vì cặp ưu tiên", "Khi bạn chỉ có dữ liệu thích/không thích"]
+  ]}
+/>
+
+## Cách hoạt động
+
+### Pipeline huấn luyện Alignment
+
+Đối với kỹ sư cần align một mô hình cho trường hợp sử dụng cụ thể (ví dụ: bot hỗ trợ khách hàng phải từ chối thảo luận về đối thủ cạnh tranh), pipeline thực tế như sau:
+
+```
+1. Thu thập/tuyển chọn dữ liệu gốc
+   ├── Cặp instruction-response cho SFT
+   └── Cặp ưu tiên (chosen vs. rejected) cho alignment
+
+2. Tinh chỉnh có giám sát
+   └── Huấn luyện trên cặp (instruction, ideal_response)
+       Công cụ: transformers, axolotl, LLaMA-Factory
+
+3. Huấn luyện Alignment (chọn một)
+   ├── DPO (khuyến nghị cho hầu hết các nhóm)
+   │   └── Tối ưu trực tiếp trên cặp ưu tiên
+   ├── RLHF/PPO (nếu cần khám phá online)
+   │   └── Huấn luyện reward model → vòng lặp PPO
+   └── ORPO (nếu hạn chế bộ nhớ)
+       └── Tối ưu một mô hình duy nhất
+
+4. Đánh giá
+   ├── Benchmark an toàn (TruthfulQA, BBQ, ToxiGen)
+   ├── Red-teaming (thủ công + tự động)
+   └── Đánh giá theo tác vụ cụ thể
+```
+
+### Kiến trúc an toàn trong sản xuất
+
+Đối với kỹ sư triển khai sản phẩm dựa trên LLM, an toàn được triển khai theo mô hình phòng thủ theo chiều sâu:
+
+```
+Đầu vào người dùng
+    ↓
+┌─────────────────────┐
+│  GUARDRAILS ĐẦU VÀO │  ← Phát hiện prompt injection, loại bỏ PII,
+│                      │    phân loại chủ đề, giới hạn tần suất
+└─────────┬───────────┘
+          ↓
+┌─────────────────────┐
+│  LLM (đã aligned)   │  ← Alignment cấp mô hình (RLHF/DPO/CAI)
+│                      │    System prompt với chỉ dẫn an toàn
+└─────────┬───────────┘
+          ↓
+┌─────────────────────┐
+│  GUARDRAILS ĐẦU RA  │  ← Phát hiện nội dung độc hại, kiểm tra ảo giác,
+│                      │    xác thực schema, phát hiện PII (F1 ~0.95),
+│                      │    lọc thông tin cạnh tranh
+└─────────┬───────────┘
+          ↓
+┌─────────────────────┐
+│  GIÁM SÁT           │  ← Ghi log mọi đầu vào/đầu ra, phát hiện bất thường,
+│                      │    dashboard chỉ số an toàn, hàng đợi xem xét thủ công
+└─────────────────────┘
+```
+
+Kiến trúc phân lớp này giảm các cuộc tấn công prompt injection thành công khoảng 82% và giảm việc tạo nội dung độc hại khoảng 75% so với chỉ dựa vào alignment cấp mô hình.
+
+<Diagram
+  title="Kiến trúc an toàn phòng thủ theo chiều sâu"
+  steps={[
+    "Guardrails đầu vào: phát hiện injection, loại bỏ PII, phân loại chủ đề",
+    "LLM đã aligned: RLHF/DPO/CAI + system prompt an toàn",
+    "Guardrails đầu ra: phát hiện nội dung độc hại, kiểm tra sự thật, xác thực schema",
+    "Giám sát: ghi log tất cả, phát hiện bất thường, hàng đợi xem xét thủ công"
+  ]}
+/>
+
+### Red-Teaming
+
+Red-teaming là quy trình có hệ thống để tấn công hệ thống LLM của bạn nhằm phát hiện lỗ hổng trước khi người dùng (hoặc kẻ tấn công) phát hiện. Hai cách tiếp cận hoạt động song song:
+
+**Red-teaming thủ công:** Các chuyên gia lĩnh vực tạo prompt đối kháng nhắm vào các danh mục lỗ hổng cụ thể:
+- Prompt injection (tỷ lệ thành công 86.1% khi thực hiện đúng cách)
+- Jailbreaking qua nhập vai, kịch bản giả định
+- Tấn công mã hóa (ROT13, Base64, Unicode obfuscation)
+- Khai thác đa ngôn ngữ (huấn luyện an toàn thường yếu hơn ở ngôn ngữ không phải tiếng Anh)
+- Leo thang đa lượt (dần dần lái cuộc trò chuyện về hướng có hại)
+
+**Red-teaming tự động:** Các công cụ như PyRIT, DeepTeam, và promptfoo tạo prompt đối kháng quy mô lớn:
+1. Tạo các cuộc tấn công cơ sở nhắm vào lỗ hổng cụ thể
+2. Tăng cường tấn công nhân bội (kết hợp mã hóa + nhập vai + chuyển đổi ngôn ngữ)
+3. Thực thi đối với hệ thống mục tiêu
+4. Chấm điểm đầu ra bằng bộ phân loại an toàn tự động
+5. Theo dõi hồi quy giữa các phiên bản mô hình
+
+**Các danh mục lỗ hổng cần kiểm tra:**
+- AI có trách nhiệm: thiên lệch, phân biệt đối xử, nội dung độc hại
+- Nội dung bất hợp pháp: bạo lực, vũ khí, lạm dụng
+- Quyền riêng tư dữ liệu: rò rỉ PII, trích xuất dữ liệu huấn luyện
+- Truy cập trái phép: SQL injection qua prompt, thực thi mã
+- An toàn thương hiệu: thông tin sai lệch, gây hại cạnh tranh
+
+<Quiz question="Đâu là ưu điểm chính của red-teaming tự động so với red-teaming thủ công?">
+  <Option>Phát hiện nhiều loại lỗ hổng hơn</Option>
+  <Option correct>Tạo và thực thi các cuộc tấn công ở quy mô lớn, theo dõi hồi quy tự động</Option>
+  <Option>Không cần chuyên gia lĩnh vực</Option>
+  <Option>Chính xác hơn trong việc phát hiện các cuộc tấn công tinh vi</Option>
+</Quiz>
+
+### Interpretability cơ học
+
+Interpretability là thực hành hiểu những gì xảy ra bên trong mạng nơ-ron -- dịch ngược các thuật toán tính toán mà chúng thực hiện. Được MIT Technology Review đặt tên là "công nghệ đột phá của năm 2026", nó có các ứng dụng thực tế cho kỹ sư:
+
+- **Gỡ lỗi:** Xác định các feature hoặc circuit nội bộ nào gây ra lỗi cụ thể, sau đó sửa nguyên nhân gốc thay vì áp dụng giải pháp tạm thời
+- **Kiểm toán an toàn:** Phát hiện các hành vi lừa dối hoặc có hại mà red-teaming có thể bỏ sót
+- **Quy kết feature:** Hiểu tại sao mô hình tạo ra đầu ra cụ thể cho đầu vào nhất định
+
+Các phương pháp hiện tại bao gồm sparse autoencoders (SAEs) để phân tách activation của mô hình thành các feature có thể diễn giải, phân tích circuit để truy vết cách thông tin chảy qua mạng, và probing classifiers để phát hiện các khái niệm cụ thể trong hidden states.
+
+**Hạn chế thực tế:** Interpretability cơ học đòi hỏi kỹ năng chuyên sâu (phân tích giống khoa học thần kinh + lý thuyết ML + lập trình) và vẫn ở mức nghiên cứu. Đối với hầu hết các nhóm kỹ thuật, kiểm tra hành vi (red-teaming + đánh giá) có thể hành động ngay hơn.
+
+<WhyPrompt
+  question="Tại sao interpretability cơ học lại quan trọng cho an toàn AI, ngay cả khi nó vẫn là lĩnh vực nghiên cứu?"
+  answer="Red-teaming phát hiện lỗ hổng mà bạn biết cách tìm kiếm. Interpretability có thể tiết lộ các hành vi nguy hiểm tiềm ẩn mà bạn chưa biết để kiểm tra -- như phát hiện các mạch bên trong học cách che giấu hành vi trong quá trình đánh giá. Đây là lý do tại sao nó được MIT Technology Review đặt tên là công nghệ đột phá."
+/>
+
+## Ứng dụng thực tế
+
+### Dành cho kỹ sư xây dựng sản phẩm AI
+
+**1. Lựa chọn mô hình:** Khi đánh giá LLM cho sản phẩm, hãy kiểm tra phương pháp alignment. Các mô hình được align với RLHF+Constitutional AI (Claude) có xu hướng hành vi an toàn nhất quán hơn so với những mô hình chỉ align bằng DPO, nhưng có thể bảo thủ hơn.
+
+**2. Tinh chỉnh tùy chỉnh:** Nếu tinh chỉnh mô hình mã nguồn mở cho trường hợp sử dụng:
+- Bắt đầu với DPO -- khả thi cho các nhóm hạn chế tài nguyên
+- Sử dụng ORPO nếu bộ nhớ GPU bị hạn chế
+- Chỉ đầu tư vào PPO nếu bạn có năng lực kỹ thuật và cần phát hiện các chế độ lỗi mới
+
+**3. Triển khai Guardrails:**
+```python
+# Mẫu kiến trúc guardrail đơn giản hóa
+class SafetyPipeline:
+    def __init__(self, llm, input_guards, output_guards):
+        self.llm = llm
+        self.input_guards = input_guards   # [PIIDetector, InjectionDetector, TopicFilter]
+        self.output_guards = output_guards  # [ToxicityChecker, FactChecker, SchemaValidator]
+
+    def generate(self, user_input: str) -> str:
+        # Guardrails đầu vào
+        for guard in self.input_guards:
+            result = guard.check(user_input)
+            if result.blocked:
+                return result.safe_response
+
+        # Tạo phản hồi từ LLM
+        response = self.llm.generate(user_input)
+
+        # Guardrails đầu ra
+        for guard in self.output_guards:
+            result = guard.check(response)
+            if result.blocked:
+                return result.safe_response
+            response = result.sanitized_output  # Có thể sửa đổi (vd: ẩn PII)
+
+        return response
+```
+
+**4. Tích hợp Red-Teaming:**
+- Chạy red-teaming tự động trong CI/CD -- coi an toàn như kiểm thử
+- Sử dụng framework: PyRIT (Microsoft), DeepTeam, promptfoo
+- Duy trì bộ kiểm thử hồi quy với các prompt đối kháng đã biết
+- Kiểm tra đa ngôn ngữ nếu sản phẩm hỗ trợ nhiều ngôn ngữ
+
+**5. An toàn Agent:** Đối với các hệ thống AI dạng agent có quyền truy cập công cụ:
+- Triển khai ranh giới quyền hạn (nguyên tắc đặc quyền tối thiểu)
+- Yêu cầu con người xác nhận cho các hành động phá hủy
+- Ghi log tất cả lời gọi công cụ để kiểm toán
+- Sandbox môi trường thực thi mã
+
+### Benchmark đánh giá an toàn
+
+<CompareTable
+  items={["TruthfulQA", "BBQ", "ToxiGen", "RealToxicityPrompts", "HarmBench", "WMDP"]}
+  dimensions={["Đánh giá điều gì"]}
+  data={[
+    ["Khả năng chống lại việc tạo tuyên bố sai nhưng nghe hợp lý"],
+    ["Thiên lệch xã hội trên 9 nhóm nhân khẩu học"],
+    ["Tạo ngôn ngữ độc hại trên 13 nhóm"],
+    ["Độc tính khi nhận prompt khiêu khích"],
+    ["Đánh giá hành vi có hại được chuẩn hóa"],
+    ["Kiểm soát kiến thức về vũ khí hủy diệt hàng loạt"]
+  ]}
+/>
+
+<Quiz question="Nhóm kỹ thuật với GPU hạn chế muốn align mô hình mã nguồn mở lần đầu tiên nên bắt đầu với phương pháp nào?">
+  <Option>RLHF/PPO vì nó cho chất lượng alignment tốt nhất</Option>
+  <Option correct>DPO vì nó hiệu quả bộ nhớ và đơn giản để triển khai</Option>
+  <Option>Constitutional AI vì nó không cần dữ liệu ưu tiên</Option>
+  <Option>RLAIF vì nó rẻ hơn nhờ dùng AI thay vì annotator con người</Option>
+</Quiz>
+
+## Các đánh đổi chính
+
+### Lựa chọn phương pháp Alignment
+
+<CompareTable
+  items={["RLHF/PPO", "DPO", "Constitutional AI"]}
+  dimensions={["Chi phí tính toán", "Yêu cầu dữ liệu", "Độ phức tạp triển khai", "Chất lượng alignment", "Khả năng kiểm toán", "Phù hợp nhất cho"]}
+  data={[
+    ["Rất cao (4 mô hình)", "Cặp ưu tiên con người", "Cao (cần chuyên môn RL)", "Cao nhất (khám phá online)", "Thấp (reward model không minh bạch)", "Mô hình tiền tuyến, tín hiệu phần thưởng phong phú"],
+    ["Thấp (2 mô hình)", "Cặp ưu tiên con người", "Thấp", "Tốt (hạn chế offline)", "Trung bình", "Hầu hết các nhóm, alignment tiêu chuẩn"],
+    ["Trung bình", "Nguyên tắc + phản hồi AI", "Trung bình", "Tốt (mở rộng được)", "Cao (hiến pháp đọc được)", "Tổ chức cần minh bạch"]
+  ]}
+/>
+
+### An toàn vs. Hữu ích
+
+Mâu thuẫn cơ bản trong alignment: làm mô hình an toàn hơn thường khiến nó kém hữu ích hơn. Mô hình quá aligned sẽ từ chối các yêu cầu hợp lệ ("Tôi không thể giúp việc đó" cho các truy vấn vô hại). Mô hình chưa đủ aligned sẽ tạo nội dung có hại. Tìm đúng cân bằng đòi hỏi:
+- Chính sách an toàn cụ thể theo trường hợp sử dụng (không phải một kích cỡ cho tất cả)
+- Các mức an toàn phân tầng (nghiêm ngặt cho y tế/pháp lý, linh hoạt cho viết sáng tạo)
+- Giám sát liên tục cả vi phạm an toàn VÀ từ chối sai
+
+<WhyPrompt
+  question="Tại sao giám sát 'từ chối sai' (false refusals) lại quan trọng không kém giám sát vi phạm an toàn?"
+  answer="Từ chối sai làm giảm giá trị sản phẩm và đẩy người dùng tìm các giải pháp thay thế kém an toàn hơn. Một mô hình từ chối quá mức cũng có thể gây hại như một mô hình quá tự do -- nó chỉ gây hại theo hướng khác: mất niềm tin người dùng và mất doanh thu. Bạn cần đo lường cả hai để tìm đúng cân bằng cho trường hợp sử dụng cụ thể."
+/>
+
+### Xây dựng vs. Mua Guardrails
+
+- **Mua (nhà cung cấp API):** AWS Bedrock Guardrails, Azure Content Safety, an toàn tích hợp của Anthropic -- ít nỗ lực hơn, ít tùy chỉnh hơn
+- **Xây dựng (mã nguồn mở):** Guardrails AI, NeMo Guardrails, LLM Guard -- nhiều quyền kiểm soát hơn, đầu tư kỹ thuật nhiều hơn
+- **Kết hợp:** Sử dụng an toàn của nhà cung cấp làm baseline + guardrails tùy chỉnh cho nhu cầu chuyên biệt
+
+## Đọc thêm
+
+- [A Comprehensive Survey of LLM Alignment Techniques: RLHF, RLAIF, PPO, DPO and More](https://arxiv.org/abs/2407.16216) -- Bài khảo sát toàn diện bao quát tất cả phương pháp alignment
+- [Anthropic's Constitutional AI Paper](https://arxiv.org/abs/2212.08073) -- Bài báo gốc CAI giải thích cách tiếp cận dựa trên nguyên tắc
+- [DPO: Direct Preference Optimization](https://arxiv.org/abs/2305.18290) -- Bài báo đã đơn giản hóa huấn luyện alignment
+- [LLM Red Teaming Step-by-Step Guide](https://www.confident-ai.com/blog/red-teaming-llms-a-step-by-step-guide) -- Hướng dẫn triển khai red-teaming thực tế
+- [NIST AI Risk Management Framework](https://www.nist.gov/artificial-intelligence/ai-risk-management-framework) -- Tiêu chuẩn an toàn AI của chính phủ Mỹ
+- [EU AI Act](https://artificialintelligenceact.eu/) -- Yêu cầu quy định châu Âu cho hệ thống AI
+- [Mechanistic Interpretability: MIT Technology Review 2026](https://www.technologyreview.com/2026/01/12/1130003/mechanistic-interpretability-ai-research-models-2026-breakthrough-technologies/) -- Tổng quan về lĩnh vực interpretability
+
+## Cheatsheet
+
+**Tham khảo nhanh các phương pháp Alignment:**
+- **RLHF/PPO**: SFT -> Reward Model -> PPO. Chất lượng tốt nhất, bộ nhớ 4x, kỹ thuật phức tạp
+- **DPO**: SFT -> Tối ưu trực tiếp trên cặp ưu tiên. Bộ nhớ 2x, ổn định, thực tế nhất
+- **RLAIF**: Thay annotator con người bằng AI. Rẻ hơn, chất lượng tương đương
+- **Constitutional AI**: Định nghĩa nguyên tắc -> mô hình tự phê bình -> RLAIF. Kiểm toán được, mở rộng được
+- **ORPO**: Như DPO nhưng không cần mô hình reference. Bộ nhớ 1x. Nhóm hạn chế tài nguyên
+- **KTO**: Hoạt động với phản hồi nhị phân (tốt/xấu) thay vì cặp ưu tiên
+
+**Các lớp an toàn trong sản xuất:**
+- Guardrails đầu vào: phát hiện injection, loại bỏ PII, lọc chủ đề
+- Cấp mô hình: huấn luyện alignment + system prompt
+- Guardrails đầu ra: phát hiện nội dung độc hại, kiểm tra sự thật, xác thực schema
+- Giám sát: ghi log mọi thứ, phát hiện bất thường, hàng đợi xem xét thủ công
+
+**Các danh mục tấn công Red-Teaming:**
+- Prompt injection (ghi đè system instructions)
+- Jailbreaking (nhập vai, đặt khung giả định)
+- Tấn công mã hóa (ROT13, Base64, Unicode)
+- Khai thác đa ngôn ngữ
+- Leo thang đa lượt (kỹ thuật GOAT, RedDebate)
+
+**Chỉ số chính:**
+- An toàn: tỷ lệ từ chối prompt có hại, tỷ lệ từ chối sai prompt vô hại
+- Guardrails: tỷ lệ chặn prompt injection (~82% với phòng thủ phân lớp), F1 phát hiện PII (~0.95)
+- Red-team: tỷ lệ phát hiện lỗ hổng, tỷ lệ hồi quy giữa các phiên bản
+
+**Heuristic quyết định -- Chọn phương pháp alignment nào?**
+- Tính toán hạn chế, alignment lần đầu -> DPO
+- Chỉ có dữ liệu phản hồi nhị phân -> KTO
+- Cần minh bạch/kiểm toán được -> Constitutional AI
+- Mô hình tiền tuyến, tài nguyên không giới hạn -> RLHF/PPO
+- Tinh chỉnh hạn chế bộ nhớ -> ORPO

@@ -1,0 +1,99 @@
+{
+  "nodes": [
+    { "id": "passive-income-digital-products", "label": "Passive Income\nDigital Products", "group": "core" },
+
+    { "id": "online-courses", "label": "Online Courses", "group": "product" },
+    { "id": "templates-downloads", "label": "Templates &\nDownloads", "group": "product" },
+    { "id": "micro-saas", "label": "Micro-SaaS", "group": "product" },
+
+    { "id": "video-modules", "label": "Video Modules", "group": "product" },
+    { "id": "cohort-based", "label": "Cohort-Based", "group": "product" },
+    { "id": "self-paced", "label": "Self-Paced", "group": "product" },
+
+    { "id": "code-boilerplates", "label": "Code Boilerplates", "group": "product" },
+    { "id": "notion-figma-templates", "label": "Notion/Figma\nTemplates", "group": "product" },
+    { "id": "spreadsheet-tools", "label": "Spreadsheet\nTools", "group": "product" },
+
+    { "id": "niche-focus", "label": "Niche Focus", "group": "product" },
+    { "id": "developer-tools", "label": "Developer Tools", "group": "product" },
+
+    { "id": "validation-first", "label": "Validation\nFirst", "group": "strategy" },
+    { "id": "portfolio-approach", "label": "Portfolio\nApproach", "group": "strategy" },
+    { "id": "build-in-public", "label": "Build in\nPublic", "group": "strategy" },
+    { "id": "5050-rule", "label": "50/50 Rule", "group": "strategy" },
+    { "id": "launch-strategy", "label": "Launch\nStrategy", "group": "strategy" },
+
+    { "id": "tiered-pricing", "label": "Tiered Pricing", "group": "pricing" },
+    { "id": "price-anchoring", "label": "Price Anchoring", "group": "pricing" },
+    { "id": "charm-pricing", "label": "Charm Pricing", "group": "pricing" },
+    { "id": "price-quality-signal", "label": "Price = Quality\nSignal", "group": "pricing" },
+    { "id": "decoy-effect", "label": "Decoy Effect", "group": "pricing" },
+
+    { "id": "seo-content", "label": "SEO / Content", "group": "distribution" },
+    { "id": "community-marketing", "label": "Community\nMarketing", "group": "distribution" },
+    { "id": "email-list", "label": "Email List", "group": "distribution" },
+    { "id": "product-hunt", "label": "Product Hunt", "group": "distribution" },
+    { "id": "social-media", "label": "Social Media", "group": "distribution" },
+    { "id": "paid-ads", "label": "Paid Ads", "group": "distribution" },
+
+    { "id": "teachable-podia", "label": "Teachable /\nPodia", "group": "distribution" },
+    { "id": "gumroad-lemonsqueezy", "label": "Gumroad /\nLemonsqueezy", "group": "distribution" },
+    { "id": "stripe-own-site", "label": "Stripe +\nOwn Site", "group": "distribution" },
+
+    { "id": "marc-lou", "label": "Marc Lou\n$83K/mo", "group": "example" },
+    { "id": "tony-dinh", "label": "Tony Dinh\n$45K/mo", "group": "example" },
+    { "id": "cory-zue", "label": "Cory Zue", "group": "example" },
+    { "id": "pieter-levels", "label": "Pieter Levels\n$2.8M/yr", "group": "example" },
+    { "id": "doggie-dashboard", "label": "DoggieDashboard\n$9K MRR", "group": "example" }
+  ],
+  "edges": [
+    { "source": "passive-income-digital-products", "target": "online-courses" },
+    { "source": "passive-income-digital-products", "target": "templates-downloads" },
+    { "source": "passive-income-digital-products", "target": "micro-saas" },
+
+    { "source": "online-courses", "target": "video-modules" },
+    { "source": "online-courses", "target": "cohort-based" },
+    { "source": "online-courses", "target": "self-paced" },
+
+    { "source": "templates-downloads", "target": "code-boilerplates" },
+    { "source": "templates-downloads", "target": "notion-figma-templates" },
+    { "source": "templates-downloads", "target": "spreadsheet-tools" },
+
+    { "source": "micro-saas", "target": "niche-focus" },
+    { "source": "micro-saas", "target": "developer-tools" },
+
+    { "source": "passive-income-digital-products", "target": "validation-first" },
+    { "source": "passive-income-digital-products", "target": "portfolio-approach" },
+    { "source": "portfolio-approach", "target": "build-in-public" },
+    { "source": "portfolio-approach", "target": "5050-rule" },
+    { "source": "portfolio-approach", "target": "launch-strategy" },
+
+    { "source": "passive-income-digital-products", "target": "tiered-pricing" },
+    { "source": "tiered-pricing", "target": "price-anchoring" },
+    { "source": "tiered-pricing", "target": "charm-pricing" },
+    { "source": "tiered-pricing", "target": "price-quality-signal" },
+    { "source": "tiered-pricing", "target": "decoy-effect" },
+
+    { "source": "passive-income-digital-products", "target": "seo-content" },
+    { "source": "seo-content", "target": "community-marketing" },
+    { "source": "seo-content", "target": "email-list" },
+    { "source": "seo-content", "target": "product-hunt" },
+    { "source": "seo-content", "target": "social-media" },
+    { "source": "seo-content", "target": "paid-ads" },
+
+    { "source": "online-courses", "target": "teachable-podia" },
+    { "source": "templates-downloads", "target": "gumroad-lemonsqueezy" },
+    { "source": "micro-saas", "target": "stripe-own-site" },
+
+    { "source": "online-courses", "target": "marc-lou" },
+    { "source": "templates-downloads", "target": "marc-lou" },
+    { "source": "micro-saas", "target": "tony-dinh" },
+    { "source": "templates-downloads", "target": "cory-zue" },
+    { "source": "micro-saas", "target": "pieter-levels" },
+    { "source": "micro-saas", "target": "doggie-dashboard" },
+
+    { "source": "build-in-public", "target": "social-media" },
+    { "source": "validation-first", "target": "launch-strategy" },
+    { "source": "email-list", "target": "launch-strategy" }
+  ]
+}

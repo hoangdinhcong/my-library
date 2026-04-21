@@ -1,0 +1,80 @@
+---
+title: "Stock Options & Equity Compensation Strategy — Lesson"
+topic: "stock-options-equity-compensation-strategy"
+domain: "personal-finance"
+---
+
+## Exercise 1: Equity Type Identification
+
+<Quiz question="You join a late-stage startup as a contractor (1099, not a W-2 employee). Which equity type can you NOT receive?">
+  <Option>NSOs</Option>
+  <Option correct>ISOs</Option>
+  <Option>RSUs</Option>
+  <Option>Phantom equity</Option>
+</Quiz>
+
+## Exercise 2: The December Exercise Trap
+
+<Quiz question="You have ISOs and are uncertain about your company's near-term stock direction. What is the best month to exercise?">
+  <Option correct>January — gives you up to 11 months to do a same-year disqualifying disposition if the stock drops</Option>
+  <Option>December — maximizes the time your options have been vesting before exercise</Option>
+  <Option>It does not matter — AMT exposure is the same regardless of exercise month</Option>
+  <Option>March — after tax season so you know your exact tax bracket</Option>
+</Quiz>
+
+## Exercise 3: 83(b) Deadline
+
+<Quiz question="You early-exercise ISOs on March 1st. What is the absolute latest date you can file your 83(b) election with the IRS?">
+  <Option>April 15th (tax day)</Option>
+  <Option correct>March 31st (30 calendar days from exercise)</Option>
+  <Option>March 30th (30 business days from exercise)</Option>
+  <Option>December 31st of the same tax year</Option>
+</Quiz>
+
+## Exercise 4: ESPP Lookback Calculation
+
+<Quiz question="Your ESPP has a 15% discount and a lookback provision. The stock was $100 at offering start and $80 at purchase date. What is your purchase price?">
+  <Option correct>$68.00 — 85% of the lower price ($80)</Option>
+  <Option>$85.00 — 85% of the offering start price ($100)</Option>
+  <Option>$80.00 — the purchase-date price; discount does not apply when stock drops</Option>
+  <Option>$76.50 — average of both prices minus 15%</Option>
+</Quiz>
+
+## Exercise 5: RSU Sell-at-Vest Decision
+
+<Scenario
+  title="RSU Vesting Decision"
+  context="Your RSUs just vested at a public company. You receive 500 shares at $60/share ($30,000 value). Your company stock has been up 30% this year. You are already in the 37% ordinary income bracket. What do you do?"
+>
+  <Decision>Hold all 500 shares — the stock is on a winning streak and you believe in the company's roadmap</Decision>
+  <Outcome>You are making an active investment decision to buy $30,000 of a single stock. You already paid ordinary income tax at vesting regardless. Your financial capital and human capital (career) are now doubly concentrated in one company. If the stock falls, you lose on both. This is rarely the optimal move.</Outcome>
+
+  <Decision>Sell all 500 shares at vesting and invest in a diversified index fund</Decision>
+  <Outcome>This is typically the recommended move. The tax event happened at vesting regardless of whether you sell. Holding after vesting is equivalent to receiving a cash bonus and choosing to invest it all in your employer's stock. Selling reduces single-stock concentration risk without creating any additional tax burden.</Outcome>
+
+  <Decision>Wait 1 year to get long-term capital gains treatment before selling</Decision>
+  <Outcome>This strategy has a hidden cost: you are holding a concentrated single-stock position for 12 months hoping the stock does not drop. Any gain from lower capital gains rates (from ~37% ordinary to ~20% LTCG) must outweigh the risk of the stock falling. For most employees without high conviction, the concentration risk outweighs the potential tax savings.</Outcome>
+</Scenario>
+
+## Exercise 6: ISO AMT Scenario
+
+<Scenario
+  title="ISO Exercise Decision Under AMT Pressure"
+  context="It is November. You have 20,000 vested ISOs with a $1 strike price. The current 409A FMV is $21/share. Your regular taxable income this year is $180,000 (single filer). The AMT exemption is $90,100. You need to decide whether to exercise all shares this year or wait."
+>
+  <Decision>Exercise all 20,000 ISOs in November (spread = $400,000)</Decision>
+  <Outcome>AMTI = $180,000 + $400,000 = $580,000. After $90,100 exemption: $489,900 taxable AMTI. Tentative minimum tax: roughly $130,000+. Regular tax on $180K: ~$38,000. AMT owed: roughly $92,000 in additional tax. You will owe this in April with no ability to undo it if the stock drops. This is a high-risk move without significant cash reserves.</Outcome>
+
+  <Decision>Exercise only enough ISOs to stay near the AMT crossover point this year, spread the rest into next year</Decision>
+  <Outcome>Calculate your AMT crossover: the spread amount where tentative minimum tax first exceeds your regular tax. For $180K income, this is roughly $120K-$140K of spread. Exercising ~7,000 shares ($140K spread) keeps you near the crossover with minimal AMT. You exercise the remaining 13,000 shares next year, limiting each year's AMT exposure. This is the recommended approach for large ISO positions.</Outcome>
+
+  <Decision>Wait until January of next year to exercise all shares</Decision>
+  <Outcome>Deferring to January resets your tax year, giving you 11 full months of optionality. If the stock drops in February, you can do a same-year disqualifying disposition (sell immediately) and eliminate the AMT event entirely — the spread becomes ordinary income instead. This buys maximum flexibility. The downside: the LTCG holding period clock starts later, and the 409A may increase before January if a new funding round closes.</Outcome>
+</Scenario>
+
+## Exercise 7: Teach-Back — 83(b) Election
+
+<TeachBack
+  concept="83(b) Election"
+  referenceAnswer="The 83(b) election is filed with the IRS within 30 days of exercising unvested stock (or receiving restricted stock). It elects to be taxed on the stock's current value NOW rather than at each future vesting date. For an early-stage startup where FMV equals the strike price at exercise, this means paying tax on zero spread today. All future appreciation is then taxed as long-term capital gains (at 15-20%) when sold, rather than as ordinary income (up to 37%) at each vest. The 30-day deadline is absolute — missing it by even one day permanently eliminates this option. Send via certified mail and keep the postmark proof."
+/>

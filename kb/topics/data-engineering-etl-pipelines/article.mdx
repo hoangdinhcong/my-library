@@ -1,0 +1,327 @@
+---
+title: "Data Engineering — ETL/ELT Pipelines & Modern Data Stack"
+domain: "devops"
+tags: [data-engineering, etl, elt, data-pipeline, airflow, dbt, data-warehouse, kafka, data-quality]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://www.getdbt.com/blog/etl-tools-data-pipeline-architecture"
+  - "https://www.montecarlodata.com/blog-what-is-data-observability/"
+  - "https://www.alation.com/blog/modern-data-stack-explained/"
+  - "https://flink.apache.org/2025/11/11/from-stream-to-lakehouse-kafka-ingestion-with-the-flink-dynamic-iceberg-sink/"
+  - "https://www.zenml.io/blog/orchestration-showdown-dagster-vs-prefect-vs-airflow"
+  - "https://www.hopsworks.ai/dictionary/feature-store"
+connections:
+  - "event-driven-architecture-message-queues"
+  - "database-scaling-sharding-replication"
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ai-agents-agentic-workflows"
+status: "draft"
+---
+
+## Overview
+
+Data engineering is the discipline of designing, building, and maintaining systems that collect, store, and transform raw data into usable formats for analytics, reporting, and machine learning. At its core, data engineering answers the question: how do you reliably move data from where it is produced to where it is consumed, transforming it along the way so it is clean, consistent, and timely?
+
+The **modern data stack** refers to a cloud-native, modular architecture where best-of-breed tools handle specific concerns — ingestion (Fivetran, Airbyte), storage (Snowflake, BigQuery, Databricks), transformation (dbt), orchestration (Airflow, Dagster, Prefect), and observability (Monte Carlo, Great Expectations). This replaces the monolithic ETL platforms of the past (Informatica, SSIS) with composable, API-driven tools that scale compute and storage independently.
+
+Understanding data engineering matters for any senior engineer because virtually every production system generates data that feeds dashboards, ML models, or business decisions. Whether you are building event-driven microservices, designing APIs, or running ML pipelines, the data engineering layer sits between your operational systems and the analytical/AI layer that derives value from that data.
+
+## Core Concepts
+
+### ETL vs ELT
+
+**ETL (Extract, Transform, Load)** is the traditional pattern: data is extracted from sources, transformed in a separate processing layer (often a dedicated ETL server), and then loaded into a target data warehouse. This was necessary when warehouses had limited compute and storage was expensive — you had to clean and reduce data before loading it.
+
+**ELT (Extract, Load, Transform)** is the modern default. Raw data is extracted and loaded into a cloud warehouse first, then transformed in-place using the warehouse's own compute power. This works because cloud warehouses (Snowflake, BigQuery, Redshift) offer virtually unlimited compute on demand.
+
+<WhyPrompt
+  question="Why did the industry shift from ETL to ELT? What changed to make ELT viable?"
+  answer="Cloud warehouses (Snowflake, BigQuery, Redshift) made compute elastic and cheap. Previously, warehouses had fixed, expensive compute so you had to minimize data volume before loading. Now you can load raw data and scale compute on demand for transformations. ELT also preserves raw data, enabling schema-on-read and re-processing when requirements change."
+/>
+
+<CompareTable
+  items={["ETL", "ELT"]}
+  dimensions={["Transform location", "Data availability", "Raw data retention", "Compute scaling", "Flexibility", "Best for"]}
+  data={[
+    ["Staging server", "Inside warehouse"],
+    ["After transform completes", "Immediately after load"],
+    ["Often lost", "Preserved in warehouse"],
+    ["Limited by ETL server", "Elastic warehouse compute"],
+    ["Fixed schemas upfront", "Schema-on-read, iterate later"],
+    ["Compliance, PII masking", "Analytics, ML, exploration"]
+  ]}
+/>
+
+**When ETL still wins**: PII/GDPR compliance (must mask before loading), bandwidth-constrained environments, or when you need to reduce volume before loading into a cost-sensitive target.
+
+### Data Warehouses vs Data Lakes vs Lakehouses
+
+**Data Warehouse** (Snowflake, BigQuery, Redshift): Structured, columnar storage optimized for SQL analytics. Schema-on-write. Fast queries on structured data. Expensive at petabyte scale.
+
+**Data Lake** (S3, GCS, ADLS): Raw storage for any data format — structured, semi-structured, unstructured. Schema-on-read. Cheap storage. Historically suffered from becoming "data swamps" without governance.
+
+**Data Lakehouse** (Databricks/Delta Lake, Apache Iceberg, Apache Hudi): Combines the best of both — cheap object storage with ACID transactions, schema enforcement, and time-travel. Open table formats (Iceberg, Delta Lake) add warehouse-like reliability to lake storage.
+
+```
+Data Lake (cheap, flexible, messy)
+    + ACID transactions
+    + Schema enforcement
+    + Time travel
+    + Partition evolution
+    = Data Lakehouse
+```
+
+**Apache Iceberg** has emerged as the leading open table format as of 2025-2026, with native support from Snowflake, Databricks, AWS, Dremio, and Flink. It provides hidden partitioning, schema evolution, and snapshot isolation without vendor lock-in.
+
+### Ingestion Patterns
+
+**Batch ingestion**: Periodic extraction on a schedule (hourly, daily). Tools: Airbyte, Fivetran, custom scripts. Good for: analytics workloads, cost control, when latency of hours is acceptable.
+
+**Streaming ingestion**: Continuous real-time data flow. Tools: Kafka, Kafka Connect, AWS Kinesis, Pub/Sub. Good for: real-time dashboards, fraud detection, operational monitoring.
+
+**Change Data Capture (CDC)**: Captures row-level changes from source databases in real-time. Tools: Debezium (open-source, Kafka-based), Fivetran CDC, AWS DMS. CDC enables near-real-time replication without full-table scans.
+
+**Micro-batch**: A hybrid — frequent small batches (every 1-15 minutes). Spark Structured Streaming and Flink can operate in this mode. Simpler than true streaming with lower latency than hourly batch.
+
+<Diagram
+  title="Ingestion Pattern Spectrum"
+  steps={[
+    "Batch (hourly/daily) — Airbyte, Fivetran",
+    "Micro-batch (1–15 min) — Spark Structured Streaming",
+    "CDC (near-real-time) — Debezium + Kafka",
+    "Streaming (continuous) — Kafka + Flink"
+  ]}
+/>
+
+## How It Works
+
+### Modern ELT Pipeline Architecture
+
+A typical modern ELT pipeline flows through these stages:
+
+```
+Sources              Ingestion          Storage           Transform         Serve
+┌──────────┐        ┌──────────┐       ┌──────────┐     ┌──────────┐    ┌──────────┐
+│ Postgres │──CDC──→│          │       │          │     │          │    │ BI Tools │
+│ APIs     │──API──→│ Airbyte/ │──────→│ Snowflake│────→│   dbt    │───→│ Looker   │
+│ S3 files │──bulk─→│ Fivetran │       │ BigQuery │     │ (SQL)    │    │ ML/AI    │
+│ Kafka    │──stream│          │       │ Databricks│    │          │    │ Reverse  │
+│ Events   │───────→│          │       │          │     │          │    │ ETL      │
+└──────────┘        └──────────┘       └──────────┘     └──────────┘    └──────────┘
+                         │                  │                │                │
+                         └──────────────────┴────────────────┘                │
+                                    Orchestrated by Airflow/Dagster           │
+                                                                              │
+                              Monitored by Monte Carlo / Great Expectations ──┘
+```
+
+### dbt (Data Build Tool)
+
+dbt is the standard tool for the "T" in ELT. It lets you write transformations as SQL SELECT statements, organized as models, with software engineering best practices built in:
+
+- **Models**: SQL files that define transformations. Each model is a SELECT that dbt materializes as a table or view.
+- **Materializations**: `view` (lightweight), `table` (full rebuild), `incremental` (append/merge new rows), `ephemeral` (CTE, not materialized).
+- **Testing**: Built-in tests for uniqueness, not-null, referential integrity, accepted values. Custom tests via SQL.
+- **Documentation**: Auto-generated from YAML, creates a browsable data catalog.
+- **Lineage**: DAG of model dependencies, visualized in dbt docs.
+
+```sql
+-- models/marts/core/fct_orders.sql
+{{ config(materialized='incremental', unique_key='order_id') }}
+
+SELECT
+    o.order_id,
+    o.customer_id,
+    o.order_date,
+    SUM(oi.quantity * oi.unit_price) AS order_total,
+    COUNT(oi.item_id) AS item_count
+FROM {{ ref('stg_orders') }} o
+JOIN {{ ref('stg_order_items') }} oi ON o.order_id = oi.order_id
+{% if is_incremental() %}
+WHERE o.order_date > (SELECT MAX(order_date) FROM {{ this }})
+{% endif %}
+GROUP BY 1, 2, 3
+```
+
+**dbt project structure convention**:
+```
+models/
+  staging/          -- 1:1 with source tables, light cleaning
+    stg_orders.sql
+    stg_customers.sql
+  intermediate/     -- business logic joins
+    int_order_enriched.sql
+  marts/            -- final consumption layer
+    core/
+      fct_orders.sql
+      dim_customers.sql
+```
+
+### Orchestration: Airflow vs Dagster vs Prefect
+
+**Apache Airflow** (most widely adopted, 80k+ organizations):
+- DAGs defined in Python, task-centric model
+- Airflow 3.0 (April 2025): improved UI, better scaling, Cosmos for dbt integration
+- Strengths: massive ecosystem, proven at scale, 30%+ users now use it for MLOps
+- Weakness: local dev experience, complex setup, DAG serialization quirks
+
+**Dagster** (asset-centric, modern design):
+- Organizes pipelines around data assets (tables, ML models) rather than tasks
+- Software-defined assets with built-in typing, testing, and lineage
+- Components framework (GA Oct 2025): standardized building blocks
+- Strengths: best local dev, asset lineage, integrated IO managers
+- Weakness: smaller ecosystem, steeper learning curve for Airflow veterans
+
+**Prefect** (developer-friendly, Python-first):
+- Decorators-based API — `@flow` and `@task` on regular Python functions
+- Excellent for dynamic, event-driven workflows
+- Strong hybrid/self-serve model
+- Strengths: simplest API, great for Python-heavy teams, good error handling
+- Weakness: less mature ecosystem, cloud-centric model
+
+**Decision framework**:
+- Existing Airflow DAGs or large team? Stay with **Airflow**.
+- Greenfield project, want asset lineage and testing? Choose **Dagster**.
+- Python-heavy team, dynamic workflows, quick setup? Choose **Prefect**.
+
+<Quiz question="A new greenfield data platform needs strong asset lineage, integrated testing, and the best local development experience. Which orchestrator fits best?">
+  <Option>Airflow — it has the largest ecosystem and community</Option>
+  <Option correct>Dagster — asset-centric model with built-in lineage and testing</Option>
+  <Option>Prefect — decorator-based API is simplest to learn</Option>
+  <Option>Kafka — handles real-time event orchestration natively</Option>
+</Quiz>
+
+### Streaming: Kafka + Flink
+
+**Apache Kafka** serves as the central nervous system for real-time data. It is a distributed event log that decouples producers from consumers with durable, replayable message streams.
+
+**Apache Flink** provides stateful stream processing — windowing, joins, aggregations, and complex event processing over Kafka streams. Flink can write directly to Iceberg tables via the Dynamic Iceberg Sink, enabling unified batch and streaming lakehouse architectures.
+
+```
+Producers → Kafka Topics → Flink (process) → Iceberg Tables / Warehouse
+                ↓
+          Kafka Connect → Direct load to warehouse (simpler path)
+```
+
+**Kafka + Flink + Iceberg** is the emerging stack for streaming lakehouses, replacing the older Lambda architecture (separate batch and speed layers) with a unified approach.
+
+## Practical Applications
+
+### Pattern 1: Analytics ELT Pipeline
+**Stack**: Airbyte + Snowflake + dbt + Airflow + Looker
+**Flow**: Airbyte syncs data from Postgres, Stripe, Salesforce into Snowflake raw layer. dbt transforms through staging → intermediate → marts. Airflow orchestrates daily runs. Looker connects to mart tables.
+
+### Pattern 2: Real-Time Events Pipeline
+**Stack**: Kafka + Flink + Iceberg + Trino
+**Flow**: Application events stream to Kafka. Flink processes, enriches, and writes to Iceberg tables on S3. Trino provides SQL query layer for both real-time and historical data.
+
+### Pattern 3: ML Feature Pipeline
+**Stack**: Kafka + Flink + Feature Store (Feast/Tecton) + Snowflake
+**Flow**: Raw events flow through Kafka. Flink computes streaming features (e.g., rolling 1-hour purchase count). Features land in an online store (Redis/DynamoDB) for serving and an offline store (Snowflake/S3) for training. This decouples feature engineering from model training.
+
+### Pattern 4: Reverse ETL
+**Stack**: Census/Hightouch + Snowflake + Salesforce/HubSpot
+**Flow**: Analytics models in Snowflake (e.g., customer health scores computed by dbt) are synced back to operational tools like Salesforce, enabling data-driven actions in business workflows.
+
+## Key Trade-offs
+
+### ELT Advantages
+- Faster iteration: load once, transform many ways
+- Raw data preservation: reprocess when requirements change
+- Leverage warehouse compute elasticity
+- dbt makes transformations testable and version-controlled
+
+### ELT Disadvantages
+- Higher warehouse compute costs if transformations are inefficient
+- Raw data in warehouse may raise compliance concerns (PII)
+- Debugging distributed ELT (ingestion + transform + serve) harder than monolithic ETL
+
+### Warehouse vs Lakehouse
+
+<CompareTable
+  items={["Warehouse (Snowflake/BQ)", "Lakehouse (Iceberg/Delta)"]}
+  dimensions={["Query performance", "Cost at scale", "Data formats", "Vendor lock-in", "Streaming support", "ML workload support"]}
+  data={[
+    ["Excellent, optimized", "Good, improving rapidly"],
+    ["Expensive compute", "Cheap storage, flexible compute"],
+    ["Proprietary internal", "Open (Parquet + metadata)"],
+    ["High", "Low (open table formats)"],
+    ["Limited", "Native (Flink + Iceberg)"],
+    ["SQL-centric", "Native Python/Spark"]
+  ]}
+/>
+
+### Orchestrator Trade-offs
+- **Airflow**: most hiring demand, largest community, but heavier ops burden
+- **Dagster**: best DX for new projects, but smaller talent pool
+- **Prefect**: fastest to prototype, but less battle-tested at extreme scale
+
+## Data Quality & Observability
+
+Data quality has five pillars: **freshness** (is data arriving on time?), **volume** (expected row counts?), **distribution** (values within expected ranges?), **schema** (columns unchanged?), and **lineage** (where did this data come from?).
+
+**Testing approaches** (layered):
+1. **dbt tests**: Schema tests (unique, not_null, accepted_values, relationships) run as part of the transform step
+2. **Great Expectations**: Programmatic data assertions, open-source, integrates into pipelines
+3. **Monte Carlo**: ML-powered anomaly detection, automated monitoring across the full stack
+4. **Soda**: Declarative data quality checks in YAML
+
+**Data contracts**: An emerging practice where upstream producers agree to a schema, SLA, and quality guarantees — shifting data quality left to the source rather than catching issues downstream.
+
+## Data Engineering for AI/ML
+
+The data engineering layer is critical infrastructure for ML systems:
+
+- **Feature stores** (Feast, Tecton, Hopsworks): Centralized repositories of ML features with dual storage — offline (columnar, for training) and online (low-latency, for serving). Eliminates training-serving skew.
+- **FTI architecture**: Decompose ML systems into **Feature pipelines** (data engineers), **Training pipelines** (data scientists), and **Inference pipelines** (ML engineers). Each pipeline is independently developed, tested, and deployed.
+- **Vector pipelines**: For RAG and embedding-based AI, data engineering includes chunking documents, generating embeddings, and loading vector databases — essentially a specialized ELT pipeline.
+
+## Further Reading
+
+- [How ETL tools fit into modern data pipeline architecture — dbt Labs](https://www.getdbt.com/blog/etl-tools-data-pipeline-architecture)
+- [What Is Data Observability? — Monte Carlo](https://www.montecarlodata.com/blog-what-is-data-observability/)
+- [Modern Data Stack 2026 — Alation](https://www.alation.com/blog/modern-data-stack-explained/)
+- [Apache Flink Dynamic Iceberg Sink](https://flink.apache.org/2025/11/11/from-stream-to-lakehouse-kafka-ingestion-with-the-flink-dynamic-iceberg-sink/)
+- [Orchestration Showdown: Dagster vs Prefect vs Airflow — ZenML](https://www.zenml.io/blog/orchestration-showdown-dagster-vs-prefect-vs-airflow)
+- [Feature Store Definitive Guide — Hopsworks](https://www.hopsworks.ai/dictionary/feature-store)
+- [Streaming Data Lakehouse with Kafka, Flink, and Iceberg](https://www.arecadata.com/streaming-data-lake-foundations-with-kafka-flink-and-iceberg/)
+- [Airflow vs Dagster vs Prefect 2026](https://bix-tech.com/airflow-vs-dagster-vs-prefect-which-workflow-orchestrator-should-you-choose-in-2026/)
+
+## Cheatsheet
+
+**ETL vs ELT**:
+- ETL: Transform before load (legacy, compliance). ELT: Load then transform (modern default)
+- ELT wins when warehouse compute is elastic and you want raw data preservation
+
+**Modern Data Stack layers**:
+- Ingest: Airbyte, Fivetran, Kafka, Debezium (CDC)
+- Store: Snowflake, BigQuery, Redshift, Databricks, Iceberg on S3
+- Transform: dbt (SQL), Spark (Python/Scala)
+- Orchestrate: Airflow (battle-tested), Dagster (asset-centric), Prefect (Python-first)
+- Serve: Looker, Metabase, Reverse ETL (Census, Hightouch)
+- Observe: Monte Carlo, Great Expectations, Soda, dbt tests
+
+**dbt key commands**:
+- `dbt run` — execute models
+- `dbt test` — run data tests
+- `dbt build` — run + test in dependency order
+- `dbt docs generate && dbt docs serve` — generate and view documentation
+
+**dbt materializations**: view (default, lightweight) | table (full rebuild) | incremental (append new) | ephemeral (CTE)
+
+**Data quality 5 pillars**: Freshness, Volume, Distribution, Schema, Lineage
+
+**Orchestrator quick pick**:
+- Existing + large team → Airflow
+- Greenfield + asset lineage → Dagster
+- Fast prototype + Python-heavy → Prefect
+
+**Streaming stack**: Kafka (transport) + Flink (process) + Iceberg (store) = unified batch+streaming
+
+**Table format comparison**: Iceberg (most open, broadest adoption 2025+), Delta Lake (Databricks ecosystem), Hudi (Uber origin, CDC-optimized)
+
+**Feature store dual storage**: Offline store (S3/warehouse, training) + Online store (Redis/DynamoDB, serving)
+
+**CDC**: Change Data Capture — capture row-level DB changes without full-table scans. Debezium is the open-source standard.

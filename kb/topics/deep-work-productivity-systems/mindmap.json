@@ -1,0 +1,105 @@
+{
+  "nodes": [
+    { "id": "deep-work-productivity", "label": "Deep Work & Productivity", "group": "core" },
+
+    { "id": "deep-work-theory", "label": "Deep Work Theory", "group": "core" },
+    { "id": "attention-residue", "label": "Attention Residue", "group": "core" },
+    { "id": "context-switching-cost", "label": "Context Switching Cost", "group": "core" },
+    { "id": "deep-vs-shallow-work", "label": "Deep vs Shallow Work", "group": "core" },
+
+    { "id": "time-blocking", "label": "Time Blocking", "group": "scheduling" },
+    { "id": "four-philosophies", "label": "Four Philosophies", "group": "scheduling" },
+    { "id": "maker-vs-manager", "label": "Maker vs Manager", "group": "scheduling" },
+    { "id": "shutdown-ritual", "label": "Shutdown Ritual", "group": "scheduling" },
+    { "id": "weekly-review", "label": "Weekly Review", "group": "scheduling" },
+
+    { "id": "energy-management", "label": "Energy Management", "group": "focus" },
+    { "id": "ultradian-rhythms", "label": "Ultradian Rhythms", "group": "focus" },
+    { "id": "flowtime-technique", "label": "Flowtime Technique", "group": "focus" },
+    { "id": "pomodoro", "label": "Pomodoro", "group": "focus" },
+    { "id": "attention-stack", "label": "Attention Stack", "group": "focus" },
+    { "id": "chronotype", "label": "Chronotype", "group": "focus" },
+
+    { "id": "gtd", "label": "GTD", "group": "tasks" },
+    { "id": "para-method", "label": "PARA Method", "group": "tasks" },
+    { "id": "eisenhower-matrix", "label": "Eisenhower Matrix", "group": "tasks" },
+    { "id": "mits", "label": "MITs", "group": "tasks" },
+    { "id": "two-minute-rule", "label": "2-Minute Rule", "group": "tasks" },
+
+    { "id": "atomic-habits", "label": "Atomic Habits", "group": "habits" },
+    { "id": "identity-based-habits", "label": "Identity-Based Habits", "group": "habits" },
+    { "id": "implementation-intentions", "label": "Implementation Intentions", "group": "habits" },
+    { "id": "habit-stacking", "label": "Habit Stacking", "group": "habits" },
+    { "id": "environment-design", "label": "Environment Design", "group": "habits" },
+    { "id": "batching", "label": "Batching", "group": "habits" },
+
+    { "id": "burnout-prevention", "label": "Burnout Prevention", "group": "recovery" },
+    { "id": "productive-meditation", "label": "Productive Meditation", "group": "recovery" },
+    { "id": "deliberate-rest", "label": "Deliberate Rest", "group": "recovery" },
+    { "id": "boredom-tolerance", "label": "Boredom Tolerance", "group": "recovery" },
+    { "id": "nature-exposure", "label": "Nature Exposure", "group": "recovery" },
+
+    { "id": "ai-augmented-productivity", "label": "AI-Augmented Productivity", "group": "ai" },
+    { "id": "ai-shallow-work", "label": "AI for Shallow Work", "group": "ai" },
+    { "id": "ai-deep-amplification", "label": "AI for Deep Work", "group": "ai" },
+    { "id": "knowledge-work-metrics", "label": "Knowledge Work Metrics", "group": "ai" }
+  ],
+  "edges": [
+    { "source": "deep-work-productivity", "target": "deep-work-theory" },
+    { "source": "deep-work-productivity", "target": "time-blocking" },
+    { "source": "deep-work-productivity", "target": "energy-management" },
+    { "source": "deep-work-productivity", "target": "gtd" },
+    { "source": "deep-work-productivity", "target": "atomic-habits" },
+    { "source": "deep-work-productivity", "target": "burnout-prevention" },
+    { "source": "deep-work-productivity", "target": "ai-augmented-productivity" },
+
+    { "source": "deep-work-theory", "target": "attention-residue" },
+    { "source": "deep-work-theory", "target": "context-switching-cost" },
+    { "source": "deep-work-theory", "target": "deep-vs-shallow-work" },
+    { "source": "attention-residue", "target": "context-switching-cost" },
+
+    { "source": "time-blocking", "target": "four-philosophies" },
+    { "source": "time-blocking", "target": "maker-vs-manager" },
+    { "source": "time-blocking", "target": "shutdown-ritual" },
+    { "source": "time-blocking", "target": "weekly-review" },
+    { "source": "shutdown-ritual", "target": "deliberate-rest" },
+    { "source": "maker-vs-manager", "target": "batching" },
+
+    { "source": "energy-management", "target": "ultradian-rhythms" },
+    { "source": "energy-management", "target": "chronotype" },
+    { "source": "ultradian-rhythms", "target": "flowtime-technique" },
+    { "source": "flowtime-technique", "target": "pomodoro" },
+    { "source": "energy-management", "target": "attention-stack" },
+    { "source": "attention-stack", "target": "environment-design" },
+
+    { "source": "gtd", "target": "para-method" },
+    { "source": "gtd", "target": "two-minute-rule" },
+    { "source": "gtd", "target": "weekly-review" },
+    { "source": "eisenhower-matrix", "target": "mits" },
+    { "source": "gtd", "target": "eisenhower-matrix" },
+
+    { "source": "atomic-habits", "target": "identity-based-habits" },
+    { "source": "atomic-habits", "target": "implementation-intentions" },
+    { "source": "atomic-habits", "target": "habit-stacking" },
+    { "source": "atomic-habits", "target": "environment-design" },
+    { "source": "atomic-habits", "target": "batching" },
+    { "source": "identity-based-habits", "target": "implementation-intentions" },
+
+    { "source": "burnout-prevention", "target": "productive-meditation" },
+    { "source": "burnout-prevention", "target": "deliberate-rest" },
+    { "source": "burnout-prevention", "target": "boredom-tolerance" },
+    { "source": "burnout-prevention", "target": "nature-exposure" },
+    { "source": "deliberate-rest", "target": "shutdown-ritual" },
+
+    { "source": "ai-augmented-productivity", "target": "ai-shallow-work" },
+    { "source": "ai-augmented-productivity", "target": "ai-deep-amplification" },
+    { "source": "ai-augmented-productivity", "target": "knowledge-work-metrics" },
+
+    { "source": "context-switching-cost", "target": "batching" },
+    { "source": "ultradian-rhythms", "target": "time-blocking" },
+    { "source": "mits", "target": "time-blocking" },
+    { "source": "knowledge-work-metrics", "target": "weekly-review" },
+    { "source": "burnout-prevention", "target": "energy-management" },
+    { "source": "ai-shallow-work", "target": "batching" }
+  ]
+}

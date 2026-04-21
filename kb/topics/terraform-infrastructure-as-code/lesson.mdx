@@ -1,0 +1,101 @@
+---
+title: "Terraform & IaC — Interactive Lesson"
+topic: "terraform-infrastructure-as-code"
+domain: "devops"
+---
+
+## Exercise 1: Terraform Workflow Order
+
+Understanding the correct sequence of Terraform commands is foundational. Each step has a distinct purpose and must be run in the right order.
+
+<Quiz question="You just cloned a Terraform repository that uses an S3 backend. What is the correct first command to run?">
+  <Option correct>terraform init</Option>
+  <Option>terraform plan</Option>
+  <Option>terraform validate</Option>
+  <Option>terraform apply</Option>
+</Quiz>
+
+---
+
+## Exercise 2: Resource vs Data Source
+
+Terraform distinguishes between resources it manages (full lifecycle) and data sources it only reads (existing infrastructure).
+
+<Quiz question="Your team already has an existing VPC created by another team. You want to place your EC2 instance in it without Terraform managing the VPC. Which block type should you use?">
+  <Option>resource "aws_vpc"</Option>
+  <Option correct>data "aws_vpc"</Option>
+  <Option>module "vpc"</Option>
+  <Option>import "aws_vpc"</Option>
+</Quiz>
+
+---
+
+## Exercise 3: State Locking Decision
+
+You are setting up a Terraform backend for a team of 6 engineers who will all run `terraform apply` from their laptops and from CI/CD. A colleague suggests storing state in a shared Git repo.
+
+<Scenario
+  title="Choosing a State Backend Strategy"
+  context="Your team currently stores terraform.tfstate in a private Git repository. Two engineers merged conflicting changes last week, corrupting the state file. You need to propose a better approach."
+>
+  <Decision text="Keep state in Git but add a pre-commit hook that blocks concurrent applies">
+    <Outcome type="negative">Git hooks only run locally and can be bypassed. CI/CD pipelines would still have no locking mechanism. State file also exposes secrets in version history.</Outcome>
+  </Decision>
+  <Decision text="Use S3 backend with native locking (use_lockfile = true) and encryption enabled">
+    <Outcome type="positive">S3 provides durable storage, versioning for recovery, encryption at rest, and native locking (Terraform 1.10+) prevents concurrent applies. This is the correct production approach.</Outcome>
+  </Decision>
+  <Decision text="Use Terraform Cloud free tier for remote state and locking">
+    <Outcome type="positive">Terraform Cloud handles state storage, locking, and history automatically. Good option if you want managed infrastructure. Locking is automatic and transparent to the team.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 4: for_each vs count
+
+Choosing the right iteration mechanism avoids painful destroy/recreate cycles in production.
+
+<Quiz question="You have an aws_iam_user resource using count with a list of 5 usernames. You remove the username at index 2. What will Terraform do?">
+  <Option>Delete only the IAM user at index 2</Option>
+  <Option correct>Delete the user at index 2 and destroy/recreate users at indices 3 and 4 with shifted indices</Option>
+  <Option>Terraform will error because you cannot remove from the middle of a count list</Option>
+  <Option>Do nothing — Terraform tracks users by value, not index</Option>
+</Quiz>
+
+---
+
+## Exercise 5: Security Misconfiguration Scenario
+
+An engineer on your team writes the following Terraform to expose a web server:
+
+```hcl
+resource "aws_security_group_rule" "allow_all" {
+  type        = "ingress"
+  from_port   = 0
+  to_port     = 65535
+  protocol    = "tcp"
+  cidr_blocks = ["0.0.0.0/0"]
+  security_group_id = aws_security_group.web.id
+}
+```
+
+<Scenario
+  title="Reviewing a Security Group Terraform Change"
+  context="This change is in a PR. You are the reviewer. The engineer says they need port 443 and 80 open to the internet for the web server."
+>
+  <Decision text="Approve — the engineer knows what ports they need and the internet needs to reach the server">
+    <Outcome type="negative">Opening all 65535 ports exposes internal services like SSH (22), databases (5432, 3306), and admin UIs. This is a critical misconfiguration that would be flagged by checkov and tfsec. Always allow only the specific ports required.</Outcome>
+  </Decision>
+  <Decision text="Block and request separate rules for port 80 and 443 only, with a note to run checkov in CI">
+    <Outcome type="positive">Correct. Principle of least privilege means only opening required ports. You should also suggest adding checkov to the CI pipeline so this class of misconfiguration is caught automatically before it reaches PR review.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## TeachBack: Terraform State
+
+<TeachBack
+  concept="Terraform State File"
+  referenceAnswer="The state file (terraform.tfstate) is Terraform's memory — it maps each HCL resource (e.g., aws_instance.ml_training) to its real cloud resource ID (e.g., i-0abc123def456). Terraform needs this because cloud APIs don't expose a diff endpoint. Without state, Terraform can't detect renames, compute minimal diffs, or know which resources it owns. In production, state must be stored in a remote backend (S3, Terraform Cloud) with encryption at rest and locking enabled to prevent corruption from concurrent applies. State files contain secrets (passwords, keys) and must never be committed to Git."
+/>

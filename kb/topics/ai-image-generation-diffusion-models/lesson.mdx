@@ -1,0 +1,159 @@
+---
+title: "AI Image Generation & Diffusion Models - Exercises"
+topic: "ai-image-generation-diffusion-models"
+domain: "ai-engineering"
+---
+
+An interactive walkthrough of how diffusion models work — from the math to the tools. Work through each exercise to test your understanding.
+
+## The Diffusion Process
+
+The forward process gradually adds Gaussian noise to an image across timesteps controlled by a schedule `beta_t`. The critical trick: we can jump directly to any timestep `t` without computing all intermediate steps, using the cumulative formula `x_t = sqrt(alpha_bar_t) * x_0 + sqrt(1 - alpha_bar_t) * noise`. This makes training efficient — sample a random `t`, compute `x_t` in one step, and train the model to predict what noise was added.
+
+The reverse process is the model's job: given a noisy image at timestep `t`, predict and subtract the noise, iteratively denoising from pure noise back to a clean image.
+
+<Quiz question="Why can diffusion models jump directly to any timestep t during training instead of computing all previous steps?">
+  <Option>The noise at each step is deterministic, so all intermediate values can be precomputed</Option>
+  <Option correct>The cumulative formula x_t = sqrt(alpha_bar_t)*x_0 + sqrt(1-alpha_bar_t)*noise lets you compute x_t directly from x_0 and a single noise sample</Option>
+  <Option>The model memorizes noise patterns during pre-training</Option>
+  <Option>Each step uses independent noise, so ordering does not matter</Option>
+</Quiz>
+
+**Key insight:** The reparameterization trick collapses the entire Markov chain into a single closed-form expression. This is what makes diffusion training scalable — without it, you would need to run the forward chain sequentially for every training sample.
+
+## Stable Diffusion Architecture
+
+The three components of Stable Diffusion's inference pipeline:
+
+- **VAE** — Compresses 512x512 pixel images into a compact 64x64x4 latent representation. Diffusion happens in this latent space, not pixel space, which is ~8x cheaper.
+- **U-Net** — The denoiser. Encoder-decoder with skip connections and cross-attention layers that let image features attend to text embeddings at each resolution.
+- **CLIP** — Frozen text encoder that translates your prompt into numerical embeddings the U-Net can condition on.
+
+<Quiz question="What is the primary reason Stable Diffusion operates in latent space rather than directly on pixels?">
+  <Option>Latent space produces higher resolution outputs</Option>
+  <Option>CLIP embeddings are only compatible with latent representations</Option>
+  <Option correct>The latent space is ~64x smaller, making diffusion steps far cheaper to compute while preserving semantic content</Option>
+  <Option>U-Net architectures cannot accept pixel-space inputs</Option>
+</Quiz>
+
+**Key insight:** The VAE encoder/decoder is a one-time cost at the start and end of generation. The expensive iterative denoising (50-100 steps) runs in the tiny latent space, which is why latent diffusion models are practical on consumer hardware.
+
+## Model Evolution: SD 1.5 to Flux
+
+| Model | Architecture | Text Encoders | Params | VRAM | Strength |
+|-------|-------------|---------------|--------|------|----------|
+| SD 1.5 | U-Net | CLIP ViT-L | 860M | 4GB | Huge ecosystem |
+| SDXL | U-Net | CLIP ViT-L + OpenCLIP bigG | 2.6B | 8GB | Speed + LoRA variety |
+| SD3 | MMDiT | CLIP + OpenCLIP + T5-XXL | ~2B | 12GB | Prompt adherence |
+| Flux.1 Dev | Hybrid DiT | CLIP + T5-XXL | 11.9B | 24GB | Photorealism + text |
+| Flux Schnell | Hybrid DiT | CLIP + T5-XXL | 11.9B | 24GB | 4-8 step speed |
+
+The major shift is U-Net to DiT (Diffusion Transformer). Transformers scale more predictably and handle multimodal input more naturally. Flux also uses rectified flow — training with straight-line paths from noise to data — enabling accurate generation in far fewer sampling steps.
+
+<Quiz question="You need to generate images with accurate rendered text (e.g., book covers, landing page copy) and you have a 24GB GPU. Which model is the best fit?">
+  <Option>SDXL — largest LoRA ecosystem means more style options</Option>
+  <Option>SD3 — uses the most text encoders so it handles prompts best</Option>
+  <Option correct>Flux.1 Dev — T5-XXL encoder with 11.9B parameters gives the strongest text-rendering capability</Option>
+  <Option>SD 1.5 — most battle-tested, fewest surprises</Option>
+</Quiz>
+
+**Key insight:** T5-XXL is a language model encoder, not just a vision-language model. It understands text semantics at a deeper level than CLIP alone, which is why Flux models dramatically outperform earlier ones on prompts that require correct spelling and layout.
+
+## Control Techniques: LoRA and ControlNet
+
+**LoRA** injects small trainable rank-decomposition matrices into the model's attention layers. Instead of fine-tuning all ~2.6B parameters, you train matrices of rank 16-64. The result is a 10-100MB adapter file that loads on top of any compatible base model at inference time.
+
+**ControlNet** clones the encoder half of the U-Net, trains it on condition-image pairs (e.g., Canny edges paired with photos), then injects its activations into the frozen base model. This gives structural spatial control without retraining the base model.
+
+<Quiz question="A LoRA trained on a specific artist's portrait style keeps bleeding into the background composition in ways you don't want. What is the most likely cause?">
+  <Option>The LoRA rank is too low, limiting its expressivity</Option>
+  <Option correct>The LoRA was trained without sufficient background diversity, so the model learned background style as part of the target concept</Option>
+  <Option>LoRA cannot capture portrait-specific styles without a ControlNet</Option>
+  <Option>The base model's CLIP encoder is overriding the LoRA's learned features</Option>
+</Quiz>
+
+**Key insight:** LoRA training data quality matters as much as quantity. The model learns correlations present in your training set — if all your portrait images share similar backgrounds, the LoRA will encode that as part of the concept.
+
+<Scenario
+  title="Choose the Right Control Tool"
+  context="You have a hand-drawn wireframe sketch of a mobile app screen. You want to generate a realistic UI mockup that follows the layout exactly — same panel positions, same rough element sizes. You have an SDXL base model available."
+>
+  <Decision label="Train a LoRA on UI screenshots and use it with a detailed text prompt">
+    <Outcome type="bad">
+      LoRA changes the style but cannot enforce spatial layout. Your generated UI will look like a UI, but the panel positions will be wherever the model decides — not where your wireframe placed them.
+    </Outcome>
+  </Decision>
+  <Decision label="Use ControlNet with Scribble or Canny edge detection on the wireframe + a prompt describing the UI style">
+    <Outcome type="good">
+      Correct. ControlNet preserves the structural layout from your wireframe while the text prompt guides the visual style. Scribble or Canny ControlNet is specifically designed for this sketch-to-image workflow.
+    </Outcome>
+  </Decision>
+  <Decision label="Describe the layout very precisely in the text prompt">
+    <Outcome type="bad">
+      Text prompts have very weak spatial control. Diffusion models do not reliably interpret positional instructions like "panel on the left" — you will get inconsistent results that rarely match your wireframe.
+    </Outcome>
+  </Decision>
+  <Decision label="Use IP-Adapter with a reference screenshot of a similar existing app">
+    <Outcome type="bad">
+      IP-Adapter transfers visual style and content from a reference image, not structural layout from a sketch. The output would resemble the reference app, not the layout of your wireframe.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## ComfyUI Workflows
+
+ComfyUI is a node-based visual DAG (directed acyclic graph) for image generation. Each node performs one operation, and you wire them together explicitly.
+
+Standard text-to-image flow: `[Load Checkpoint]` outputs model + clip + vae. `[CLIP Text Encode]` (positive and negative) produces conditioning. `[KSampler]` receives model + conditioning + empty latent, runs denoising, outputs a latent. `[VAE Decode]` converts the latent to a pixel image.
+
+**Key advantage:** Workflows are saved as JSON inside image metadata. Share an image and anyone can load the exact workflow — every parameter, model, and seed.
+
+Common patterns:
+- **Img2img**: Load image -> VAE Encode -> Add noise at strength `s` -> KSampler -> VAE Decode
+- **Upscale**: Generate base -> Upscale Latent -> KSampler (denoise 0.3-0.5) -> Decode
+- **ControlNet**: Preprocessor -> Apply ControlNet -> inject into KSampler conditioning
+- **LoRA**: Load LoRA node patches model + clip before KSampler
+
+<Quiz question="In a ComfyUI img2img workflow, what does a denoise strength of 0.3 at the KSampler node mean, compared to 0.9?">
+  <Option>0.3 runs 30% of the total sampling steps; 0.9 runs 90% of them, affecting only speed</Option>
+  <Option>0.3 applies 30% CFG guidance; 0.9 applies 90%, controlling prompt adherence</Option>
+  <Option correct>0.3 adds little noise before denoising, preserving most of the original image; 0.9 adds heavy noise, allowing major creative deviation from the source</Option>
+  <Option>0.3 uses a cosine schedule; 0.9 uses a linear schedule</Option>
+</Quiz>
+
+**Key insight:** Denoise strength in img2img directly controls how much of the original is retained. Low values (0.2-0.4) refine or restyle while keeping composition. High values (0.7-1.0) treat the input as a loose starting point and can radically transform it.
+
+## Practical Decision-Making
+
+<Scenario
+  title="No GPU, Need Text in Image"
+  context="You are building a landing page for a side project. You need a photorealistic hero image with the text 'Ship Faster' rendered legibly on it. You have no local GPU. Budget is minimal — you want to pay per image, not a monthly subscription."
+>
+  <Decision label="Use SDXL via Google Colab with careful prompt engineering">
+    <Outcome type="bad">
+      SDXL's CLIP-based text encoders struggle with rendering legible text in images. Even with careful prompting, you will get garbled or misspelled text. Colab also has session limits and GPU availability issues.
+    </Outcome>
+  </Decision>
+  <Decision label="Use Flux.1 via a cloud API (Replicate or fal.ai)">
+    <Outcome type="good">
+      Best choice. Flux.1 Dev/Schnell has the strongest text rendering thanks to T5-XXL, produces photorealistic output, and is available pay-per-image via Replicate or fal.ai — no GPU required, no subscription.
+    </Outcome>
+  </Decision>
+  <Decision label="Train a LoRA on landing page screenshots and run SD3 locally">
+    <Outcome type="bad">
+      Training a LoRA takes hours and requires a GPU you don't have. SD3 locally also needs 12GB VRAM. This is significant effort for a one-off image when cloud APIs exist.
+    </Outcome>
+  </Decision>
+  <Decision label="Use ControlNet on SDXL via cloud with a wireframe sketch">
+    <Outcome type="bad">
+      ControlNet helps with spatial layout, not text rendering. SDXL still cannot reliably render legible text regardless of how the conditioning is structured.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Feynman Check
+
+<TeachBack
+  concept="Why diffusion models can generate high-quality images by starting from pure random noise"
+  referenceAnswer="Diffusion models are trained to reverse a noise-adding process. During training, they learn to predict the noise added to an image at each timestep. At inference, starting from pure Gaussian noise (the end state of the forward process), they run this learned denoising in reverse — iteratively subtracting predicted noise across many steps. Crucially, the model is conditioned on both the timestep (so it knows how much noise to expect) and a text prompt (so it knows what content to generate). Each step removes a small amount of noise and adds a tiny amount of signal toward the target distribution. After 20-100 steps, structured, coherent imagery emerges from what was pure static. The latent diffusion variant (Stable Diffusion) runs this entire process in a compressed latent space, then decodes the result to pixels — making it computationally feasible on consumer hardware."
+/>

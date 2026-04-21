@@ -1,0 +1,583 @@
+---
+title: "Negotiation & Salary Strategy for Tech Professionals"
+domain: "career-growth"
+tags: [negotiation, salary, compensation, career, communication, equity, RSU, BATNA]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://candor.co/guides/salary-negotiation"
+  - "https://www.tryexponent.com/blog/tech-salary-negotiation-guide"
+  - "https://www.levels.fyi/2025/"
+  - "https://fearlesssalarynegotiation.com/salary-negotiation-email-sample/"
+  - "https://online.hbs.edu/blog/post/batna"
+  - "https://www.pon.harvard.edu/daily/negotiation-skills-daily/price-anchoring-101/"
+  - "https://carta.com/learn/equity/stock-options/iso/"
+  - "https://pulley.com/guides/iso-vs-nso"
+connections:
+  - "index-fund-investing-portfolio-strategy"
+  - "stoicism-mental-models"
+  - "profitable-side-projects"
+  - "personal-budgeting-cash-flow"
+  - "stock-options-equity-compensation-strategy"
+  - "product-owner-mindset"
+  - "financial-independence-wealth-building"
+  - "real-estate-investing-rental-strategy"
+  - "tax-optimization-strategies-engineers"
+  - "public-speaking-technical-presentations"
+status: "draft"
+---
+
+## Overview
+
+Negotiation is the single highest-leverage skill for your lifetime earnings. A single successful salary negotiation at a senior level can add $30,000-100,000+ per year to your total compensation -- and that compounds over decades through percentage-based raises, bonus targets, and equity refreshes. Yet most engineers treat negotiation as an uncomfortable conversation to survive rather than a repeatable skill to master.
+
+<WhyPrompt
+  question="Before reading further: why do most engineers leave money on the table during negotiations?"
+  answer="Most engineers are trained to optimize for technical correctness, not for ambiguous social outcomes. Negotiation feels risky because rejection is visible and immediate, while the cost of not negotiating (foregone salary) is invisible. Engineers also underestimate their leverage -- companies have already invested heavily in the hiring process by the time an offer is made."
+/>
+
+This topic covers negotiation from first principles through practical execution. You will learn the foundational frameworks (BATNA, ZOPA, anchoring), the psychology that drives both sides of the table (loss aversion, reciprocity, commitment bias), and the specific mechanics of tech compensation (base, RSU, bonus, equity). More importantly, you will get copy-paste scripts, email templates, and decision frameworks you can use in your next job offer, promotion cycle, or vendor negotiation.
+
+The 2026 tech market adds specific dynamics: base salary growth has slowed to 1.6-3.5% across the industry, but AI/ML specialization roles command significant premiums (LLM developer averages reaching $209K base). Return-to-office policies have created a new negotiation lever, with 66% of managers willing to increase starting salary by up to 20% for full onsite. Understanding these dynamics gives you an edge most candidates lack.
+
+## Core Concepts
+
+### BATNA -- Best Alternative to a Negotiated Agreement
+
+Your BATNA is your best option if the current negotiation fails completely. It is the single most important concept in negotiation because it defines your walk-away point and your confidence level.
+
+**Strong BATNA examples:**
+- Another job offer with a competitive package
+- Your current job (if you are happy and well-compensated)
+- Freelance/consulting income stream
+- A funded startup idea you could pursue
+
+**Weak BATNA examples:**
+- Unemployed with depleting savings
+- Toxic current job you desperately want to leave
+- No other interviews in progress
+
+**Key principle:** Never negotiate from a position where your BATNA is desperation. If your BATNA is weak, improve it before negotiating -- start interviewing at other companies, build side income, reduce expenses to extend your runway.
+
+### ZOPA -- Zone of Possible Agreement
+
+The ZOPA is the overlap between the lowest you would accept and the highest the employer would offer. If you would accept $200K minimum and the company can go up to $250K, the ZOPA is $200K-$250K. Your goal is to capture as much of the ZOPA as possible while leaving the other side feeling they got a fair deal.
+
+**Critical insight:** You rarely know the employer's true range. Salary transparency laws (California, Colorado, New York, Washington) now require posted ranges, but these are often the full band for the level, not the actual budget for the role. The real budget is typically the midpoint to 75th percentile of the posted range.
+
+### Anchoring
+
+The first number mentioned in a negotiation disproportionately influences the final outcome. This is one of the most robust findings in behavioral economics.
+
+**In salary negotiation:**
+- If the company anchors first with a lowball, your counter feels like it is meeting in the middle
+- If you anchor high (but justifiable), the negotiation centers around your number
+- Posted salary ranges anchor candidates to the range, even when they are worth more
+
+**The paradox:** Conventional wisdom says "never give the first number." But research shows that making the first offer can be advantageous IF you have strong market data and anchor aggressively. The real rule is: **never give a number without justification and research behind it.**
+
+### Framing
+
+How you present information changes how it is perceived, even when the underlying facts are identical.
+
+- **Loss framing:** "If we cannot close this in the next week, I will need to accept the competing offer" (triggers loss aversion)
+- **Gain framing:** "I am excited about the impact I can make on your AI infrastructure" (triggers investment mindset)
+- **Collaborative framing:** "How can we make this work for both of us?" (triggers partnership)
+
+### Win-Win vs Zero-Sum
+
+Salary negotiation appears zero-sum (more for you = less for budget) but is actually positive-sum. Companies have multiple compensation levers with different costs to them:
+
+<CompareTable
+  items={["Base Salary", "Signing Bonus", "RSU Grant", "Extra PTO", "Remote Work", "Title Bump", "Learning Budget"]}
+  dimensions={["Cost to Company", "Value to You", "Negotiability"]}
+  data={[
+    ["High (permanent)", "High", "Hard"],
+    ["Medium (one-time)", "High", "Very High"],
+    ["Variable (paper)", "High if stock rises", "High"],
+    ["Low (marginal)", "Medium-High", "Medium"],
+    ["Low or negative", "High", "Medium"],
+    ["Zero", "Medium (future leverage)", "Easy"],
+    ["Low", "Medium", "Easy"]
+  ]}
+/>
+
+The best negotiations find asymmetric trades where something costs the company little but is worth a lot to you.
+
+## How It Works
+
+### Tech Compensation Structure
+
+Total Compensation (TC) at major tech companies:
+
+```
+TC = Base Salary + Annual Equity Vesting + Annual Bonus + Benefits Value
+
+Example: Senior AI Engineer at a large tech company
+  Base:     $210,000
+  RSU/yr:   $75,000 (4-year grant of $300K, vesting 25%/yr)
+  Bonus:    $42,000 (20% target)
+  Benefits: ~$30,000 (health, 401K match, perks)
+  ─────────────────────
+  Total TC: ~$357,000
+```
+
+**Typical TC ranges (US, 2025-2026 data from levels.fyi):**
+
+| Level | Base | TC Range | Key Companies |
+|-------|------|----------|---------------|
+| Junior (L3/E3) | $120-160K | $150-220K | FAANG, Tier 1 |
+| Mid (L4/E4) | $150-190K | $200-320K | FAANG, Tier 1 |
+| Senior (L5/E5) | $180-230K | $280-450K | FAANG, Tier 1 |
+| Staff (L6/E6) | $210-270K | $400-650K | FAANG, Tier 1 |
+| Senior Staff (L7) | $250-320K | $600K-1M+ | FAANG, Tier 1 |
+| AI/ML Specialist | $180-250K base | $300-500K+ | AI labs, FAANG |
+
+**Important:** Startups, mid-market companies, and non-coastal locations typically pay 20-40% less in cash but may offer larger equity upside.
+
+### The Four Components
+
+**1. Base Salary**
+- Most stable and predictable component
+- Hardest to negotiate up significantly (typically capped by level band)
+- Everything else is often a percentage of base (bonus target, life insurance, 401K match)
+- Raising base by $10K = ~$7K after tax, but also lifts all percentage-based components
+
+**2. Equity (RSU/Stock Options)**
+- RSUs: You receive actual shares on vesting dates. Common at public companies.
+  - Standard vesting: 4 years, 1-year cliff, then quarterly/monthly
+  - Amazon exception: 5% / 15% / 40% / 40% backloaded schedule
+  - Refresher grants: Additional annual RSU grants to maintain compensation as initial grant vests
+- Stock Options (ISO/NSO): Common at startups. Right to buy shares at a fixed strike price.
+  - More on this in the startup equity section below
+
+**3. Signing Bonus**
+- One-time cash payment, typically $10K-100K+
+- Often used to bridge the gap when base is at band ceiling
+- May have clawback clause (repay if you leave within 1-2 years)
+- Highly negotiable because it is a one-time cost to the company
+
+**4. Annual Bonus**
+- Target percentage of base (typically 10-20% for engineers, 15-25% for senior/staff)
+- Actual payout depends on company performance + individual rating
+- Less negotiable (determined by level), but you can negotiate the guaranteed first-year minimum
+
+### Salary Research -- Where to Get Data
+
+1. **levels.fyi** -- Gold standard for tech. Verified compensation data broken down by company, level, and location. Use the TC (total compensation) numbers, not just base.
+2. **Glassdoor** -- Broader coverage but less reliable for tech. Good for non-FAANG companies.
+3. **Blind** -- Anonymous tech worker forum. Raw, unfiltered comp data. Search "[Company] [Level] TC".
+4. **Salary transparency laws** -- Check job postings in CA, CO, NY, WA for required salary ranges.
+5. **Recruiter conversations** -- Recruiters at other companies will often share ranges to attract you.
+6. **Compensation.fyi** -- Aggregates public salary data from H1B filings (real, verified numbers).
+7. **Your network** -- The most reliable source. Ask trusted peers directly.
+
+### The Job Offer Negotiation Playbook
+
+<Diagram
+  title="The Four-Phase Offer Negotiation Flow"
+  steps={[
+    "Phase 1: Build BATNA — Interview at 3-5 companies simultaneously, research market rates",
+    "Phase 2: Receive Offer — Express enthusiasm, request full written package, do not accept on the spot",
+    "Phase 3: Counter — Submit written counter on full package (base + equity + signing + perks)",
+    "Phase 4: Close — Get revised offer in writing, accept with gratitude, confirm start date"
+  ]}
+/>
+
+**Phase 1: Before the Offer**
+
+1. **Research extensively.** Know the company's level bands, typical TC, and recent refresher patterns.
+2. **Build your BATNA.** Interview at 3-5 companies simultaneously. Even if one is your top choice, the others give you leverage.
+3. **Deflect early salary questions.** When asked "What are your salary expectations?":
+
+> "I'd like to focus on whether this is the right fit for both of us. If we get to the offer stage, I'm confident we can find a number that works -- I'm looking for a competitive package in line with the market for this role and level."
+
+4. **Never disclose your current salary.** It is illegal to ask in many states (CA, NY, IL, WA, and others). If pressed:
+
+> "I'd prefer to focus on the value I'd bring to this role rather than my current comp. What's the range budgeted for this position?"
+
+**Phase 2: Receiving the Offer**
+
+5. **Express enthusiasm but do not accept.** The "enthusiastic but not yet" framework:
+
+> "Thank you so much -- I'm genuinely excited about this role and the team. I'd like to take a couple of days to review the full package thoughtfully. Can you send the details in writing?"
+
+6. **Get it in writing.** Always ask for the full offer letter with all components detailed before negotiating.
+
+7. **Evaluate the complete package.** Build a spreadsheet:
+
+```
+Component          Offer      Target     Gap
+Base               $195,000   $215,000   $20,000
+RSU (annual)       $62,500    $87,500    $25,000
+Signing Bonus      $25,000    $50,000    $25,000
+Annual Bonus (%)   15%        15%        -
+PTO (days)         20         25         5 days
+Remote             3 days/wk  Full       -
+──────────────────────────────────────────────
+Total TC Year 1    $344,500   $417,500   $73,000
+```
+
+**Phase 3: The Counter-Offer**
+
+8. **Counter on the full package, not just salary.** Lead with your highest-priority ask and include 2-3 secondary asks. This gives the company room to say yes to something.
+
+9. **Use the competing offer lever (if you have one):**
+
+> "I'm very excited about [Company]. The team, the mission, and the technical challenges are exactly what I'm looking for. I do have a competing offer at $X total comp. I'd love to make [Company] work -- is there flexibility to close the gap?"
+
+10. **If no competing offer, use market data:**
+
+> "Based on my research on levels.fyi and conversations with peers at similar companies, the market rate for this level and location is $X-Y in total comp. I'd love to see the package closer to that range."
+
+**Phase 4: Closing**
+
+11. **Get the revised offer in writing** before accepting verbally.
+12. **Accept with enthusiasm and gratitude.** Burn no bridges.
+13. **Ask about the start date** -- this is negotiable and often overlooked.
+
+### Email Templates
+
+**Counter-Offer Email (New Job):**
+
+```
+Subject: Re: Offer -- [Your Name]
+
+Hi [Recruiter/Manager],
+
+Thank you again for the offer to join [Company] as a [Role]. I've had
+time to review the package and I'm genuinely excited about the
+opportunity.
+
+After researching market compensation for this role and level, and
+considering my [X years of experience in Y / specific skills / competing
+offers], I was hoping we could discuss adjusting the package:
+
+- Base salary: I'd love to see this closer to $[TARGET], which aligns
+  with the [75th percentile / market rate] for [Level] at [comparable
+  companies].
+- Equity: An increase in the RSU grant to $[TARGET over 4 years] would
+  bring the total comp in line with what I've seen in the market.
+- Signing bonus: A signing bonus of $[AMOUNT] would help bridge the
+  gap from my current compensation and offset [relocation / unvested
+  equity I'd be leaving behind].
+
+I want to emphasize that [Company] is my top choice. The team, the
+technical challenges, and the mission all resonate strongly with me.
+I'm confident we can find a package that works for both of us.
+
+Looking forward to discussing this further.
+
+Best,
+[Your Name]
+```
+
+**Raise Request Email (Current Job):**
+
+```
+Subject: Compensation Discussion -- [Your Name]
+
+Hi [Manager],
+
+I'd like to schedule time to discuss my compensation. Over the past
+[time period], I've made several contributions that I believe have
+significantly impacted the team:
+
+- [Achievement 1 with quantified impact: e.g., "Led the migration to
+  new inference pipeline, reducing latency by 40% and saving $200K/yr
+  in compute costs"]
+- [Achievement 2: e.g., "Mentored 3 junior engineers, two of whom were
+  promoted to mid-level"]
+- [Achievement 3: e.g., "Designed and shipped the RAG system that is
+  now used by 50K+ users daily"]
+
+Based on the scope and impact of my work, and market data for [my
+level/role], I'd like to discuss adjusting my total compensation to
+$[TARGET]. I've been tracking my contributions in a brag document that
+I'm happy to share.
+
+I'm deeply committed to [Company/Team] and excited about what we're
+building. I'd appreciate the chance to discuss this at your
+convenience.
+
+Best,
+[Your Name]
+```
+
+### The Psychology of Negotiation
+
+<Quiz question="A recruiter opens with 'Our budget for this role is $180K.' You were targeting $220K. What is the most effective first move?">
+  <Option>Accept — at least it's a real offer and you can negotiate later</Option>
+  <Option>Counter with $220K immediately without any framing</Option>
+  <Option correct>Acknowledge the anchor, then re-anchor with your number backed by market data</Option>
+  <Option>Ask to speak with the hiring manager instead of the recruiter</Option>
+</Quiz>
+
+Understanding these biases lets you use them ethically and defend against them:
+
+**Loss Aversion (Kahneman & Tversky)**
+People feel losses ~2x more intensely than equivalent gains. Application: Frame your departure as a loss to the company. "I'd hate to leave this project halfway through the migration" is more powerful than "I want more money."
+
+**Anchoring Bias**
+The first number sets the frame. If you say "$250K" first, even a counter of "$220K" feels like a concession toward your number. If they say "$180K" first, you are fighting uphill.
+
+**Reciprocity**
+When someone gives you something, you feel compelled to give back. Application: If the recruiter shares internal band information or extends the deadline, acknowledge it and match with a reasonable counter (not an extreme one).
+
+**Commitment & Consistency**
+Once someone publicly commits to something, they want to remain consistent. Application: Get the hiring manager to verbally state how excited they are about you before the offer comes. They will then fight harder internally to get you a strong package.
+
+**Social Proof**
+"Other candidates at this level are getting $X" is powerful because it normalizes your ask.
+
+**Scarcity**
+"I need to respond to my other offer by Friday" creates urgency. Use only if true -- false scarcity destroys trust.
+
+### Chris Voss Tactics (from "Never Split the Difference")
+
+**Mirroring:** Repeat the last 1-3 words the other person said, then go silent for 4 seconds. This encourages them to elaborate and share more information.
+
+> Recruiter: "We really can't go above the current offer."
+> You: "Can't go above the current offer?"
+> Recruiter: "Well, the base is locked, but there might be some flexibility on equity..."
+
+**Labeling:** Name the other person's emotion to defuse it and build rapport.
+
+> "It sounds like the budget is a real constraint for this quarter."
+> "It seems like you're concerned about setting a precedent."
+
+**Calibrated Questions:** Open-ended "How" and "What" questions that make the other side solve your problem.
+
+> "How can we bridge the gap between the offer and what I'm seeing in the market?"
+> "What would it take to get to $X?"
+> "How does the team typically handle equity refreshes?"
+
+**The Accusation Audit:** Preemptively address every negative thing the other side might think.
+
+> "You're probably thinking I'm being unreasonable, or that this is just about money. I want you to know that's not the case. I'm genuinely excited about this role, and I want to make sure the compensation reflects the value I'll bring so I can commit fully without looking back."
+
+<WhyPrompt
+  question="Why does the timing of a raise request matter as much as the ask itself?"
+  answer="Company budget cycles are set 1-3 months before the annual review period. If you ask during the review itself, the budget is already allocated and your manager cannot advocate for more even if they want to. Asking 1-2 months before the review cycle opens gives your manager time to build the business case and include your adjustment in the initial budget request."
+/>
+
+### Raise Negotiation Strategy
+
+**Timing matters more than you think:**
+- Best time: 1-2 months BEFORE the review cycle (budgets are being set)
+- Good time: After a major win or visible accomplishment
+- Bad time: During layoffs, after a bad quarter, right after a missed deadline
+
+**The Brag Document:**
+Maintain a running document of your accomplishments, updated weekly. Include:
+- Projects shipped with impact metrics
+- Revenue generated or costs saved
+- People mentored or teams unblocked
+- Systems designed or improved
+- Recognition from leadership or customers
+
+**The conversation structure:**
+1. State your intent clearly: "I'd like to discuss a compensation adjustment."
+2. Present your evidence (brag document highlights, market data)
+3. State your specific ask (exact number or range)
+4. Listen and respond to concerns
+5. If "no" or "not now": Ask "What would I need to demonstrate to earn $X?" and "When can we revisit this?"
+
+### Startup Equity Deep-Dive
+
+**ISO vs NSO:**
+
+| Feature | ISO | NSO |
+|---------|-----|-----|
+| Tax at exercise | No ordinary income tax (but AMT risk) | Taxed as ordinary income on spread |
+| Tax at sale | Long-term capital gains (if held 1yr+ after exercise, 2yr+ after grant) | Long-term capital gains on appreciation after exercise |
+| Who gets them | Employees only | Anyone (employees, contractors, advisors) |
+| $100K limit | Cannot exercise >$100K worth per year (at grant-date FMV) | No limit |
+| 90-day rule | Must exercise within 90 days of leaving to keep ISO status | More flexible exercise windows possible |
+
+**Key questions to ask about startup equity:**
+1. How many total shares outstanding? (Your percentage matters more than share count)
+2. What is the current 409A valuation / strike price?
+3. What was the last preferred price? (This is what investors paid -- your upside is from strike to future valuation)
+4. What is the vesting schedule? Is there a cliff?
+5. What is the post-termination exercise window? (90 days is standard but bad. Push for 1-2 years or longer)
+6. Is there single or double trigger acceleration on change of control?
+7. What is the latest cap table dilution? What is the expected dilution through exit?
+
+**Valuing startup equity:**
+
+```
+Expected Value = (Your Shares / Fully Diluted Shares) x Exit Valuation x (1 - Dilution) x Probability of Exit
+
+Example:
+  Your options:   50,000 shares at $2 strike
+  Fully diluted:  10,000,000 shares
+  Your ownership: 0.5%
+
+  If company exits at $500M (after further 30% dilution):
+  Your payout = 0.5% x $500M x 0.70 = $1,750,000
+  Minus exercise cost: 50,000 x $2 = $100,000
+  Minus taxes (~35%): ~$577,500
+  Net: ~$1,072,500
+
+  But if probability of this exit is 10%:
+  Expected value = $1,072,500 x 0.10 = $107,250
+  Over 4 years = ~$26,800/year expected value
+```
+
+**The harsh math:** Most startup equity ends up worth zero. The median startup outcome is failure. Treat equity as a lottery ticket with a known expected value, not as guaranteed compensation. Never take a massive cash pay cut for equity unless you can afford to lose it all.
+
+### Freelance/Consulting Rate Setting
+
+**Value-based pricing framework:**
+1. Estimate the business value of your work to the client
+2. Price at 10-20% of that value
+3. Never price based on your hourly rate at your day job
+
+**Rate anchoring:**
+- Start high and negotiate down, not low and hope to go up
+- Present a 3-tier pricing structure (basic/standard/premium)
+- The premium tier anchors the perception of value; most clients pick the middle tier
+
+**Hourly vs project-based:**
+- Hourly: Easier to start, but caps your earnings and rewards slow work
+- Project-based: Higher leverage, rewards efficiency, but requires accurate scoping
+- Retainer: Best for ongoing work. Guarantees income, reduces sales overhead.
+
+**AI engineer consulting rates (2025-2026):**
+- Junior: $100-150/hr
+- Mid: $150-250/hr
+- Senior/specialist: $250-400/hr
+- LLM/AI architecture consulting: $300-500/hr
+
+### Negotiation in Everyday Situations
+
+**Vendor/SaaS contracts:**
+- Always ask for annual pricing discount (typically 15-25% off monthly)
+- Ask about startup/small-team pricing even if not advertised
+- Negotiate before auto-renewal: "I'm evaluating alternatives for next year"
+
+**Rent negotiation:**
+- Research comparable listings in the area
+- Offer to sign a longer lease for a lower rate
+- Time it right: negotiate 2-3 months before lease expires
+- Mention your track record as a reliable, low-maintenance tenant
+
+**Scope negotiation at work:**
+- When asked to take on more work without more resources: "I can take this on. Which of my current priorities should I deprioritize to make room?"
+- When deadlines are unrealistic: "I can deliver X by that date, or X+Y by [later date]. Which would you prefer?"
+
+## Practical Applications
+
+### The Competing Offers Playbook
+
+1. Apply to 5+ companies in the same 2-week window
+2. Progress through interviews roughly in parallel
+3. When you get your first offer, tell other companies: "I have an offer with a deadline of [date]. I'm very interested in your role -- can we accelerate the process?"
+4. Use each offer to negotiate the others up
+5. Be honest about having competing offers -- lying about offers is unethical and risky
+6. Choose based on TC, growth potential, team quality, and work-life balance -- not just the highest number
+
+### The Return-to-Office Lever (2026)
+
+Per Robert Half data, 66% of managers will increase starting salary for onsite candidates, with 59% offering up to 20% more for 4-5 days in office. If you are willing to be onsite, use this:
+
+> "I'm happy to be in the office full-time. Given the premium the market is placing on onsite work, I'd like the compensation to reflect that commitment."
+
+If you want remote, negotiate it as a specific perk with dollar value.
+
+### Annual Review Maximization
+
+1. Start your brag document on Day 1
+2. Update it weekly (5 minutes every Friday)
+3. Share highlights with your manager monthly (they will forget your wins otherwise)
+4. 6 weeks before reviews: Send your manager a self-assessment with your top 5 accomplishments and impact metrics
+5. 2 weeks before reviews: Directly ask "Where am I tracking for this review cycle?"
+6. During review: Have your specific ask ready (dollar amount or percentage)
+7. If the raise is less than expected: "Thank you. What specific milestones would I need to hit for the next cycle to get to $X?"
+
+## Key Trade-offs
+
+### When to Negotiate Hard vs When to Back Off
+
+**Negotiate aggressively when:**
+- You have a strong BATNA (competing offers, happy at current job)
+- The company initiated contact with you
+- You have specialized skills in high demand (AI/ML in 2026)
+- The role is senior (more budget flexibility at higher levels)
+- The initial offer is clearly below market
+
+**Be more conservative when:**
+- This is your dream company and there are few alternatives
+- You are early-career with limited leverage
+- The offer is already at or above market
+- The company is a startup with genuine budget constraints
+- The hiring manager has been transparent about limits
+
+### Negotiating Only Salary is a Common Mistake
+
+The biggest value often lies in non-salary components:
+- RSU acceleration on exit could be worth hundreds of thousands
+- Extended post-termination exercise window saves you from the "golden handcuffs" problem
+- A title bump affects your market rate for the next 5+ years
+- Remote work saves $5K-20K/yr in commute, food, and wardrobe costs
+- Extra PTO has finite company cost but high personal value
+
+### The Risk of Over-Negotiating
+
+- If a company gives you their "best and final" and you push again, you risk the offer being rescinded
+- Negotiation should feel collaborative, not combative
+- Three rounds of counter-offers is typically the maximum before fatigue sets in
+- Always leave the other side feeling good about the outcome
+
+## Further Reading
+
+- **"Never Split the Difference"** by Chris Voss -- The best book on negotiation tactics. Teaches mirroring, labeling, calibrated questions, and the accusation audit.
+- **"Getting to Yes"** by Roger Fisher & William Ury -- The classic on principled negotiation. Introduces BATNA and interest-based negotiation.
+- **"Negotiation Genius"** by Deepak Malhotra & Max Bazerman -- Harvard Business School framework. Excellent on the psychology of negotiation.
+- **levels.fyi** (https://www.levels.fyi) -- Real-time tech compensation data.
+- **Fearless Salary Negotiation** (https://fearlesssalarynegotiation.com) -- Practical scripts and email templates.
+- **Candor Salary Negotiation Guide** (https://candor.co/guides/salary-negotiation) -- Tech-specific negotiation strategies.
+- **Blind** (https://www.teamblind.com) -- Anonymous tech worker forums with real comp data.
+- **Carta Equity Guide** (https://carta.com/learn/equity/) -- Comprehensive startup equity education.
+
+## Cheatsheet
+
+**The Golden Rules:**
+- Never accept an offer on the spot. Always say: "I'm excited. Let me review the full package."
+- Never disclose your current salary. Redirect to market data and role value.
+- Always negotiate the complete package (base + equity + bonus + signing + perks).
+- Your BATNA determines your power. Invest time in building alternatives.
+- Frame everything as collaborative: "How can we make this work?"
+
+**Quick Reference -- TC Components:**
+- Base: Stable, compounds, lifts percentages. Hardest to move significantly.
+- RSU: Negotiate the grant size. Ask about refresher cadence.
+- Signing bonus: One-time, highly negotiable. Use to bridge gaps.
+- Annual bonus: Usually level-determined. Negotiate guaranteed Year 1 minimum.
+- PTO/Remote: Low cost to company, high value to you.
+
+**Voss Tactics Cheatsheet:**
+- Mirror: Repeat last 1-3 words + 4 seconds silence
+- Label: "It sounds like..." / "It seems like..."
+- Calibrated Q: "How can we...?" / "What would it take...?"
+- Accusation Audit: Pre-address every fear before they voice it
+
+**Startup Equity Quick Check:**
+- What % do you own (fully diluted)?
+- What is strike price vs last round price vs realistic exit?
+- What is post-termination exercise window?
+- Single or double trigger acceleration?
+- Multiply expected exit value by probability of exit to get expected value
+- If expected annual value &lt; cash gap vs market salary, the equity is not worth the discount
+
+**Raise Checklist:**
+1. Maintain brag document (update weekly)
+2. Time request 1-2 months before review cycle
+3. Present quantified impact, not just effort
+4. State exact dollar ask
+5. If denied: "What would I need to demonstrate for $X?"
+
+**Market Rate Sources:** levels.fyi > Blind > compensation.fyi > Glassdoor > salary ranges in job postings
+
+**Email Formula:** Gratitude + Enthusiasm + Specific Ask + Market Justification + Collaborative Close

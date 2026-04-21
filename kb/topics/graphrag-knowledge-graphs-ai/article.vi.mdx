@@ -1,0 +1,441 @@
+---
+title: "GraphRAG & Knowledge Graphs for AI"
+domain: "ai-engineering"
+tags: [graphrag, knowledge-graphs, rag, graph-databases, neo4j, entity-extraction, community-detection, hybrid-retrieval, microsoft-graphrag]
+created: "2026-03-27"
+updated: "2026-03-27"
+sources:
+  - "https://arxiv.org/html/2404.16130v2"
+  - "https://microsoft.github.io/graphrag/"
+  - "https://github.com/microsoft/graphrag"
+  - "https://www.microsoft.com/en-us/research/blog/graphrag-unlocking-llm-discovery-on-narrative-private-data/"
+  - "https://www.microsoft.com/en-us/research/blog/lazygraphrag-setting-a-new-standard-for-quality-and-cost/"
+  - "https://neo4j.com/blog/developer/unstructured-text-to-knowledge-graph/"
+  - "https://docs.llamaindex.ai/en/stable/examples/cookbooks/GraphRAG_v2/"
+  - "https://arxiv.org/abs/2502.11371"
+  - "https://weaviate.io/blog/graph-rag"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "vector-databases-embeddings"
+  - "prompt-engineering-llm-optimization"
+  - "llm-evaluation-testing-strategies"
+  - "ai-agents-agentic-workflows"
+  - "system-design-ai-systems"
+status: "draft"
+---
+
+## Tổng Quan
+
+GraphRAG là kiến trúc retrieval-augmented generation thay thế hoặc bổ sung tìm kiếm vector similarity truyền thống bằng truy xuất dựa trên knowledge graph. Trong khi RAG tiêu chuẩn chia tài liệu thành chunk, nhúng chúng, và truy xuất top-k chunk tương đồng nhất với truy vấn, GraphRAG trước tiên xây dựng knowledge graph từ tài liệu nguồn -- trích xuất thực thể, mối quan hệ, và cấu trúc cộng đồng phân cấp -- sau đó sử dụng duyệt đồ thị và tóm tắt cộng đồng để truy xuất thông tin giàu ngữ cảnh hơn. Insight quan trọng là mối quan hệ giữa các thực thể mang thông tin mà chunk văn bản phẳng bị mất: biết rằng "Công ty A mua lại Công ty B mà Công ty B cung cấp Linh kiện C" là một sự thật có cấu trúc mà vector similarity trên các đoạn văn riêng lẻ có thể không tìm được.
+
+Microsoft Research giới thiệu triển khai GraphRAG nổi bật nhất vào năm 2024 với bài báo "From Local to Global: A Graph-Based Approach to Query-Focused Summarization." Hệ thống của họ cho thấy cải thiện 72-83% về tính toàn diện so với RAG truyền thống cho các câu hỏi yêu cầu suy luận qua toàn bộ tập dữ liệu. Đến năm 2026, GraphRAG đã trưởng thành từ thử nghiệm đến sẵn sàng production, với Microsoft phân phối nó như phần của Azure AI Foundry, LazyGraphRAG giảm chi phí indexing 1000x, và hệ sinh thái rộng hơn (Neo4j, LlamaIndex, LangChain) cung cấp đường tích hợp vững chắc.
+
+Với kỹ sư AI đã quen thuộc với pipeline RAG truyền thống, GraphRAG đại diện cho tầng năng lực tiếp theo: xử lý truy vấn tóm tắt toàn cục ("Các chủ đề chính qua tất cả khiếu nại khách hàng là gì?"), suy luận đa bước ("Nhà cung cấp nào có liên kết với công ty đang bị SEC điều tra?"), và truy xuất có khả năng giải thích nơi bạn có thể truy vết chính xác mối quan hệ thực thể nào đã cung cấp thông tin cho câu trả lời. Đánh đổi là thực tế -- xây dựng đồ thị tốn kém (cả về lệnh gọi LLM và độ phức tạp kỹ thuật) -- nên hiểu khi nào GraphRAG thêm giá trị hơn vector RAG cũng quan trọng như biết cách xây dựng nó.
+
+<WhyPrompt
+  question="Tại sao mối quan hệ giữa thực thể quan trọng hơn việc chỉ lưu văn bản phẳng?"
+  answer="Vector similarity tìm chunk văn bản gần nhất nhưng không thể suy luận chuỗi kết nối: 'A mua lại B, B cung cấp C' là ba sự kiện riêng biệt trong văn bản phẳng. Knowledge graph lưu chúng như cạnh có hướng, cho phép duyệt đường từ A đến C trong một truy vấn duy nhất — điều vector search căn bản không thể làm."
+/>
+
+## Các Khái Niệm Cốt Lõi
+
+### Nền Tảng Knowledge Graph
+
+Knowledge graph biểu diễn thông tin dưới dạng mạng lưới **thực thể** (node) được kết nối bởi **mối quan hệ** (edge). Mỗi sự kiện được lưu dưới dạng bộ ba: **(chủ thể, vị từ, đối tượng)** -- ví dụ, `(OpenAI, developed, GPT-4)`. Cấu trúc này cho phép truy vấn dựa trên duyệt mà không thể thực hiện với kho tài liệu phẳng.
+
+Hai mô hình chủ đạo:
+
+- **RDF (Resource Description Framework)**: Tiêu chuẩn W3C sử dụng URI cho định danh duy nhất toàn cục. Bộ ba lưu dưới dạng `(subject, predicate, object)`. Ngôn ngữ truy vấn: SPARQL. Phù hợp nhất cho linked open data, semantic web, miền nặng ontology.
+- **Property Graph**: Node và edge có thể mang các thuộc tính key-value tùy ý. Trực quan hơn cho developer ứng dụng. Ngôn ngữ truy vấn: Cypher (Neo4j), Gremlin (Apache TinkerPop). Phù hợp nhất cho đồ thị nhúng trong ứng dụng, schema linh hoạt.
+
+Cho ứng dụng GraphRAG, **property graph là lựa chọn chủ đạo** vì bạn cần lưu metadata (tài liệu nguồn, độ tin cậy trích xuất, timestamp) bên cạnh thực thể và mối quan hệ.
+
+**Ontology** định nghĩa schema -- loại thực thể nào tồn tại và mối quan hệ nào hợp lệ giữa chúng. Trong xây dựng đồ thị bằng LLM, ontology có thể:
+- **Định nghĩa trước**: Bạn chỉ định loại thực thể (Person, Organization, Technology) và loại quan hệ (works_at, acquired, competes_with) trước
+- **Mở**: LLM trích xuất bất kỳ thực thể và quan hệ nào nó tìm thấy (bao phủ nhiều hơn, đồ thị nhiễu hơn)
+- **Kết hợp**: Loại cốt lõi định nghĩa trước với trích xuất mở cho trường hợp biên
+
+<CompareTable
+  items={["RDF", "Property Graph"]}
+  dimensions={["Ngôn ngữ truy vấn", "Định danh", "Metadata trên edge", "Phù hợp nhất cho"]}
+  data={[
+    ["SPARQL", "Cypher / Gremlin"],
+    ["URI toàn cục", "ID nội bộ tùy ý"],
+    ["Không native", "Key-value tùy ý"],
+    ["Linked data, semantic web", "GraphRAG, ứng dụng, schema linh hoạt"]
+  ]}
+/>
+
+### Kiến Trúc Microsoft GraphRAG
+
+Pipeline GraphRAG của Microsoft có hai pha: **indexing** (offline) và **querying** (online).
+
+**Pipeline Indexing:**
+
+1. **Chia Chunk Văn Bản** -- Chia tài liệu nguồn thành chunk chồng lấp (thường 300-600 token với glean overlap)
+2. **Trích Xuất Thực Thể & Mối Quan Hệ** -- LLM xử lý mỗi chunk để trích xuất thực thể (với loại, mô tả) và mối quan hệ (với mô tả, trọng số). Sử dụng prompt được thiết kế cẩn thận yêu cầu LLM xuất JSON có cấu trúc
+3. **Tóm Tắt Thực Thể** -- Nhiều lần đề cập cùng thực thể qua các chunk được hợp nhất và tóm tắt thành một mô tả duy nhất qua LLM
+4. **Xây Dựng Đồ Thị** -- Thực thể và mối quan hệ trích xuất tạo thành property graph
+5. **Phát Hiện Cộng Đồng** -- Thuật toán Leiden phân vùng đồ thị thành cộng đồng phân cấp gồm các thực thể kết nối chặt chẽ
+6. **Tóm Tắt Cộng Đồng** -- LLM tạo tóm tắt ngôn ngữ tự nhiên cho mỗi cộng đồng ở mỗi cấp phân cấp
+
+<Diagram
+  title="Pipeline Indexing GraphRAG"
+  steps={[
+    "Tài liệu nguồn",
+    "Chia chunk chồng lấp (300-600 token)",
+    "LLM trích xuất thực thể & quan hệ",
+    "Tóm tắt & hợp nhất thực thể",
+    "Xây dựng property graph",
+    "Thuật toán Leiden phân vùng cộng đồng",
+    "LLM tóm tắt từng cộng đồng"
+  ]}
+/>
+
+**Chế Độ Truy Vấn:**
+
+- **Local Search**: Cho câu hỏi tập trung vào thực thể cụ thể. Tìm thực thể liên quan qua embedding similarity, rồi duyệt vùng lân cận trong đồ thị, kéo theo thực thể kết nối, mối quan hệ, báo cáo cộng đồng, và chunk văn bản liên quan. Kết hợp ngữ cảnh đồ thị + ngữ cảnh văn bản trong prompt LLM.
+- **Global Search**: Cho câu hỏi rộng, toàn tập dữ liệu. Sử dụng tóm tắt cộng đồng theo pattern map-reduce -- mỗi tóm tắt cộng đồng được chấm điểm liên quan, tóm tắt hàng đầu được tổng hợp, và LLM tạo câu trả lời cuối cùng. Đây là điều RAG truyền thống căn bản không thể làm.
+- **DRIFT Search**: (Dynamic Reasoning and Inference with Flexible Traversal) Kết hợp local và global bằng cách bắt đầu từ ngữ cảnh cấp cộng đồng rồi đi sâu vào thực thể cụ thể. Ra mắt cuối năm 2024.
+
+<Quiz question="Chế độ truy vấn nào của GraphRAG phù hợp nhất cho câu hỏi 'Các chủ đề chính qua tất cả tài liệu khách hàng là gì?'">
+  <Option>Local Search -- tìm thực thể liên quan và duyệt vùng lân cận</Option>
+  <Option correct>Global Search -- dùng tóm tắt cộng đồng theo map-reduce để tổng hợp toàn tập dữ liệu</Option>
+  <Option>DRIFT Search -- kết hợp cả hai để drill-down</Option>
+  <Option>Vector RAG thông thường -- đủ cho câu hỏi tóm tắt</Option>
+</Quiz>
+
+### LazyGraphRAG
+
+Đột phá năm 2025 từ Microsoft Research giảm đáng kể chi phí. Insight chính: bạn không cần tóm tắt trước tất cả cộng đồng lúc indexing. Thay vào đó:
+
+- **Chi phí indexing = chi phí vector RAG** (chỉ trích xuất thực thể và xây đồ thị, bỏ qua tóm tắt cộng đồng)
+- **Lúc truy vấn**: Xây tóm tắt cộng đồng liên quan một cách động chỉ khi cần
+- **Kết quả**: Vượt trội full GraphRAG cho truy vấn local, sánh ngang chất lượng Global Search với chi phí truy vấn thấp hơn 700x
+- **Đánh đổi**: Độ trễ truy vấn hơi cao hơn vì tóm tắt xảy ra theo yêu cầu
+
+Đây là bước ngoặt cho adoption vì rào cản #1 của GraphRAG là chi phí indexing.
+
+### Xây Dựng Đồ Thị Từ Văn Bản Phi Cấu Trúc
+
+Đây là bước quan trọng nhất và dễ lỗi nhất. Pipeline:
+
+1. **Trích Xuất Thực Thể**: LLM nhận diện thực thể có tên và loại từ mỗi chunk văn bản
+2. **Trích Xuất Quan Hệ**: LLM nhận diện mối quan hệ giữa thực thể trong và giữa các chunk
+3. **Giải Quyết Đồng Tham Chiếu**: "công ty," "Microsoft," "MSFT," "hãng có trụ sở ở Redmond" đều chỉ cùng thực thể. LLM xử lý ngầm nhưng cần prompting rõ ràng để nhất quán
+4. **Phân Biệt Thực Thể**: "Apple" công ty vs. "apple" trái cây. Giải quyết phụ thuộc ngữ cảnh
+5. **Hợp Nhất Thực Thể**: Khử trùng thực thể trích xuất từ các chunk khác nhau, hợp nhất mô tả
+6. **Tinh Chỉnh Đồ Thị**: Xóa edge tin cậy thấp, hợp nhất node gần trùng, chuẩn hóa loại quan hệ
+
+**Pattern prompt trích xuất thực tế:**
+
+```
+Given the following text chunk, extract all entities and relationships.
+
+Entity format: (entity_name, entity_type, entity_description)
+Relationship format: (source_entity, relationship_type, target_entity, relationship_description)
+
+Entity types: {Person, Organization, Technology, Event, Location, Concept}
+
+Text: {chunk}
+```
+
+**Công cụ chính**: LLM Knowledge Graph Builder của Neo4j tự động hóa pipeline này với hỗ trợ OpenAI, Claude, Gemini, và model mã nguồn mở. `PropertyGraphIndex` của LlamaIndex và `LLMGraphTransformer` của LangChain cung cấp giải pháp lập trình thay thế.
+
+<WhyPrompt
+  question="Tại sao giải quyết đồng tham chiếu (coreference resolution) quan trọng trong xây dựng đồ thị?"
+  answer="Nếu 'Microsoft', 'MSFT', và 'công ty Redmond' không được nhận ra là cùng thực thể, bạn sẽ có ba node riêng biệt không bao giờ kết nối trong đồ thị. Điều này phá vỡ khả năng duyệt và khiến Global Search bỏ lỡ các mối quan hệ quan trọng. Entity resolution là bước quyết định chất lượng toàn bộ hệ thống."
+/>
+
+### Phát Hiện Cộng Đồng: Thuật Toán Leiden
+
+Thuật toán Leiden tìm cộng đồng (cụm node kết nối chặt chẽ) trong knowledge graph. Nó cải tiến thuật toán Louvain cũ hơn bằng cách đảm bảo cộng đồng kết nối tốt.
+
+**Cách hoạt động:**
+1. Bắt đầu với mỗi node trong cộng đồng riêng
+2. Di chuyển node giữa các cộng đồng để tối đa hóa **modularity** (tỷ lệ edge nội bộ so với edge kỳ vọng)
+3. Tổng hợp cộng đồng thành super-node và lặp lại
+4. Định kỳ tinh chỉnh bằng cách tách cộng đồng kết nối kém
+
+**Trong GraphRAG**, Leiden được áp dụng phân cấp:
+- **Cấp 0**: Cộng đồng chi tiết (5-20 thực thể mỗi cộng đồng)
+- **Cấp 1**: Cộng đồng trung bình (tổng hợp cấp 0)
+- **Cấp N**: Cộng đồng thô (toàn bộ domain chủ đề)
+
+Mỗi cấp có tóm tắt riêng. Local search dùng cấp thấp, global search dùng cấp cao. Cấu trúc phân cấp này cho phép GraphRAG trả lời câu hỏi ở các mức chi tiết khác nhau.
+
+### Truy Xuất Kết Hợp: Vector + Graph
+
+Hệ thống production hiếm khi dùng truy xuất graph thuần. Pattern kết hợp:
+
+```
+Truy Vấn → [Vector Search] → thực thể ứng viên
+          → [Graph Traversal] → mở rộng đến neighbor, quan hệ, ngữ cảnh cộng đồng
+          → [Reranking] → chấm điểm ngữ cảnh kết hợp
+          → [LLM Generation] → trả lời với ngữ cảnh được làm giàu từ đồ thị
+```
+
+**Triển khai với Neo4j + vector store:**
+
+```python
+# 1. Vector search tìm thực thể khởi đầu
+similar_entities = vector_store.similarity_search(query, k=10)
+
+# 2. Truy vấn Cypher mở rộng vùng lân cận đồ thị
+cypher = """
+MATCH (e:Entity)-[r]-(neighbor)
+WHERE e.name IN $entity_names
+RETURN e, r, neighbor, r.description
+LIMIT 50
+"""
+graph_context = neo4j_driver.execute(cypher, entity_names=similar_entities)
+
+# 3. Kết hợp và sinh
+prompt = f"""
+Question: {query}
+Graph Context: {graph_context}
+Text Context: {text_chunks}
+Answer the question using the provided context.
+"""
+```
+
+## Cách Hoạt Động
+
+### Kiến Trúc Pipeline GraphRAG End-to-End
+
+```
+Documents → Chunker → LLM Entity Extractor → Entity Resolver → Graph DB
+                                                                    ↓
+                                                            Leiden Communities
+                                                                    ↓
+                                                        Community Summarizer
+                                                                    ↓
+Query → Router → [Local Search]  → Entity Lookup + Graph Traversal + Text Chunks → LLM → Answer
+              → [Global Search] → Community Summary Map-Reduce → LLM → Answer
+              → [DRIFT Search]  → Community → Entity Drill-down → LLM → Answer
+```
+
+### Lựa Chọn Graph Database
+
+| Database | Mô Hình | Ngôn Ngữ Truy Vấn | Phù Hợp Nhất | Hỗ Trợ GraphRAG |
+|----------|-------|----------------|----------|-----------------|
+| **Neo4j** | Property Graph | Cypher | Hầu hết use case GraphRAG, hệ sinh thái phong phú | Native (neo4j-graphrag-python) |
+| **Amazon Neptune** | Property Graph + RDF | Gremlin, SPARQL, openCypher | Triển khai AWS-native | Qua tích hợp tùy chỉnh |
+| **FalkorDB** | Property Graph | Cypher-subset | Độ trễ thấp, tương thích Redis | Tích hợp LangChain |
+| **Memgraph** | Property Graph | Cypher | Đồ thị streaming real-time | Hỗ trợ GraphRAG native |
+| **ArangoDB** | Multi-model | AQL | Nhu cầu polyglot persistence | Tích hợp cộng đồng |
+
+**Cypher query cơ bản cho GraphRAG:**
+
+```cypher
+// Tìm thực thể và vùng lân cận 2 bước
+MATCH (e:Entity {name: "GraphRAG"})-[r*1..2]-(connected)
+RETURN e, r, connected
+
+// Tìm đường ngắn nhất giữa hai thực thể
+MATCH path = shortestPath(
+  (a:Entity {name: "OpenAI"})-[*]-(b:Entity {name: "Microsoft"})
+)
+RETURN path
+
+// Lấy thành viên cộng đồng
+MATCH (e:Entity)-[:BELONGS_TO]->(c:Community {level: 1})
+WHERE c.id = $community_id
+RETURN e.name, e.description
+
+// Vector similarity + mở rộng đồ thị (Neo4j GDS)
+CALL db.index.vector.queryNodes('entity_embeddings', 5, $query_vector)
+YIELD node, score
+MATCH (node)-[r]-(neighbor)
+RETURN node, score, collect(r) as relationships, collect(neighbor) as neighbors
+```
+
+### Các Đường Triển Khai
+
+**Đường 1: Microsoft GraphRAG (Python package)**
+
+```bash
+pip install graphrag
+```
+
+```python
+# Khởi tạo và chạy indexing
+import graphrag.api as api
+
+# Cấu hình trong settings.yaml:
+# - LLM provider (OpenAI, Azure OpenAI)
+# - Chunk size, overlap
+# - Prompt trích xuất thực thể
+# - Resolution phát hiện cộng đồng
+
+# Chạy pipeline indexing
+await api.build_index(config)
+
+# Truy vấn
+result = await api.local_search(config, "What entities are connected to X?")
+result = await api.global_search(config, "Summarize the main themes")
+```
+
+**Đường 2: LlamaIndex PropertyGraphIndex**
+
+```python
+from llama_index.core import PropertyGraphIndex
+from llama_index.graph_stores.neo4j import Neo4jPropertyGraphStore
+
+graph_store = Neo4jPropertyGraphStore(
+    username="neo4j", password="password",
+    url="bolt://localhost:7687"
+)
+
+index = PropertyGraphIndex.from_documents(
+    documents,
+    graph_store=graph_store,
+    show_progress=True,
+)
+
+# Truy vấn với truy xuất được tăng cường bởi đồ thị
+query_engine = index.as_query_engine(include_text=True)
+response = query_engine.query("How are X and Y related?")
+```
+
+**Đường 3: LangChain + Neo4j**
+
+```python
+from langchain_community.graphs import Neo4jGraph
+from langchain.chains import GraphCypherQAChain
+from langchain_openai import ChatOpenAI
+
+graph = Neo4jGraph(url="bolt://localhost:7687", username="neo4j", password="password")
+
+chain = GraphCypherQAChain.from_llm(
+    ChatOpenAI(model="gpt-4o", temperature=0),
+    graph=graph,
+    verbose=True,
+    validate_cypher=True,
+)
+
+result = chain.invoke({"query": "Which companies are connected to Microsoft?"})
+```
+
+## Ứng Dụng Thực Tế
+
+### Khi Nào GraphRAG Thêm Giá Trị Hơn Vector RAG
+
+<CompareTable
+  items={["Vector RAG", "GraphRAG"]}
+  dimensions={[
+    "'Khái niệm X là gì?'",
+    "'Các chủ đề chính qua tất cả tài liệu?'",
+    "'X và Y liên quan thế nào?'",
+    "'Tất cả thực thể kết nối với X?'",
+    "Chatbot độ trễ thấp"
+  ]}
+  data={[
+    ["Tốt -- tìm chunk liên quan", "Overhead không cần thiết"],
+    ["Kém -- giới hạn bởi chunk truy xuất", "Xuất sắc -- tóm tắt cộng đồng"],
+    ["May rủi", "Duyệt đường rõ ràng"],
+    ["Không thể liệt kê", "Duyệt đồ thị"],
+    ["Dưới giây", "Độ trễ cao hơn"]
+  ]}
+/>
+
+### Use Case Thực Tế
+
+**Quản Lý Tri Thức Doanh Nghiệp**: Công ty luật với 500K tài liệu cần trả lời "Quy định nào ảnh hưởng đến công ty trong danh mục đầu tư hoạt động tại EU?" -- yêu cầu duyệt mối quan hệ công ty-quy định-khu vực pháp lý qua hàng ngàn tài liệu.
+
+**Khám Phá Thuốc**: Công ty dược phẩm xây knowledge graph từ bài báo nghiên cứu liên kết gene, protein, bệnh, và hợp chất thuốc. GraphRAG cho phép truy vấn như "Protein nào được nhắm bởi thuốc điều trị bệnh liên quan đến gene X?" -- suy luận đa bước mà vector search không thể trả lời tin cậy.
+
+**Phát Hiện Gian Lận**: Tổ chức tài chính xây đồ thị giao dịch nơi thực thể là tài khoản, công ty, và cá nhân. GraphRAG làm nổi bật kết nối ẩn: "Cho thấy thực thể trong 3 bước từ tài khoản bị gắn cờ cũng xuất hiện trong tài liệu Panama Papers."
+
+**Tài Liệu Kỹ Thuật**: Cho codebase lớn hoặc sản phẩm có tài liệu phong phú, GraphRAG có thể trả lời "Component nào phụ thuộc vào Service X và điều gì xảy ra nếu nó sập?" bằng cách duyệt đồ thị dependency được làm giàu với ngữ cảnh tài liệu.
+
+<Quiz question="Loại query nào sau đây KHÔNG phù hợp để áp dụng GraphRAG?">
+  <Option>Tìm tất cả công ty liên kết với một tổ chức bị điều tra</Option>
+  <Option>Tóm tắt các chủ đề chính qua 10,000 bài báo nghiên cứu</Option>
+  <Option correct>Trả lời câu hỏi 'Docker là gì?' từ tài liệu kỹ thuật</Option>
+  <Option>Tìm đường kết nối giữa hai protein trong nghiên cứu y học</Option>
+</Quiz>
+
+### Chiến Lược Triển Khai Cho Pipeline RAG Của Bạn
+
+Nếu bạn đã có pipeline vector RAG hoạt động, áp dụng GraphRAG từng bước:
+
+1. **Bắt đầu với kết hợp**: Thêm knowledge graph bên cạnh vector store hiện có. Dùng vector search cho nhận diện thực thể ban đầu, graph traversal cho mở rộng ngữ cảnh.
+2. **Xây đồ thị tăng dần**: Trích xuất thực thể từ tài liệu mới khi chúng đến thay vì xử lý batch tất cả.
+3. **Dùng pattern LazyGraphRAG**: Bỏ qua tóm tắt cộng đồng tính trước tốn kém. Xây theo yêu cầu lúc truy vấn.
+4. **Đánh giá với loại truy vấn cụ thể**: Đo nơi GraphRAG cải thiện hơn baseline. Nếu hầu hết truy vấn là "X là gì?", bạn có thể không cần nó.
+
+## Đánh Đổi Chính
+
+### Ưu Điểm
+
+- **Trả lời truy vấn toàn cục**: Có thể tổng hợp câu trả lời qua toàn bộ tập dữ liệu, không chỉ top-k chunk
+- **Suy luận đa bước**: Duyệt mối quan hệ rõ ràng cho câu hỏi thực thể kết nối
+- **Khả năng giải thích**: Có thể cho thấy chính xác đường thực thể nào cung cấp thông tin cho câu trả lời
+- **Khử trùng**: Entity resolution nghĩa là cùng khái niệm được tham chiếu qua các tài liệu được hợp nhất
+- **Ngữ cảnh phân cấp**: Tóm tắt cộng đồng ở các mức chi tiết khác nhau phục vụ các loại truy vấn khác nhau
+
+### Nhược Điểm
+
+- **Chi phí indexing**: Full Microsoft GraphRAG indexing dùng 10-100x nhiều LLM token hơn vector RAG indexing (giảm thiểu bởi LazyGraphRAG)
+- **Chất lượng đồ thị là tất cả**: Trích xuất rác = đồ thị rác = truy xuất rác. Độ chính xác trích xuất thực thể trực tiếp giới hạn chất lượng hệ thống
+- **Độ trễ**: Graph traversal + tóm tắt LLM thêm 2-10x độ trễ so với vector retrieval
+- **Phức tạp**: Nhiều thành phần hơn -- graph DB, pipeline trích xuất thực thể, phát hiện cộng đồng, nhiều chiến lược truy vấn
+- **Thiết kế schema**: Chọn loại thực thể và loại quan hệ đòi hỏi chuyên môn domain
+- **Bảo trì**: Đồ thị cần curation liên tục khi tài liệu nguồn cập nhật
+
+### Anti-Pattern Cần Tránh
+
+1. **Dùng GraphRAG khi vector RAG đủ**: Nếu 90% truy vấn là tra cứu factoid, GraphRAG là overhead không cần thiết
+2. **Trích xuất thực thể quá mức**: Trích xuất mọi danh từ làm thực thể tạo đồ thị nhiễu. Giới hạn vào loại liên quan đến domain
+3. **Bỏ qua entity resolution**: Không khử trùng, bạn có subgraph song song cho "Microsoft" và "MSFT" không bao giờ kết nối
+4. **Bỏ qua đánh giá chất lượng đồ thị**: Luôn lấy mẫu và kiểm tra thủ công triple trích xuất trước khi xây tóm tắt cộng đồng
+5. **Chỉ indexing batch**: Thiết kế cho cập nhật tăng dần từ ngày đầu. Re-indexing 1M tài liệu mỗi lần không bền vững
+6. **Bỏ qua phương pháp kết hợp**: Truy xuất graph thuần bỏ sót sắc thái ngữ nghĩa. Luôn kết hợp với vector similarity
+
+### So Sánh Chi Phí (ước tính, mỗi 1M token văn bản nguồn)
+
+| Bước | Vector RAG | Full GraphRAG | LazyGraphRAG |
+|------|-----------|---------------|--------------|
+| Chunking | ~$0 | ~$0 | ~$0 |
+| Embedding | ~$0.10 | ~$0.10 | ~$0.10 |
+| Trích xuất thực thể | N/A | ~$15-50 | ~$15-50 |
+| Phát hiện cộng đồng | N/A | ~$0.01 | ~$0.01 |
+| Tóm tắt cộng đồng | N/A | ~$10-30 | $0 (trì hoãn) |
+| **Tổng Indexing** | **~$0.10** | **~$25-80** | **~$15-50** |
+| Mỗi truy vấn | ~$0.01-0.05 | ~$0.05-0.50 | ~$0.02-0.10 |
+
+<WhyPrompt
+  question="Tại sao LazyGraphRAG là bước ngoặt quan trọng cho việc áp dụng GraphRAG rộng rãi?"
+  answer="Chi phí indexing là rào cản #1. Full GraphRAG tốn 25-80x chi phí so với vector RAG chỉ để xây đồ thị. LazyGraphRAG loại bỏ bước tóm tắt cộng đồng tốn kém tại indexing, đưa chi phí về ngang với vector RAG. Tóm tắt chỉ được xây khi query thực sự cần -- nghĩa là bạn trả tiền chính xác cho những gì bạn dùng."
+/>
+
+## Đọc Thêm
+
+- [From Local to Global: A Graph-Based Approach to Query-Focused Summarization (Bài Báo Gốc)](https://arxiv.org/html/2404.16130v2) -- Bài báo nền tảng Microsoft GraphRAG
+- [Microsoft GraphRAG GitHub Repository](https://github.com/microsoft/graphrag) -- Triển khai chính thức với tài liệu
+- [LazyGraphRAG: Setting a New Standard for Quality and Cost](https://www.microsoft.com/en-us/research/blog/lazygraphrag-setting-a-new-standard-for-quality-and-cost/) -- Biến thể GraphRAG tiết kiệm chi phí
+- [DRIFT Search: Combining Global and Local Search](https://www.microsoft.com/en-us/research/blog/introducing-drift-search-combining-global-and-local-search-methods-to-improve-quality-and-efficiency/) -- Chiến lược truy vấn kết hợp
+- [Neo4j: Converting Unstructured Text to Knowledge Graphs](https://neo4j.com/blog/developer/unstructured-text-to-knowledge-graph/) -- Hướng dẫn xây dựng đồ thị thực tế
+- [LlamaIndex GraphRAG v2 Cookbook](https://docs.llamaindex.ai/en/stable/examples/cookbooks/GraphRAG_v2/) -- Hướng dẫn triển khai
+- [RAG vs. GraphRAG: A Systematic Evaluation](https://arxiv.org/abs/2502.11371) -- So sánh thực nghiệm với benchmark
+- [Weaviate: Exploring RAG and GraphRAG](https://weaviate.io/blog/graph-rag) -- Khi nào dùng phương pháp nào
+
+## Cheatsheet
+
+- **Knowledge Graph**: Thực thể (node) + Mối quan hệ (edge) + Thuộc tính. Lưu dưới dạng bộ ba: (chủ thể, vị từ, đối tượng)
+- **GraphRAG**: RAG sử dụng cấu trúc knowledge graph cho truy xuất thay vì (hoặc bên cạnh) vector similarity
+- **Pipeline Microsoft GraphRAG**: Chunk -> Trích xuất Thực Thể/Quan Hệ -> Xây Đồ Thị -> Leiden Communities -> Tóm Tắt Cộng Đồng -> Truy Vấn (Local/Global/DRIFT)
+- **Local Search**: Truy vấn tập trung thực thể. Vector lookup -> graph traversal -> text chunk -> LLM
+- **Global Search**: Truy vấn toàn tập dữ liệu. Tóm tắt cộng đồng -> map-reduce -> LLM
+- **DRIFT Search**: Kết hợp local và global. Ngữ cảnh cộng đồng -> đi sâu thực thể
+- **LazyGraphRAG**: Bỏ qua tóm tắt cộng đồng tính trước. Chi phí indexing = vector RAG. Tóm tắt theo yêu cầu lúc truy vấn
+- **Thuật Toán Leiden**: Phát hiện cộng đồng phân vùng đồ thị thành cụm phân cấp gồm node kết nối chặt
+- **Property Graph vs RDF**: Property graph (Neo4j/Cypher) cho ứng dụng; RDF (SPARQL) cho linked data/semantic web
+- **Truy Xuất Kết Hợp**: Vector search tìm thực thể ứng viên -> Graph traversal mở rộng ngữ cảnh -> Rerank -> Generate
+- **Prompt Trích Xuất Thực Thể**: Chỉ định loại thực thể + loại quan hệ. Yêu cầu LLM xuất JSON có cấu trúc mỗi chunk
+- **Công Cụ Chính**: Microsoft `graphrag` package, Neo4j + `neo4j-graphrag-python`, LlamaIndex `PropertyGraphIndex`, LangChain `GraphCypherQAChain`
+- **Khi nào dùng GraphRAG**: Suy luận đa bước, tóm tắt toàn cục, truy vấn tập trung mối quan hệ, truy xuất có khả năng giải thích
+- **Khi KHÔNG dùng**: Tra cứu factoid đơn giản, yêu cầu độ trễ thấp, tập tài liệu nhỏ, ngân sách hạn chế cho indexing
+- **Quy tắc chi phí**: Full GraphRAG indexing tốn 100-800x hơn vector RAG. LazyGraphRAG giảm xuống 150-500x nhưng dời chi phí sang lúc truy vấn
+- **Chất lượng phụ thuộc vào**: Độ chính xác trích xuất thực thể > Entity resolution > Trích xuất quan hệ > Tham số phát hiện cộng đồng

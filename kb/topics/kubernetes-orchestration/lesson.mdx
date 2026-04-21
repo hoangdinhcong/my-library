@@ -1,0 +1,124 @@
+---
+title: "Kubernetes Container Orchestration — Interactive Lesson"
+topic: "kubernetes-orchestration"
+domain: "devops"
+---
+
+## Exercise 1 — Control Plane Components
+
+<Quiz question="Which is the ONLY Kubernetes component that reads and writes etcd?">
+  <Option>kube-scheduler</Option>
+  <Option correct>kube-apiserver</Option>
+  <Option>controller-manager</Option>
+  <Option>kubelet</Option>
+</Quiz>
+
+<Quiz question="What is the purpose of the kube-scheduler's Filter phase?">
+  <Option>Score nodes by available resources</Option>
+  <Option>Assign the Pod to the highest-ranked node</Option>
+  <Option correct>Eliminate nodes that cannot run the Pod (taints, affinity, insufficient resources)</Option>
+  <Option>Pull the container image onto the target node</Option>
+</Quiz>
+
+---
+
+## Exercise 2 — GPU and Resource Management
+
+<Quiz question="You request nvidia.com/gpu: 1 but set the limit to nvidia.com/gpu: 2. What happens?">
+  <Option>Pod gets 1 GPU with burst capability up to 2</Option>
+  <Option correct>Pod fails to schedule — GPU requests must equal limits</Option>
+  <Option>Pod gets 2 GPUs immediately</Option>
+  <Option>kubelet allocates 1 GPU and silently ignores the limit</Option>
+</Quiz>
+
+<Quiz question="A Pod has cpu request: 500m / limit: 500m and memory request: 1Gi / limit: 1Gi. What QoS class is it?">
+  <Option>BestEffort</Option>
+  <Option>Burstable</Option>
+  <Option correct>Guaranteed</Option>
+  <Option>Depends on node capacity</Option>
+</Quiz>
+
+---
+
+## Exercise 3 — Scaling Strategies
+
+<Quiz question="Why is using memory as the primary HPA metric a bad idea?">
+  <Option>HPA does not support memory metrics</Option>
+  <Option correct>Memory is too laggy — dropping usage slowly may cause OOMKills during scale-down</Option>
+  <Option>Memory metrics are not accurate enough</Option>
+  <Option>Memory-based scaling requires KEDA instead of HPA</Option>
+</Quiz>
+
+<Scenario
+  title="Inference Queue Overload"
+  context="Your ML inference service processes jobs from a RabbitMQ queue. Traffic is bursty — near zero at night, spiking to thousands of messages during business hours. The team wants the service to scale to zero overnight to cut costs. Which autoscaler fits best?"
+>
+  <Decision label="HPA with CPU metric">
+    <Outcome type="wrong">
+      HPA on CPU won't scale to zero — minReplicas defaults to 1. CPU lag also means the queue backs up before pods spin up.
+    </Outcome>
+  </Decision>
+  <Decision label="KEDA with RabbitMQ trigger and minReplicaCount: 0">
+    <Outcome type="correct">
+      KEDA can scale to zero and reacts directly to queue depth (1 pod per N messages). The cron trigger can also pre-warm replicas before business hours.
+    </Outcome>
+  </Decision>
+  <Decision label="VPA in Auto mode">
+    <Outcome type="wrong">
+      VPA adjusts resource requests/limits, not replica count. It won't scale to zero or add new pods to drain the queue.
+    </Outcome>
+  </Decision>
+  <Decision label="Cluster Autoscaler">
+    <Outcome type="wrong">
+      Cluster Autoscaler provisions nodes, not pods. You need pod-level scaling first — KEDA — and then the Cluster Autoscaler or Karpenter handles nodes.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 4 — Deployment Strategies
+
+<Quiz question="In Argo Rollouts canary deployment, what happens automatically when the Prometheus analysis shows error rate > 5%?">
+  <Option>Deployment pauses and waits for manual approval</Option>
+  <Option>Traffic is immediately sent 100% to the new version</Option>
+  <Option correct>Automatic rollback to the stable version</Option>
+  <Option>The canary pods are scaled up to dilute the errors</Option>
+</Quiz>
+
+<Scenario
+  title="Zero-Downtime Model Upgrade"
+  context="You are deploying a new version of a BERT inference model. The previous version is stable and serving 100% traffic. You want to validate the new version with 10% of production traffic before full promotion. An automatic rollback should trigger if p99 latency exceeds 500ms."
+>
+  <Decision label="Rolling Update (standard Deployment strategy)">
+    <Outcome type="wrong">
+      Rolling Update gradually replaces pods but does not support percentage-based traffic splitting or metric-based automatic rollback. All traffic shifts as pods are replaced.
+    </Outcome>
+  </Decision>
+  <Decision label="Blue-Green with Service selector flip">
+    <Outcome type="wrong">
+      Blue-Green provides instant switchover but sends 0% or 100% traffic — you cannot validate with 10% first without extra tooling.
+    </Outcome>
+  </Decision>
+  <Decision label="Argo Rollouts Canary with AnalysisTemplate on p99 latency">
+    <Outcome type="correct">
+      Argo Rollouts supports stepwise traffic shifting (10% → 50% → 100%), pauses between steps for analysis, and auto-rollbacks when Prometheus metrics fail the success condition. This is the gold standard for ML model promotions.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 5 — Security and Storage
+
+<Quiz question="What PV access mode should shared model weights use across 10 stateless inference replicas?">
+  <Option>ReadWriteOnce (RWO)</Option>
+  <Option correct>ReadOnlyMany (ROX)</Option>
+  <Option>ReadWriteMany (RWX)</Option>
+  <Option>ReadWriteOncePod (RWOP)</Option>
+</Quiz>
+
+<TeachBack
+  concept="Why Kubernetes Secrets are NOT secure by default, and what the production fix is"
+  referenceAnswer="Kubernetes Secrets are base64-encoded, not encrypted. Anyone with etcd access or the right RBAC permissions can read them as plaintext. The production fix has two parts: (1) enable EncryptionConfiguration to encrypt secrets at rest in etcd, and (2) use External Secrets Operator (syncs from AWS Secrets Manager, HashiCorp Vault, or GCP Secret Manager) or Sealed Secrets (asymmetrically encrypted for Git storage). Both approaches ensure the actual secret values never live in plain YAML committed to version control."
+/>

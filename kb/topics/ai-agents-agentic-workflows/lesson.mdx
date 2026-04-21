@@ -1,0 +1,144 @@
+---
+title: "AI Agents & Agentic Workflows - Exercises"
+topic: "ai-agents-agentic-workflows"
+domain: "ai-engineering"
+---
+
+## Exercise 1: Workflow vs Agent
+
+<Quiz question="What is the key difference between a 'workflow' and an 'agent' in Anthropic's framework?">
+  <Option>Agents use GPT-4, workflows use GPT-3.5</Option>
+  <Option correct>Workflows follow predefined code paths; agents have LLMs dynamically directing their own processes</Option>
+  <Option>Agents are multi-model systems; workflows use a single model</Option>
+  <Option>Workflows cannot use tools; agents can</Option>
+</Quiz>
+
+**Key insight:** The distinction is about who decides what happens next. In a workflow, your code orchestrates the LLM through a fixed sequence. In an agent, the LLM itself decides the next action. Most production systems live somewhere in between — workflows with agent-like components at specific decision points.
+
+## Exercise 2: Compound Failure in Agent Loops
+
+<Quiz question="If each agent step has 95% accuracy, what is the approximate reliability of a 7-step chain?">
+  <Option>90%</Option>
+  <Option>77%</Option>
+  <Option correct>70%</Option>
+  <Option>66%</Option>
+</Quiz>
+
+**Key insight:** Reliability compounds multiplicatively: 0.95^7 ≈ 0.698, or about 70%. This is why long agentic chains need verification steps, guardrails, and human-in-the-loop checkpoints for high-stakes outputs. Every step you add degrades end-to-end reliability — measure the trade-off before adding steps.
+
+## Exercise 3: Choosing the Right Pattern
+
+<Quiz question="Which agentic pattern would you choose for a batch data extraction task with a predictable, structured workflow?">
+  <Option>ReAct</Option>
+  <Option correct>ReWOO</Option>
+  <Option>Evaluator-Optimizer</Option>
+  <Option>Orchestrator-Workers</Option>
+</Quiz>
+
+**Key insight:** ReWOO (Reasoning Without Observation) generates a full plan upfront with placeholder variables, then executes all tool calls in parallel — no LLM reasoning between calls. This delivers 5-10x token reduction vs ReAct and dramatically cuts latency. The trade-off: it cannot recover mid-execution if the plan is wrong, so it only suits predictable workflows where steps are known upfront.
+
+## Exercise 4: Agent Memory Systems
+
+<Quiz question="What distinguishes 'working memory' from 'short-term memory' in an agent?">
+  <Option>Working memory is faster</Option>
+  <Option correct>Short-term memory stores what was said; working memory is what the agent is currently thinking — intermediate results and the active plan</Option>
+  <Option>They are the same thing</Option>
+  <Option>Working memory persists across sessions</Option>
+</Quiz>
+
+**Key insight:** Short-term memory is the conversation history passed as message context. Working memory is the agent's scratchpad for the current task — intermediate results, hypotheses, step outputs, and the evolving plan. Long-term memory (vector DB, episodic, semantic, procedural) persists across sessions. Conflating these leads to poorly designed memory architectures.
+
+## Exercise 5: Tool Design (Agent-Computer Interfaces)
+
+<Quiz question="According to Anthropic, what should engineers invest as much effort in as human-computer interfaces (HCI)?">
+  <Option>Prompt engineering</Option>
+  <Option correct>Agent-computer interfaces — tool design and tool descriptions</Option>
+  <Option>Model fine-tuning</Option>
+  <Option>Evaluation datasets</Option>
+</Quiz>
+
+**Key insight:** The LLM reads your tool descriptions to decide when and how to call them. Vague descriptions cause wrong tool selection. Good tool design means: (1) descriptions that explain when to use AND when not to use the tool, (2) constrained parameter types, (3) examples of valid input, (4) edge cases documented. Think of it as writing an API contract for an LLM consumer.
+
+## Exercise 6: Agentic RAG vs Traditional RAG
+
+<Quiz question="What is Agentic RAG's key advantage over traditional (single-shot) RAG?">
+  <Option>It uses a larger embedding model</Option>
+  <Option correct>The agent adaptively decides retrieval strategy — decomposing queries, retrying with rewritten queries, and searching multiple sources</Option>
+  <Option>It skips the retrieval step entirely</Option>
+  <Option>It always produces longer answers</Option>
+</Quiz>
+
+**Key insight:** Traditional RAG embeds the query once, retrieves top-k chunks, and generates. Agentic RAG wraps retrieval in an agent loop: the agent can decompose complex questions into sub-queries, judge whether retrieved chunks are actually relevant, retry with a rewritten query, and synthesize across multiple sources. The cost is more LLM calls; the gain is dramatically better retrieval quality on complex queries.
+
+## Exercise 7: When to Reach for a Framework
+
+<Scenario title="Choosing an Agent Framework" context="Your team is building an internal research assistant that decomposes complex questions, delegates to specialized sub-agents (web search, code execution, document analysis), and synthesizes results. You need explicit control over state transitions, checkpointing for long-running tasks, and a human-approval step before sensitive actions.">
+  <Decision label="CrewAI with YAML-based role configuration">
+    <Outcome quality="suboptimal">CrewAI is fast to set up and intuitive for role-based teams, but its declarative model limits fine-grained control over conditional state transitions and checkpoint recovery. Human-in-the-loop integration requires workarounds. You will hit its ceiling quickly for a complex, stateful workflow.</Outcome>
+  </Decision>
+  <Decision label="LangGraph with explicit state machine">
+    <Outcome quality="optimal">LangGraph's graph-based architecture gives you explicit conditional edges, durable checkpoints (pause and resume mid-run), and first-class human-in-the-loop support. More engineering upfront, but it directly models what you need: stateful multi-agent coordination with conditional branching.</Outcome>
+  </Decision>
+  <Decision label="Native API calls with no framework">
+    <Outcome quality="suboptimal">Starting with the native API is Anthropic's recommended default for simple agents, but for a complex, stateful multi-agent system with checkpointing requirements, you will end up rebuilding framework primitives by hand. Save the no-framework approach for simpler, single-agent tasks.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 8: Hands-on Reference
+
+```python
+# ReAct loop skeleton
+while not done:
+    # OBSERVE: read current state
+    obs = get_tool_results() or user_message
+
+    # THINK: LLM reasons about next action
+    response = llm.call(messages + [obs], tools=tools)
+
+    # ACT: execute chosen tool or return to user
+    if response.tool_call:
+        result = execute_tool(response.tool_call)
+        messages.append(result)
+    else:
+        return response.content  # task complete
+
+    # EVALUATE: check termination conditions
+    if iterations > MAX_ITERATIONS or confidence > THRESHOLD:
+        done = True
+
+# ReWOO skeleton (plan-then-parallel-execute)
+plan = planner_llm.call(task)          # Step 1: full plan with placeholders
+results = parallel_execute(plan.steps) # Step 2: all tool calls in parallel
+answer = solver_llm.call(plan, results) # Step 3: synthesize
+
+# Compound reliability formula
+import math
+def reliability(step_accuracy: float, num_steps: int) -> float:
+    return math.pow(step_accuracy, num_steps)
+
+# 95% accuracy, 7 steps → 69.8%
+print(f"{reliability(0.95, 7):.1%}")
+
+# Good tool definition pattern
+tool = {
+    "name": "search_orders",
+    "description": (
+        "Search customer orders by order ID, email, or date range. "
+        "Returns max 10 results sorted by recency. "
+        "Use this when the user asks about order status, shipping, or history. "
+        "Do NOT use for product catalog queries — use search_products instead."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "order_id": {"type": "string", "description": "Exact order ID (format: ORD-XXXXX)"},
+            "email":    {"type": "string", "description": "Customer email address"},
+            "since":    {"type": "string", "description": "ISO date, e.g. 2024-01-01"}
+        }
+    }
+}
+```
+
+## Exercise 9: Explain It
+
+<TeachBack concept="The Agentic Design Patterns Trade-off Space" referenceAnswer="There are four primary agentic patterns, each occupying a different point in the cost/flexibility/reliability trade-off space. ReAct (Reasoning + Acting) runs a continuous Think-Act-Observe loop: highly adaptive and explainable, but expensive due to verbose reasoning at every step and sequential execution. ReWOO (Reasoning Without Observation) plans all at once and executes tool calls in parallel: 5-10x cheaper than ReAct but fragile — it cannot recover if the initial plan is wrong. Plan-and-Execute is a middle ground: upfront plan plus adaptive replanning if a step fails, more resilient than ReWOO but more complex to engineer. Orchestrator-Workers delegates subtasks to specialized worker LLMs coordinated by a central orchestrator: maximally flexible for tasks requiring diverse capabilities, but expensive (multiple LLM calls), hard to debug, and dependent on the orchestrator's decomposition quality. The meta-principle: start with the simplest pattern that works, and move toward complexity only when measurement proves it necessary." />

@@ -1,0 +1,77 @@
+---
+title: "Synthetic Data Generation for LLM Training — Interactive Lesson"
+topic: "synthetic-data-generation-llm-training"
+domain: "ai-engineering"
+---
+
+# Synthetic Data Generation for LLM Training
+
+An interactive lesson covering techniques, pipelines, and trade-offs.
+
+---
+
+## Exercise 1: The Core Advantage
+
+Synthetic data has changed how LLMs are trained. Microsoft's Phi-4 used ~400B synthetic tokens — roughly 40% of its training mix — and surpassed GPT-4o on STEM benchmarks. But *why* does synthetic data help?
+
+<Quiz question="What is the PRIMARY benefit of synthetic data over organic web data for LLM training?">
+  <Option>It is always higher quality than human-written text</Option>
+  <Option>It eliminates the need for any human involvement in the pipeline</Option>
+  <Option correct>It gives you control over distribution, difficulty, diversity, and quality of the training signal</Option>
+  <Option>It is completely free of biases from the generating model</Option>
+</Quiz>
+
+---
+
+## Exercise 2: Choosing the Right Technique
+
+Different generation techniques shine in different scenarios. Understanding when to apply each is a key practical skill.
+
+<Quiz question="You have a codebase with 10,000 high-quality functions but no documentation or instructions. Which technique is BEST suited to generate instruction-code pairs from this existing artifact?">
+  <Option>Self-Instruct — bootstrap new instructions from a seed task pool</Option>
+  <Option correct>Instruction Reversal — generate instructions from existing outputs, then verify roundtrip fidelity</Option>
+  <Option>Magpie — prompt aligned LLMs with an empty system template</Option>
+  <Option>Persona Hub — condition generation using diverse personas</Option>
+</Quiz>
+
+---
+
+## Exercise 3: Pipeline Stage Ordering
+
+A synthetic data pipeline has five core phases. Getting the order wrong wastes compute and degrades quality.
+
+<Quiz question="Which ordering correctly represents the standard synthetic data pipeline phases?">
+  <Option>Generate → Filter → Evolve → Deduplicate → Seed Curation</Option>
+  <Option correct>Seed Curation → Generate → Quality Filter → Evolve → Deduplicate + Balance</Option>
+  <Option>Quality Filter → Seed Curation → Generate → Evolve → Deduplicate</Option>
+  <Option>Generate → Evolve → Seed Curation → Quality Filter → Deduplicate</Option>
+</Quiz>
+
+---
+
+## Exercise 4: Diagnosing Model Collapse
+
+A team is iteratively fine-tuning a model: they generate data with version N, fine-tune to get version N+1, then repeat. After 5 iterations, outputs have become repetitive and low-diversity.
+
+<Scenario
+  title="Model Collapse Investigation"
+  context="Your team has been running iterative self-distillation for 5 cycles. Benchmark scores improved early, but now outputs are homogeneous and creativity metrics have plummeted. A colleague suggests just generating more data for the next cycle. How do you respond?"
+>
+  <Decision>Agree — more data should help the model recover diversity</Decision>
+  <Outcome>This makes the problem worse. Generating more data from the already-collapsed model amplifies the homogeneity. Model collapse accumulates — each generation narrows the tail distribution further. More synthetic data from a collapsed model is counterproductive.</Outcome>
+
+  <Decision>Halt synthetic-only cycles; inject organic data and use diverse teacher models</Decision>
+  <Outcome>Correct approach. The mitigation for model collapse is to mix synthetic with organic data (Phi-4 used 60/40 organic/synthetic), use diverse teacher models, and explicitly measure diversity metrics. Organic data preserves the tail distribution that synthetic data erodes.</Outcome>
+
+  <Decision>Apply aggressive deduplication to the current synthetic pool, then continue</Decision>
+  <Outcome>Deduplication helps with redundancy but does not address the root cause: the generating model itself has lost distributional diversity. You need fresh organic signal, not just deduped synthetic output from the same collapsed source.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 5: Feynman Check — Evol-Instruct
+
+<TeachBack
+  concept="Evol-Instruct: what it is, the three mutation strategies, and why it matters for synthetic data quality"
+  referenceAnswer="Evol-Instruct (WizardLM) takes an existing instruction dataset and evolves each instruction through complexity mutations. The three strategies are: (1) In-depth evolution — adds constraints, deepens reasoning requirements, introduces multi-step logic; (2) In-breadth evolution — creates diverse variations on the same theme, expanding topic coverage; (3) Elimination — discards evolved examples that are too similar, incoherent, or low-quality after mutation. The key insight is that naive synthetic generation produces instructions clustered around average difficulty. Evol-Instruct explicitly pushes the difficulty distribution upward and outward, producing harder and more diverse training examples that teach the model more nuanced capabilities."
+/>

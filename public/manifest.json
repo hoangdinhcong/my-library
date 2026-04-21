@@ -1,0 +1,16 @@
+{
+  "name": "The Athenaeum",
+  "short_name": "Athenaeum",
+  "description": "Personal Knowledge Learning Portal",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c0e14",
+  "theme_color": "#c9a962",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

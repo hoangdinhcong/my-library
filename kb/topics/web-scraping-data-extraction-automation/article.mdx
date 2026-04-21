@@ -1,0 +1,484 @@
+---
+title: "Web Scraping, Data Extraction & Automation"
+domain: "programming"
+tags: [web-scraping, data-extraction, playwright, scrapy, automation, headless-browser, llm-extraction, anti-bot, python, browser-automation]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://use-apify.com/blog/web-scraping-architecture-patterns"
+  - "https://use-apify.com/blog/web-scraping-with-ai-llms-2026"
+  - "https://use-apify.com/blog/web-scraping-best-practices-2026"
+  - "https://scrapfly.io/blog/posts/web-scraping-with-playwright-and-python"
+  - "https://scrapfly.io/blog/posts/playwright-stealth-bypass-bot-detection"
+  - "https://scrapegraphai.com/blog/llm-web-scraping"
+  - "https://sociavault.com/blog/is-web-scraping-legal-compliance-guide"
+  - "https://www.scrapehero.com/rate-limiting-in-web-scraping/"
+connections:
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+  - "api-design-developer-experience"
+  - "profitable-side-projects"
+status: "draft"
+---
+
+<WhyPrompt
+  question="Before reaching for Playwright, what should you check first — and why?"
+  answer="Always check if the site has a hidden API. Open DevTools Network tab, filter XHR/Fetch requests, and look for JSON endpoints. Scraping an API directly is 10-50x faster, cheaper, and more reliable than parsing DOM. The browser is the last resort, not the first tool."
+/>
+
+## Overview
+
+Web scraping is the automated extraction of data from websites. It spans a spectrum from simple HTTP-request-and-parse scripts to full browser automation pipelines that handle JavaScript rendering, authentication, and anti-bot defenses. In 2025-2026, the landscape has shifted significantly: modern sites are heavily JavaScript-rendered (requiring headless browsers), anti-bot systems like Cloudflare Turnstile use TLS fingerprinting and behavioral analysis, and LLMs have emerged as a viable extraction layer that understands page semantics rather than relying on brittle CSS selectors.
+
+For a senior engineer building side projects or AI data pipelines, web scraping is a foundational capability. Whether you are collecting training data for ML models, building price comparison tools, aggregating job listings, or feeding RAG pipelines with fresh web content, understanding the tools, architecture patterns, and legal boundaries is essential. The key challenge is not writing the first scraper — it is building one that runs reliably at scale, handles errors gracefully, respects rate limits, and stays within legal and ethical boundaries.
+
+This note covers the full stack: tools (BeautifulSoup, Scrapy, Playwright, Puppeteer), architecture patterns (from single-script to distributed), anti-bot strategies, LLM-assisted extraction, pipeline reliability, and legal considerations. The focus is on practical, production-ready knowledge.
+
+## Core Concepts
+
+### The Scraping Stack
+
+Web scraping involves four distinct layers, and choosing the right tool at each layer determines your scraper's effectiveness:
+
+1. **HTTP Client Layer** — Makes requests. Options: `requests`, `httpx` (async), `aiohttp`, or browser-based (Playwright/Puppeteer).
+2. **Rendering Layer** — Executes JavaScript. Not needed for static sites. Options: Playwright, Puppeteer, Selenium.
+3. **Parsing Layer** — Extracts data from HTML/JSON. Options: BeautifulSoup, lxml, parsel, CSS selectors, XPath, or LLMs.
+4. **Pipeline Layer** — Orchestrates crawling, queuing, storage, and retries. Options: Scrapy, Crawlee, custom with Redis + workers.
+
+### Tool Comparison
+
+<CompareTable
+  items={["BeautifulSoup", "Scrapy", "Playwright", "httpx", "Crawlee"]}
+  dimensions={["Type", "JS Rendering", "Async", "Best For", "Learning Curve"]}
+  data={[
+    ["Parser", "No", "No", "Quick parsing, messy HTML", "Low"],
+    ["Framework", "Via middleware", "Yes (asyncio)", "Large-scale crawling 10K+ pages", "Medium"],
+    ["Browser automation", "Full", "Yes", "JS-heavy sites, SPAs, anti-bot", "Medium"],
+    ["HTTP client", "No", "Yes", "Async requests, API scraping", "Low"],
+    ["Framework (Node.js)", "Optional", "Yes", "Modern crawling with unified API", "Medium"]
+  ]}
+/>
+
+### Static vs. Dynamic Scraping
+
+**Static scraping** (requests + BeautifulSoup) works when the data is in the initial HTML response. It is fast, lightweight, and cheap. Always try this first.
+
+**Dynamic scraping** (Playwright/Puppeteer) is needed when content is loaded via JavaScript after the initial page load. This includes SPAs (React, Vue, Angular), infinite scroll pages, and content behind client-side auth flows. It is 10-50x slower and more resource-intensive.
+
+**Pro tip**: Before reaching for a headless browser, check if the site has an underlying API. Open DevTools Network tab, filter XHR/Fetch, and look for JSON endpoints. Scraping the API directly is always preferable.
+
+## How It Works
+
+### Architecture Patterns
+
+<Diagram
+  title="Scraping Architecture Levels"
+  steps={[
+    "Level 1 — Single Script: httpx + BeautifulSoup, in-memory, file output. Under 1K URLs.",
+    "Level 2 — Queue-Based: Redis Queue + Worker Pool + Parser + PostgreSQL + Dead Letter Queue. 1K-500K URLs.",
+    "Level 3 — Distributed: Multiple worker nodes, proxy rotation service, auto-scaling, centralized config. 500K+ URLs.",
+    "Level 4 — Managed Platform: Apify / ScrapingBee / Bright Data. Write extraction logic only."
+  ]}
+/>
+
+#### Level 1: Single Script (Prototype)
+
+```python
+import httpx
+from bs4 import BeautifulSoup
+
+resp = httpx.get("https://example.com/products", headers={"User-Agent": "..."})
+soup = BeautifulSoup(resp.text, "lxml")
+for item in soup.select(".product-card"):
+    title = item.select_one("h2").text.strip()
+    price = item.select_one(".price").text.strip()
+    print(f"{title}: {price}")
+```
+
+Good for: proof-of-concept, one-off extractions, under 1K URLs. No durability — a crash loses all state.
+
+#### Level 2: Queue-Based (Production)
+
+```
+[Seed URLs] → [Redis Queue] → [Worker Pool] → [Parser] → [PostgreSQL]
+                                    ↓
+                          [Dead Letter Queue]  → [Alert/Retry]
+```
+
+Key additions over Level 1:
+- **Durable queue** (Redis, SQS, BullMQ) — survives crashes
+- **Exponential backoff retries** — 1s, 2s, 4s, 8s, max 5 retries
+- **Dead letter queue** — captures permanent failures for investigation
+- **Structured output** to database with deduplication (upsert by URL)
+- **Checkpointing** — track which URLs have been processed
+
+This is the sweet spot for most side projects and production scrapers (1K-500K URLs).
+
+#### Level 3: Distributed
+
+Multiple worker nodes consume from a shared centralized queue. Add:
+- **Proxy rotation service** (residential proxies, datacenter pools)
+- **Distributed tracing** (track requests across workers)
+- **Auto-scaling** based on queue depth
+- **Centralized configuration** for selectors, rate limits per domain
+
+Use when: 500K+ URLs, high throughput requirements, multiple target domains.
+
+#### Level 4: Managed Platform
+
+Services like Apify, Bright Data, or ScrapingBee handle infrastructure, proxy rotation, and anti-bot bypass. You write the extraction logic; they handle the rest. Best for teams that want to focus on data, not infrastructure.
+
+### Playwright Deep Dive
+
+Playwright is the modern standard for browser automation scraping. Key capabilities:
+
+```python
+from playwright.async_api import async_playwright
+import asyncio
+
+async def scrape():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        context = await browser.new_context(
+            viewport={"width": 1920, "height": 1080},
+            user_agent="Mozilla/5.0 ...",
+            locale="en-US",
+            timezone_id="America/New_York"
+        )
+        page = await context.new_page()
+
+        # Block unnecessary resources for speed
+        await page.route("**/*.{png,jpg,jpeg,gif,svg,css,font,woff2}",
+                         lambda route: route.abort())
+
+        await page.goto("https://example.com", wait_until="domcontentloaded")
+
+        # Wait for specific element, not arbitrary timeouts
+        await page.wait_for_selector(".product-list", state="visible")
+
+        # Extract data
+        products = await page.evaluate("""
+            () => Array.from(document.querySelectorAll('.product')).map(el => ({
+                title: el.querySelector('h2')?.textContent?.trim(),
+                price: el.querySelector('.price')?.textContent?.trim()
+            }))
+        """)
+
+        # Intercept API responses (often cleaner than DOM parsing)
+        async with page.expect_response("**/api/products*") as resp_info:
+            await page.click("#load-more")
+        response = await resp_info.value
+        api_data = await response.json()
+
+        await browser.close()
+        return products
+
+asyncio.run(scrape())
+```
+
+**Key Playwright best practices:**
+- Use `wait_for_selector()` instead of `time.sleep()` or `waitForTimeout()`
+- Intercept network requests to block images/CSS/fonts (2-5x speedup)
+- Prefer intercepting API responses over parsing DOM when possible
+- Use browser contexts (not new browsers) for parallel pages — lighter weight
+- Set realistic viewport, locale, timezone to avoid fingerprint detection
+
+### Scrapy for Large-Scale Crawling
+
+Scrapy is a full framework with built-in concurrency, middleware pipeline, and rate limiting:
+
+```python
+import scrapy
+
+class ProductSpider(scrapy.Spider):
+    name = "products"
+    start_urls = ["https://example.com/products"]
+
+    custom_settings = {
+        "CONCURRENT_REQUESTS": 16,
+        "DOWNLOAD_DELAY": 1.5,
+        "AUTOTHROTTLE_ENABLED": True,
+        "AUTOTHROTTLE_TARGET_CONCURRENCY": 4.0,
+        "RETRY_TIMES": 3,
+        "RETRY_HTTP_CODES": [500, 502, 503, 429],
+    }
+
+    def parse(self, response):
+        for product in response.css(".product-card"):
+            yield {
+                "title": product.css("h2::text").get(),
+                "price": product.css(".price::text").get(),
+                "url": response.url,
+            }
+        # Follow pagination
+        next_page = response.css("a.next-page::attr(href)").get()
+        if next_page:
+            yield response.follow(next_page, self.parse)
+```
+
+Scrapy advantages: built-in autothrottle, middleware stack (proxy rotation, user-agent rotation, retry logic), item pipelines (validation, deduplication, storage), and stats collection. Scrapy 2.7+ supports asyncio natively.
+
+### LLM-Assisted Extraction
+
+LLMs fundamentally change extraction by understanding semantic meaning rather than HTML structure:
+
+```python
+import openai
+import httpx
+from bs4 import BeautifulSoup
+
+def extract_with_llm(html: str, schema: dict) -> dict:
+    """Send cleaned HTML to LLM with a JSON schema for structured extraction."""
+    # Clean HTML to reduce tokens (and cost)
+    soup = BeautifulSoup(html, "lxml")
+    for tag in soup(["script", "style", "nav", "footer", "header"]):
+        tag.decompose()
+    clean_text = soup.get_text(separator="\n", strip=True)[:4000]  # Token budget
+
+    response = openai.chat.completions.create(
+        model="gpt-4o-mini",
+        response_format={"type": "json_schema", "json_schema": schema},
+        messages=[{
+            "role": "user",
+            "content": f"Extract the following data from this webpage:\n\n{clean_text}"
+        }]
+    )
+    return response.choices[0].message.parsed
+```
+
+**When to use LLM extraction:**
+- Variable page layouts across many domains (e.g., scraping 50 different e-commerce sites)
+- One-off or exploratory scraping where writing selectors is not worth the effort
+- Non-semantic HTML where CSS selectors are fragile
+- As a fallback when traditional selectors fail
+
+**When NOT to use LLM extraction:**
+- High-volume production (10-50x costlier than CSS parsing)
+- Simple, stable page structures
+- Real-time requirements (LLM adds 500ms-2s latency)
+- When you need 100% accuracy (LLMs can hallucinate fields)
+
+**Tools**: Firecrawl (URL to structured JSON via schema), ScrapeGraphAI (Python library), llm-scraper (Node.js), or roll your own with any LLM API + structured output mode.
+
+<Quiz question="You need to scrape product prices from 50 different e-commerce sites, each with a unique layout. The volume is about 500 pages/day. Which extraction approach is most cost-effective?">
+  <Option>CSS selectors per site — write a custom parser for each of the 50 domains</Option>
+  <Option correct>LLM extraction with a JSON schema — let the model handle layout variation</Option>
+  <Option>XPath selectors — more robust than CSS when layouts change</Option>
+  <Option>DOM screenshots fed to a vision model — most flexible approach</Option>
+</Quiz>
+
+### Anti-Bot Detection and Stealth
+
+Modern anti-bot systems (Cloudflare, PerimeterX, DataDome) use layered detection:
+
+1. **TLS Fingerprinting** — Every HTTP client has a unique TLS handshake signature. Python `requests` looks nothing like Chrome. Use `curl_cffi` or browser automation to get a real browser fingerprint.
+
+2. **JavaScript Challenges** — Proof-of-work challenges that verify a real browser environment. Headless browsers can solve these, but detection is getting better.
+
+3. **Behavioral Analysis** — Mouse movements, scroll patterns, click timing. Bots often navigate too fast or in perfectly straight lines.
+
+4. **Browser Fingerprinting** — `navigator.webdriver`, WebGL rendering, canvas fingerprinting, installed plugins. Playwright sets `navigator.webdriver = true` by default.
+
+**Stealth techniques (ethical use only):**
+
+```python
+# playwright-stealth plugin
+from playwright.async_api import async_playwright
+from playwright_stealth import stealth_async
+
+async def stealth_scrape():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await stealth_async(page)  # Patches webdriver flag, plugins, etc.
+        await page.goto("https://target.com")
+```
+
+- Use `playwright-stealth` or `puppeteer-extra-plugin-stealth` to patch common detection vectors
+- Rotate residential proxies (datacenter IPs are flagged instantly)
+- Randomize delays between actions (not uniform, use normal distribution)
+- Keep viewport, timezone, locale, and user-agent consistent per session
+- Warm up sessions — visit homepage first, then navigate naturally
+
+### Error Handling and Reliability
+
+Production scrapers must handle the real world:
+
+```python
+import httpx
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+
+@retry(
+    stop=stop_after_attempt(5),
+    wait=wait_exponential(multiplier=1, min=1, max=60),
+    retry=retry_if_exception_type((httpx.TimeoutException, httpx.HTTPStatusError))
+)
+async def fetch_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    resp = await client.get(url, timeout=30)
+    if resp.status_code == 429:  # Rate limited
+        retry_after = int(resp.headers.get("Retry-After", 60))
+        await asyncio.sleep(retry_after)
+        raise httpx.HTTPStatusError("Rate limited", request=resp.request, response=resp)
+    resp.raise_for_status()
+    return resp
+```
+
+**Key reliability patterns:**
+- **Exponential backoff** — 1s, 2s, 4s, 8s, cap at 60s
+- **Circuit breaker** — If a domain fails 10 times in a row, pause for 5 minutes
+- **Checkpointing** — Save progress to resume after crashes
+- **Schema validation** — Validate extracted data against expected schema (pydantic)
+- **Monitoring** — Track success rate, response times, extraction completeness
+- **Dead letter queue** — Capture URLs that fail after all retries for manual investigation
+
+### Rate Limiting
+
+Rate limiting is both a technical challenge and an ethical obligation:
+
+- **Respect `Crawl-delay` in robots.txt** — It specifies seconds between requests
+- **Scrapy AUTOTHROTTLE** — Dynamically adjusts delay based on server response times
+- **Token bucket algorithm** — Allow burst capacity while maintaining average rate
+- **Per-domain limits** — Different sites have different tolerance. 1 req/sec is a safe default
+- **Handle 429 responses** — Read `Retry-After` header, back off accordingly
+- **Distribute load** — Use proxy rotation so no single IP hammers a server
+
+## Practical Applications
+
+### Side Project: Price Monitoring Pipeline
+
+```
+[Scheduler (cron)] → [URL Queue (Redis)] → [Scrapy Workers]
+         ↓                                        ↓
+  [New URLs from        [Parse prices] → [PostgreSQL]
+   sitemap crawl]                              ↓
+                                    [Price change alerts]
+                                    [Dashboard (Grafana)]
+```
+
+### AI Data Pipeline: Training Data Collection
+
+```
+[Seed URLs] → [Playwright Crawler] → [Raw HTML Store (S3)]
+                                            ↓
+                                   [LLM Extraction (batch)]
+                                            ↓
+                                   [Structured JSON] → [Vector DB / RAG]
+```
+
+### Job Listing Aggregator
+
+Combine multiple approaches: API scraping for sites with public APIs, Scrapy for static listing pages, Playwright for JS-heavy job boards. Normalize data into a common schema, deduplicate, and store.
+
+## Key Trade-offs
+
+<WhyPrompt
+  question="A site returns a 403 after your first 10 requests. You've already set a realistic User-Agent. What's the most likely cause — and what do you try next?"
+  answer="A 403 after initial requests usually means IP-based rate limiting or TLS fingerprinting. First try: add a Crawl-Delay and rotate the request headers (Accept-Language, Accept-Encoding). If that fails, the TLS fingerprint of Python's requests library is flagged — switch to curl_cffi which mimics Chrome's TLS handshake, or move to Playwright with playwright-stealth."
+/>
+
+| Decision | Option A | Option B | When to Choose A |
+|----------|----------|----------|-----------------|
+| HTTP vs Browser | `httpx` / `requests` | Playwright / Puppeteer | Site is mostly static HTML, no JS rendering needed |
+| Scrapy vs Custom | Scrapy framework | Custom with httpx + Redis | You need large-scale crawling with built-in middleware |
+| CSS Selectors vs LLM | BeautifulSoup / parsel | GPT-4o / Claude | Page structure is stable and well-structured |
+| Self-hosted vs Managed | Own infrastructure | Apify / ScrapingBee | You want full control and cost is a concern |
+| Residential vs Datacenter Proxy | Datacenter proxies | Residential proxies | Target does not use IP reputation checking |
+
+**Pros of web scraping:**
+- Access data not available via APIs
+- Automate repetitive data collection
+- Build data moats for side projects
+- Feed AI pipelines with fresh, domain-specific data
+
+**Cons / Risks:**
+- Legal gray areas (varies by jurisdiction)
+- Maintenance burden — selectors break when sites redesign
+- Anti-bot arms race — increasing investment to stay unblocked
+- Resource-intensive for JS-heavy sites (headless browsers need CPU/RAM)
+- Ethical concerns around ToS violations and server load
+
+## Legal and Ethical Considerations
+
+### Legal Landscape (2025-2026)
+
+- **US (CFAA)** — The hiQ v. LinkedIn ruling (Ninth Circuit) established that scraping publicly accessible data does not automatically violate the CFAA. However, Meta v. Bright Data (2024) confirmed that scraping behind contractual restrictions (ToS) can constitute a breach.
+- **EU (GDPR)** — Even "public" web pages may contain personal data subject to GDPR. The French CNIL clarified in 2025 that scraping personal data requires a lawful basis. Scraping names, emails, or any PII from EU sites carries significant legal risk.
+- **robots.txt** — Not legally binding in most jurisdictions, but respecting it demonstrates good faith and may be relevant in legal disputes.
+- **Terms of Service** — Violating a site's ToS is a contractual matter. Courts are increasingly treating ToS-prohibited scraping as actionable.
+
+### Ethical Guidelines
+
+1. **Check for an API first** — If the data is available via API, use that instead
+2. **Respect robots.txt** — Always check and honor crawl directives
+3. **Rate limit aggressively** — Do not degrade the target site's performance
+4. **Do not scrape personal data** without a lawful basis
+5. **Identify your scraper** — Use a descriptive User-Agent with contact info
+6. **Cache aggressively** — Do not re-scrape pages unnecessarily
+7. **Store only what you need** — Minimize data collection
+
+## Further Reading
+
+- [Scrapy Documentation](https://docs.scrapy.org/) — Official framework docs
+- [Playwright Python Docs](https://playwright.dev/python/) — Browser automation reference
+- [Web Scraping Architecture Patterns (Use Apify)](https://use-apify.com/blog/web-scraping-architecture-patterns) — From prototype to production
+- [Web Scraping with AI/LLMs (Use Apify)](https://use-apify.com/blog/web-scraping-with-ai-llms-2026) — LLM extraction techniques
+- [Web Scraping Best Practices 2026 (Use Apify)](https://use-apify.com/blog/web-scraping-best-practices-2026) — Architecture, ethics, patterns
+- [Firecrawl](https://www.firecrawl.dev/) — URL to structured data API
+- [ScrapeGraphAI](https://scrapegraphai.com/) — LLM-powered Python scraping library
+- [Is Web Scraping Legal? (2026 Guide)](https://sociavault.com/blog/is-web-scraping-legal-compliance-guide) — Legal compliance overview
+
+## Cheatsheet
+
+**Tool Selection Decision:**
+- Static HTML only → `httpx` + `BeautifulSoup`
+- JS-rendered content → `Playwright` (default) or `Puppeteer` (Node.js)
+- Large-scale crawling → `Scrapy` with middlewares
+- Variable layouts / many domains → LLM extraction (Firecrawl, ScrapeGraphAI)
+
+**Playwright Quick Start:**
+```bash
+pip install playwright playwright-stealth
+playwright install chromium
+```
+
+**Scrapy Quick Start:**
+```bash
+pip install scrapy
+scrapy startproject myproject
+scrapy genspider myspider example.com
+scrapy crawl myspider -o output.json
+```
+
+**Key Settings (Scrapy):**
+```python
+CONCURRENT_REQUESTS = 16
+DOWNLOAD_DELAY = 1.0
+AUTOTHROTTLE_ENABLED = True
+AUTOTHROTTLE_TARGET_CONCURRENCY = 4.0
+RETRY_TIMES = 3
+ROBOTSTXT_OBEY = True
+```
+
+**HTTP Status Codes to Handle:**
+- `200` — Success
+- `301/302` — Redirect (follow it)
+- `403` — Forbidden (blocked, rotate proxy/UA)
+- `429` — Rate limited (back off, check Retry-After)
+- `500/502/503` — Server error (retry with backoff)
+
+**Anti-Bot Checklist:**
+- [ ] Rotate User-Agent strings
+- [ ] Use residential proxies for sensitive targets
+- [ ] Randomize request delays (normal distribution, not uniform)
+- [ ] Patch `navigator.webdriver` (playwright-stealth)
+- [ ] Set consistent viewport, locale, timezone per session
+- [ ] Block unnecessary resources (images, CSS, fonts)
+
+**Legal Checklist:**
+- [ ] Check for public API first
+- [ ] Read and respect robots.txt
+- [ ] Review Terms of Service
+- [ ] Do not scrape personal/PII data without lawful basis
+- [ ] Set identifiable User-Agent
+- [ ] Rate limit requests (1 req/sec safe default)
+- [ ] Cache results to minimize repeated requests

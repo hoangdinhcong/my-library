@@ -1,0 +1,603 @@
+---
+title: "Caching Strategies — Redis, CDN & Application-Level Caching"
+domain: "system-design"
+tags: [caching, redis, cdn, cache-invalidation, write-through, cache-aside, distributed-cache, performance, ttl, cache-stampede]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://docs.aws.amazon.com/whitepapers/latest/database-caching-strategies-using-redis/caching-patterns.html"
+  - "https://redis.io/blog/guide-to-cache-optimization-strategies/"
+  - "https://codeahoy.com/2017/08/11/caching-strategies-and-how-to-choose-the-right-one/"
+  - "https://blog.cloudflare.com/instant-purge/"
+  - "https://redis.io/tutorials/operate/redis-at-scale/high-availability/"
+  - "https://distributed-computing-musings.com/2025/08/thundering-herd-problem-preventing-the-stampede/"
+connections:
+  - "api-design-developer-experience"
+  - "event-driven-architecture-message-queues"
+  - "observability-sre-practices"
+status: "draft"
+---
+
+## Overview
+
+<WhyPrompt
+  question="Before reading: if Redis goes down in your system right now, what happens to your users?"
+  answer="If your app crashes or returns errors instead of degrading gracefully, you have a caching architecture problem. Cache failures should be transparent to users — the app should fall back to the database with higher latency, not throw 500 errors."
+/>
+
+Caching is the single most impactful performance optimization in distributed systems. By storing frequently accessed data closer to the consumer — in memory, at the edge, or within the application process — you reduce latency from hundreds of milliseconds to sub-millisecond, cut database load by orders of magnitude, and absorb traffic spikes that would otherwise crush your backend. Every system at scale relies on multiple caching layers working in concert.
+
+But caching is also where some of the hardest problems in distributed systems live. Cache invalidation — Phil Karlton's "one of the two hard things in computer science" — is genuinely difficult because you are creating a second source of truth and must keep it consistent with the primary. Cache stampedes can amplify failures rather than absorb them. Stale data can corrupt business logic in subtle ways. The difference between a well-designed caching architecture and a naive one is the difference between a system that gracefully handles 10x traffic and one that falls over at 2x.
+
+This note covers the full caching stack: application-level patterns (cache-aside, read-through, write-through, write-behind), Redis as the dominant caching infrastructure, CDN edge caching, and the cross-cutting concerns of invalidation, consistency, and failure modes. The goal is to build a decision framework — not just "how does caching work" but "which caching strategy should I pick for this specific situation."
+
+## Core Concepts
+
+### The Caching Layers
+
+In a typical production architecture, data passes through multiple cache layers:
+
+<Diagram
+  title="Caching Layer Stack"
+  steps={[
+    "Browser Cache / Service Worker (~0ms, private)",
+    "CDN Edge — Cloudflare, CloudFront, Fastly (~10-50ms, geographic)",
+    "API Gateway / Reverse Proxy — Nginx, Varnish",
+    "In-Process Cache — Guava, Caffeine, lru-cache (~1us)",
+    "Distributed Cache — Redis, Memcached (~1ms)",
+    "Database Query Cache / Buffer Pool (~10-100ms)",
+    "Storage — SSD / Disk"
+  ]}
+/>
+
+Each layer trades off latency, capacity, consistency, and cost differently. The closer to the client, the faster but harder to invalidate. The closer to the database, the more consistent but slower.
+
+### Cache Hit Ratio — The Key Metric
+
+The effectiveness of your cache is measured by hit ratio:
+
+```
+hit_ratio = cache_hits / (cache_hits + cache_misses)
+```
+
+Target >80% for general workloads, >95% for hot-path data. A cache with 50% hit ratio is wasting memory — you are paying for infrastructure that serves only half the requests.
+
+Factors that determine hit ratio:
+- **Working set size** vs. cache capacity (can you fit the hot data?)
+- **Access pattern** — power-law distributions cache well; uniform random access does not
+- **TTL tuning** — too short = unnecessary misses; too long = stale data
+- **Eviction policy** — LRU, LFU, or TTL-based
+
+## How It Works
+
+### Pattern 1: Cache-Aside (Lazy Loading)
+
+The most common and flexible pattern. The application owns all cache interaction logic.
+
+```
+READ:
+1. App checks cache for key
+2. HIT  → return cached value
+3. MISS → query database → write result to cache → return
+
+WRITE:
+1. App writes to database
+2. App deletes (invalidates) cache key
+   (NOT update — delete, to avoid race conditions)
+```
+
+```python
+def get_user(user_id):
+    # Check cache first
+    cached = redis.get(f"user:{user_id}")
+    if cached:
+        return deserialize(cached)
+
+    # Cache miss — fetch from DB
+    user = db.query("SELECT * FROM users WHERE id = %s", user_id)
+    
+    # Populate cache with TTL
+    redis.setex(f"user:{user_id}", 3600, serialize(user))
+    return user
+
+def update_user(user_id, data):
+    db.execute("UPDATE users SET ... WHERE id = %s", user_id, data)
+    # DELETE, don't SET — avoids race condition where stale read
+    # sneaks in between the DB write and cache write
+    redis.delete(f"user:{user_id}")
+```
+
+**Why delete instead of update on write?** Consider this race:
+1. Thread A reads from DB (gets old value)
+2. Thread B writes new value to DB
+3. Thread B writes new value to cache
+4. Thread A writes old value to cache (STALE!)
+
+Deleting the key avoids this — the next read will fetch the fresh value from DB.
+
+**When to use:** Read-heavy workloads, tolerant of occasional stale reads, when you want full control over caching logic.
+
+**Tradeoff:** First request after miss is slow (cold start). Not suitable when you need immediate consistency.
+
+<Quiz question="In cache-aside, after writing new data to the database, what should you do with the cache entry?">
+  <Option>Update the cache with the new value immediately</Option>
+  <Option correct>Delete the cache key</Option>
+  <Option>Set a shorter TTL on the existing cache entry</Option>
+  <Option>Do nothing — the TTL will handle eventual consistency</Option>
+</Quiz>
+
+### Pattern 2: Read-Through
+
+The cache itself handles loading on miss. The application only talks to the cache, never directly to the database for reads.
+
+```
+READ:
+1. App asks cache for key
+2. HIT  → cache returns value
+3. MISS → cache queries database → stores result → returns to app
+```
+
+This simplifies application code — the data source is abstracted behind the cache. Libraries like NCache and Hazelcast support this natively.
+
+**Difference from cache-aside:** The loading logic lives in the cache layer, not the application. Cleaner separation of concerns, but less flexibility (the cache must know how to query your DB).
+
+### Pattern 3: Write-Through
+
+Every write goes through the cache to the database synchronously. The cache is always consistent with the DB.
+
+```
+WRITE:
+1. App writes to cache
+2. Cache synchronously writes to database
+3. Both succeed → acknowledge to app
+
+READ:
+1. App reads from cache (always fresh due to write-through)
+```
+
+**When to use:** When read-after-write consistency is critical (financial systems, inventory counts). Pair with read-through for a fully cache-fronted architecture.
+
+**Tradeoff:** Higher write latency (two synchronous writes). Infrequently-read data still gets cached, wasting memory.
+
+### Pattern 4: Write-Behind (Write-Back)
+
+The application writes to the cache, which acknowledges immediately. The cache asynchronously flushes to the database in the background, often batching multiple writes.
+
+```
+WRITE:
+1. App writes to cache
+2. Cache acknowledges immediately (fast!)
+3. Cache asynchronously batches writes to database
+
+READ:
+1. App reads from cache (has the latest write)
+```
+
+```python
+# Conceptual write-behind with Redis Streams
+def update_score(user_id, score):
+    # Write to cache immediately
+    redis.hset(f"user:{user_id}", "score", score)
+    # Queue async write to DB
+    redis.xadd("db_write_queue", {"user_id": user_id, "score": score})
+
+# Background worker drains the queue and batch-writes to DB
+```
+
+**When to use:** Write-heavy workloads (gaming leaderboards, analytics counters, IoT sensor data) where you can tolerate potential data loss.
+
+**Critical risk:** If Redis crashes before flushing, those writes are lost. Mitigate with Redis AOF persistence + replication, but understand the window of vulnerability.
+
+### Pattern 5: Refresh-Ahead
+
+Proactively refresh cache entries before they expire. A background process monitors entries nearing expiration and reloads them from the database.
+
+```
+Background process:
+1. Scan for keys with TTL < threshold
+2. Reload from database
+3. Reset TTL
+
+Result: Popular keys never expire → no cache misses on hot data
+```
+
+**When to use:** When you can predict which keys will be needed (product catalog, configuration). Reduces tail latency caused by periodic cache misses.
+
+## Redis Deep Dive
+
+### Why Redis Dominates Caching
+
+Redis is an in-memory data structure store running at ~100,000+ ops/sec on a single node. Unlike Memcached (strings only), Redis offers rich data structures that enable sophisticated caching patterns:
+
+| Data Structure | Caching Use Case | Example |
+|----------------|------------------|---------|
+| **String** | Simple key-value, counters | Session data, API response cache |
+| **Hash** | Objects with field-level access | User profiles (update one field without re-caching entire object) |
+| **List** | Ordered collections, queues | Activity feeds, recent items |
+| **Set** | Membership, uniqueness | "Has user seen this?" dedup |
+| **Sorted Set** | Ranked data, time windows | Leaderboards, rate limiting (sliding window) |
+| **HyperLogLog** | Approximate cardinality | Unique visitor counts (~0.81% error, 12KB fixed) |
+| **Stream** | Event log, message queue | Write-behind queue, event-driven invalidation |
+
+### Eviction Policies
+
+When Redis reaches `maxmemory`, it must evict keys. Choose the policy that matches your access pattern:
+
+- **allkeys-lru** — Evict least recently used keys across all keys. Best general-purpose policy.
+- **allkeys-lfu** — Evict least frequently used. Better when you have a stable "hot set" of data.
+- **volatile-lru** — LRU only among keys with TTL set. Useful when some keys must persist.
+- **volatile-ttl** — Evict keys closest to expiring. Predictable but may not match access patterns.
+- **noeviction** — Reject writes when full. Use only when data loss is unacceptable and you have alerting.
+
+Rule of thumb: Start with `allkeys-lru`. Switch to `allkeys-lfu` if you observe that recently-but-rarely-accessed keys are evicting frequently-accessed ones.
+
+### Redis High Availability Architecture
+
+**Sentinel Mode** — For HA without sharding:
+- One master, N replicas
+- Sentinel processes monitor master health
+- Automatic failover: promotes replica if master dies
+- Good for datasets that fit on one node (&lt;25GB typical)
+
+**Cluster Mode** — For horizontal scaling:
+- Data sharded across N masters using 16,384 hash slots
+- Each master has 1+ replicas for HA
+- Automatic resharding when adding/removing nodes
+- Keys in different slots cannot be in the same transaction (use hash tags `{user:123}` to co-locate)
+
+**Decision framework:**
+- Dataset &lt; 25GB, need HA → Sentinel
+- Dataset > 25GB or need >100K ops/sec → Cluster
+- Multi-region → Redis Enterprise with active-active CRDT replication
+
+### Redis Anti-Patterns
+
+- **Big keys** — A single key with a 10MB JSON blob. Causes latency spikes on read/write, blocks eviction. Break into hash fields or multiple keys.
+- **KEYS command in production** — O(N) scan that blocks the server. Use SCAN instead.
+- **No TTL** — Keys without expiration grow unbounded. Always set TTL unless the key is explicitly permanent.
+- **Thundering herd on startup** — Cold cache after deploy causes all requests to hit DB simultaneously. Pre-warm critical keys.
+
+## CDN Caching
+
+### How CDN Caching Works
+
+CDNs cache content at edge locations (PoPs) geographically close to users. The origin server controls caching behavior via HTTP headers:
+
+```
+Cache-Control: public, max-age=31536000, immutable
+```
+
+Key headers:
+- **`max-age`** — Browser cache duration (seconds)
+- **`s-maxage`** — CDN/shared cache duration (overrides max-age for CDNs)
+- **`stale-while-revalidate`** — Serve stale content while refreshing in background
+- **`immutable`** — Content never changes (versioned assets)
+- **`no-cache`** — Always revalidate with origin (does NOT mean "don't cache")
+- **`no-store`** — Truly never cache (sensitive data)
+
+### CDN Caching Strategy by Content Type
+
+| Content Type | Strategy | Headers |
+|--------------|----------|---------|
+| Static assets (JS, CSS, images) | Version in filename, cache forever | `max-age=31536000, immutable` |
+| HTML pages | Short cache, revalidate | `s-maxage=60, stale-while-revalidate=300` |
+| API responses | Vary by auth, short TTL | `s-maxage=10, Vary: Authorization` |
+| User-specific data | Do not CDN cache | `private, no-store` |
+
+### CDN Invalidation
+
+**Cloudflare:**
+- Purge by URL, prefix, hostname, or Cache-Tag header
+- Instant purge (&lt;150ms global propagation)
+- Cache-Tags are the most powerful: tag assets at origin, purge by tag
+
+**CloudFront:**
+- Invalidation by path (supports wildcards: `/images/*`)
+- First 1,000 paths/month free, then $0.005/path
+- Propagation takes 5-15 minutes (not instant)
+
+**Best practice:** Use versioned filenames (`app.a3f8c2.js`) for assets so you never need to invalidate — deploy new version, old version expires naturally.
+
+## Cache Invalidation — The Hard Problem
+
+<WhyPrompt
+  question="Why is cache invalidation considered one of the two hard problems in computer science?"
+  answer="Because you're creating a second source of truth. The cache and the database must agree on the state of your data — but they're updated independently. Any window between a DB write and the corresponding cache update (or invalidation) is a consistency gap. Distributed systems make this worse: multiple app instances may have different in-process caches, and network partitions can prevent invalidation messages from arriving."
+/>
+
+### Why It Is Hard
+
+Cache invalidation is hard because it requires solving distributed consensus: multiple systems must agree on when data has changed. The fundamental tension is between **freshness** (serving the latest data) and **performance** (avoiding unnecessary origin fetches).
+
+### Invalidation Strategies
+
+**1. TTL-Based Expiration (Time-Bound Staleness)**
+```
+redis.setex("product:123", 300, data)  # Expires in 5 minutes
+```
+Simplest approach. You accept that data may be stale for up to TTL seconds. Works well when eventual consistency is acceptable and the data changes infrequently relative to TTL.
+
+**2. Event-Driven Invalidation (Change Data Capture)**
+```python
+# After DB write, publish invalidation event
+def update_product(product_id, data):
+    db.update(product_id, data)
+    redis.publish("cache:invalidate", f"product:{product_id}")
+
+# All app instances subscribe and clear local caches
+def on_invalidation(channel, message):
+    local_cache.delete(message)
+    redis.delete(message)
+```
+Near-real-time consistency. Use with database CDC tools (Debezium) or application-level events. More complex but essential for data that must be fresh.
+
+**3. Version-Based Invalidation**
+```python
+# Instead of invalidating individual keys, bump a version
+version = redis.incr("product_catalog_version")
+# Keys include version: "v42:product:123"
+# Old keys expire naturally via TTL, never accessed again
+```
+Elegant for bulk invalidation. One atomic operation invalidates thousands of keys. The downside is that it causes a burst of cache misses after version bump.
+
+**4. Tag-Based Invalidation**
+Associate cache entries with tags. Invalidate all entries with a given tag in one operation. Cloudflare Cache-Tags and many cache libraries support this natively.
+
+```
+# Tag entries at write time
+cache.set("product:123", data, tags=["category:electronics", "brand:apple"])
+cache.set("product:456", data, tags=["category:electronics", "brand:samsung"])
+
+# Invalidate all electronics products at once
+cache.invalidate_tag("category:electronics")
+```
+
+### Decision Framework for Invalidation
+
+| Requirement | Strategy |
+|-------------|----------|
+| Simple, acceptable staleness | TTL-based |
+| Near-real-time consistency | Event-driven + short TTL fallback |
+| Bulk invalidation after data import | Version-based |
+| Invalidate related groups of data | Tag-based |
+| Critical data (financial) | Write-through + event-driven |
+| Most production systems | TTL + event-driven hybrid |
+
+## Cache Stampede Prevention
+
+When a popular key expires, hundreds of concurrent requests simultaneously discover the cache miss and all hit the database — this is the **thundering herd** or **cache stampede** problem.
+
+### Solution 1: Distributed Locking
+
+Only one request recomputes; others wait or get stale data.
+
+```python
+def get_with_lock(key, compute_fn, ttl=300, lock_ttl=10):
+    value = redis.get(key)
+    if value:
+        return deserialize(value)
+
+    lock_key = f"lock:{key}"
+    # Try to acquire lock (atomic SET NX EX)
+    if redis.set(lock_key, "1", nx=True, ex=lock_ttl):
+        try:
+            value = compute_fn()
+            redis.setex(key, ttl, serialize(value))
+            return value
+        finally:
+            redis.delete(lock_key)
+    else:
+        # Another request is recomputing — wait briefly or return stale
+        time.sleep(0.1)
+        return deserialize(redis.get(key))  # May still be stale/None
+```
+
+### Solution 2: Probabilistic Early Recomputation (PER)
+
+Refresh the cache before it expires. As the entry approaches its TTL, requests probabilistically trigger a background refresh.
+
+```python
+import random, math
+
+def get_with_per(key, compute_fn, ttl=300, beta=1.0):
+    value, stored_ttl = redis.get_with_ttl(key)
+    if value:
+        remaining_ttl = stored_ttl
+        # XFetch algorithm: probabilistically recompute as TTL approaches 0
+        if remaining_ttl - beta * math.log(random.random()) * ttl <= 0:
+            # Trigger early recomputation
+            value = compute_fn()
+            redis.setex(key, ttl, serialize(value))
+        return deserialize(value)
+    
+    # True cache miss
+    value = compute_fn()
+    redis.setex(key, ttl, serialize(value))
+    return value
+```
+
+### Solution 3: Request Coalescing (Singleflight)
+
+Multiple concurrent requests for the same key are collapsed into one. The first request computes; all others wait for its result.
+
+```go
+// Go singleflight pattern
+var group singleflight.Group
+
+func GetUser(id string) (*User, error) {
+    result, err, _ := group.Do("user:"+id, func() (interface{}, error) {
+        // Only one goroutine executes this, even if 1000 call simultaneously
+        return fetchFromDB(id)
+    })
+    return result.(*User), err
+}
+```
+
+This is the cleanest solution for application-level caching. Go's `singleflight` package, Java's Guava `Cache.get(key, loader)`, and Node.js promise dedup patterns all implement this.
+
+## Key Trade-offs
+
+### Where to Cache — Decision Matrix
+
+| Factor | In-Process | Redis/Memcached | CDN |
+|--------|-----------|-----------------|-----|
+| Latency | ~1 us | ~1 ms (network) | ~10-50 ms (edge) |
+| Capacity | Limited by heap | Terabytes (cluster) | Unlimited (edge network) |
+| Consistency | Single-instance only | Shared across instances | Minutes to invalidate |
+| Failure mode | Lost on restart | Survives app deploys | Survives origin failure |
+| Best for | Hot config, computed values | Shared state, sessions | Static assets, public APIs |
+
+### Redis vs. Memcached
+
+<CompareTable
+  items={["Redis", "Memcached"]}
+  dimensions={["Data structures", "Persistence", "Replication", "Pub/Sub", "Scripting", "Memory efficiency", "Multi-threading", "When to choose"]}
+  data={[
+    ["Rich (strings, hashes, sets, sorted sets, streams)", "Strings only"],
+    ["Optional (RDB snapshots, AOF log)", "None"],
+    ["Built-in master-replica", "None (client-side sharding)"],
+    ["Yes", "No"],
+    ["Lua scripting, Redis Functions", "No"],
+    ["Less efficient (overhead per key)", "More efficient for simple KV"],
+    ["I/O threads since Redis 6", "Fully multi-threaded"],
+    ["Need data structures, persistence, pub/sub", "Pure KV cache, maximum simplicity"]
+  ]}
+/>
+
+### Common Mistakes
+
+1. **Caching without TTL** — Data grows unbounded, memory pressure causes cascading failures.
+2. **Cache-then-DB write order** — If DB write fails, cache has data that doesn't exist in DB. Always write DB first.
+3. **Not handling cache failures gracefully** — Redis going down should degrade performance, not crash the app. Always wrap cache calls in try/catch with fallback to DB.
+4. **Over-caching** — Caching everything regardless of access frequency wastes memory and adds complexity. Cache only what is read significantly more than written.
+5. **Ignoring serialization cost** — JSON serialization of large objects can negate caching benefits. Use MessagePack, Protocol Buffers, or store pre-rendered responses.
+
+## Practical Applications
+
+### Session Store
+
+Redis Hashes are ideal for session data — you can read/write individual fields without deserializing the entire session:
+
+```
+HSET session:abc123 user_id 42 role "admin" last_active "2026-04-09T10:30:00"
+HGET session:abc123 role  # → "admin"
+EXPIRE session:abc123 1800  # 30-minute TTL
+```
+
+### Rate Limiting (Sliding Window)
+
+Redis Sorted Sets enable precise sliding-window rate limiting:
+
+```python
+def is_rate_limited(user_id, limit=100, window=60):
+    key = f"rate:{user_id}"
+    now = time.time()
+    pipe = redis.pipeline()
+    pipe.zremrangebyscore(key, 0, now - window)  # Remove old entries
+    pipe.zadd(key, {str(now): now})               # Add current request
+    pipe.zcard(key)                                # Count in window
+    pipe.expire(key, window)                       # Auto-cleanup
+    _, _, count, _ = pipe.execute()
+    return count > limit
+```
+
+### API Response Caching
+
+Cache expensive API responses with content-based keys:
+
+```python
+import hashlib
+
+def cached_api_response(endpoint, params):
+    # Deterministic cache key from request
+    key = f"api:{endpoint}:{hashlib.md5(json.dumps(params, sort_keys=True).encode()).hexdigest()}"
+    cached = redis.get(key)
+    if cached:
+        return json.loads(cached)
+    
+    response = call_upstream_api(endpoint, params)
+    redis.setex(key, 300, json.dumps(response))
+    return response
+```
+
+### Multi-Layer Caching Architecture
+
+```python
+# Layer 1: In-process LRU (Caffeine, lru-cache) — microsecond access
+# Layer 2: Redis — millisecond access, shared across instances
+# Layer 3: Database — tens of milliseconds
+
+from functools import lru_cache
+
+@lru_cache(maxsize=1000)
+def get_config(key):
+    # L2: Redis
+    value = redis.get(f"config:{key}")
+    if value:
+        return json.loads(value)
+    
+    # L3: Database
+    value = db.query("SELECT value FROM config WHERE key = %s", key)
+    redis.setex(f"config:{key}", 600, json.dumps(value))
+    return value
+```
+
+## Further Reading
+
+- [AWS Database Caching Strategies Using Redis (Whitepaper)](https://docs.aws.amazon.com/whitepapers/latest/database-caching-strategies-using-redis/caching-patterns.html)
+- [Redis Official — Cache Optimization Strategies](https://redis.io/blog/guide-to-cache-optimization-strategies/)
+- [Cloudflare — Rethinking Cache Purge (Architecture Deep-Dive)](https://blog.cloudflare.com/part1-coreless-purge/)
+- [Redis HA — Sentinel, Replication, and Failover](https://redis.io/tutorials/operate/redis-at-scale/high-availability/)
+- [Caching Strategies and How to Choose the Right One](https://codeahoy.com/2017/08/11/caching-strategies-and-how-to-choose-the-right-one/)
+- [XFetch — Optimal Probabilistic Cache Stampede Prevention (Paper)](https://cseweb.ucsd.edu/~avattani/papers/cache_stampede.pdf)
+- [Cloudflare Instant Purge Architecture](https://blog.cloudflare.com/instant-purge/)
+
+## Cheatsheet
+
+**Caching Patterns:**
+- **Cache-Aside** — App reads/writes cache manually. Most flexible. Delete on write, not update.
+- **Read-Through** — Cache loads data on miss automatically. Cleaner app code.
+- **Write-Through** — Writes go through cache to DB synchronously. Strong consistency, higher write latency.
+- **Write-Behind** — Writes to cache, async flush to DB. Fast writes, risk of data loss.
+- **Refresh-Ahead** — Background pre-refresh before TTL expires. Eliminates misses on hot keys.
+
+**Redis Eviction Policies:**
+- `allkeys-lru` — General purpose (default choice)
+- `allkeys-lfu` — Stable hot set
+- `volatile-lru` — Only evict keys with TTL
+- `noeviction` — Reject writes when full
+
+**Cache-Control Headers (CDN):**
+- `s-maxage=N` — CDN TTL (overrides max-age)
+- `stale-while-revalidate=N` — Serve stale, refresh in background
+- `immutable` — Never revalidate (versioned assets)
+- `no-store` — Never cache (private data)
+
+**Stampede Prevention:**
+- Distributed lock (`SET NX EX`) — one recomputer, others wait
+- PER (probabilistic early recomputation) — refresh before expiry
+- Singleflight / request coalescing — collapse duplicate requests
+
+**TTL Guidelines:**
+- Static config: 10-60 minutes
+- User data: 5-15 minutes
+- Session: 30 minutes (sliding)
+- API responses: 10-300 seconds
+- Static assets on CDN: 1 year (versioned filenames)
+
+**Redis Commands Quick Reference:**
+- `SET key value EX ttl NX` — Set if not exists with TTL (locking)
+- `SETEX key ttl value` — Set with TTL
+- `HSET / HGET` — Hash field operations
+- `ZADD / ZRANGEBYSCORE` — Sorted set (rate limiting, leaderboards)
+- `SCAN cursor MATCH pattern` — Non-blocking key iteration (never use KEYS)
+- `PIPELINE` — Batch commands, reduce round trips
+
+**Golden Rules:**
+1. Always set TTL on cache entries
+2. Delete on write, don't update (cache-aside)
+3. Handle cache failures gracefully (fallback to DB)
+4. Monitor hit ratio — target >80%
+5. Pre-warm cache for predictable traffic spikes
+6. Use appropriate Redis data structure, not just strings
+7. Version static assets instead of invalidating CDN cache

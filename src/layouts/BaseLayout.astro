@@ -1,0 +1,45 @@
+---
+import '../styles/global.css';
+import { ClientRouter } from 'astro:transitions';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = 'Personal Knowledge Portal' } = Astro.props;
+---
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <ClientRouter />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content={description} />
+  <title>{title} | The Athenaeum</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#c9a962" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <!-- Theme: apply saved preference before first paint to avoid flash -->
+  <script is:inline>
+    (function() {
+      var saved = localStorage.getItem('theme');
+      if (saved === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+      } else if (saved === 'system') {
+        var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.setAttribute('data-theme', prefersDark ? 'dark' : 'light');
+      }
+      // default: dark (already set via html attribute)
+    })();
+  </script>
+</head>
+<body>
+  <slot />
+  <script is:inline>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js');
+    }
+  </script>
+</body>
+</html>

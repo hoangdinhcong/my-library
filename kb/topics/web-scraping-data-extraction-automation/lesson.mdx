@@ -1,0 +1,85 @@
+---
+title: "Web Scraping, Data Extraction & Automation — Lesson"
+topic: "web-scraping-data-extraction-automation"
+domain: "programming"
+---
+
+## Exercise 1 — Tool Selection
+
+<Quiz question="A startup asks you to scrape job listings from 3 sites: one static HTML board, one React SPA, one with a hidden JSON API. What is the most efficient tool combination?">
+  <Option>Playwright for all three — consistent approach, handles everything</Option>
+  <Option correct>httpx for the static site, Playwright for the SPA, direct API calls for the third — right tool per target</Option>
+  <Option>Scrapy for all three — it handles both static and dynamic via Playwright middleware</Option>
+  <Option>BeautifulSoup for all three — simpler code is easier to maintain</Option>
+</Quiz>
+
+## Exercise 2 — Architecture Decision
+
+<Scenario
+  title="Price Monitor: Choosing Your Scale Level"
+  context="You're building a price monitoring tool for 200 e-commerce products. It runs nightly. A crash mid-run means you lose all progress and start over. The current single-script version takes 40 minutes to complete."
+>
+  <Decision label="Keep the single script, just add a try/except around the loop">
+    <Outcome type="negative">
+      Try/except prevents a full crash but not partial state loss. If the process is killed (OOM, timeout, server restart), you still lose all progress. At 200 products nightly, this is acceptable risk — until it isn't. The real problem is no durability.
+    </Outcome>
+  </Decision>
+  <Decision label="Add a Redis queue with checkpointing — mark each URL as processed">
+    <Outcome type="positive">
+      This is the Level 2 architecture sweet spot. Each URL is a queue item. Workers mark it complete after processing. A crash means only in-flight items are retried — not the full run. You get durability, retries, and a dead letter queue for permanent failures. Correct call.
+    </Outcome>
+  </Decision>
+  <Decision label="Move to a managed platform (Apify) to avoid infrastructure work">
+    <Outcome type="neutral">
+      Valid for teams prioritizing speed over cost. Apify handles queuing, retries, and proxies. But for 200 products/night, it's over-engineered and costly. The Redis queue solution gives you the same durability at near-zero cost.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 3 — Anti-Bot Tactics
+
+<Quiz question="You're scraping with Playwright (headless=True) and the site blocks you after 3 pages. playwright-stealth is already installed. You've checked — it's not an IP block. What is the most likely remaining detection vector?">
+  <Option>The User-Agent string is missing</Option>
+  <Option correct>The TLS fingerprint of the Chromium binary differs from a real Chrome browser install</Option>
+  <Option>You're not setting cookies before navigating</Option>
+  <Option>Headless mode is not supported by the site's anti-bot system</Option>
+</Quiz>
+
+## Exercise 4 — Rate Limiting Scenario
+
+<Scenario
+  title="The 429 Storm"
+  context="Your Scrapy spider is hitting a product catalog at 16 concurrent requests. After 500 pages, you start receiving 429 responses with a Retry-After: 30 header. AUTOTHROTTLE is enabled but not helping fast enough."
+>
+  <Decision label="Ignore the 429s and let Scrapy retry automatically after the default delay">
+    <Outcome type="negative">
+      Scrapy's default retry delay doesn't respect the Retry-After header. Your retries will fire in 2-5 seconds, get 429 again, and the server may escalate to a temporary IP ban. Always read and honor Retry-After.
+    </Outcome>
+  </Decision>
+  <Decision label="Add a custom downloader middleware that reads Retry-After and sleeps accordingly">
+    <Outcome type="positive">
+      Correct. A custom middleware catches 429, reads the Retry-After header (30 seconds here), and schedules a delayed retry. Combined with reducing CONCURRENT_REQUESTS to 4 and DOWNLOAD_DELAY to 2.0, you stay within the server's tolerance. Ethical and sustainable.
+    </Outcome>
+  </Decision>
+  <Decision label="Switch to residential proxies to distribute requests across IPs">
+    <Outcome type="neutral">
+      Proxies help with IP-based rate limits, but the root problem here is request volume per unit time. Adding proxies without reducing rate still overloads the server — just from different IPs. Fix the rate first, then consider proxies for scale.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5 — LLM Extraction Trade-offs
+
+<Quiz question="You're building a one-time data extraction job from 300 pages across 15 news sites, each with a different HTML structure. You need author, date, headline, and body text. Which approach has the best cost/effort ratio?">
+  <Option>Write custom CSS selectors per site — predictable and cheap at runtime</Option>
+  <Option>Use regex on the raw HTML — fastest to write, handles any structure</Option>
+  <Option correct>Use LLM extraction with a fixed JSON schema — handles layout variation without per-site selectors</Option>
+  <Option>Screenshot each page and use a vision model — most robust to JS rendering</Option>
+</Quiz>
+
+## Exercise 6 — Feynman Check
+
+<TeachBack
+  concept="Web Scraping Architecture Levels"
+  referenceAnswer="Level 1 (Single Script) is a simple Python script — fast to write, no durability. Level 2 (Queue-Based) adds a durable queue (Redis/SQS), worker pool, and dead letter queue — survives crashes, retries failures, right for 1K-500K URLs. Level 3 (Distributed) adds multiple worker nodes, proxy rotation, and auto-scaling for 500K+ URLs. Level 4 (Managed Platform) outsources all infrastructure to services like Apify or ScrapingBee — you write only the extraction logic."
+/>

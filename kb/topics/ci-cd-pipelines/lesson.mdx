@@ -1,0 +1,85 @@
+---
+title: "CI/CD Pipelines — Interactive Lesson"
+topic: "ci-cd-pipelines"
+domain: "devops"
+---
+
+## Exercise 1: CI vs CD vs Continuous Deployment
+
+<Quiz question="A team's pipeline automatically merges and tests code every time a developer pushes, but a release manager still clicks 'Deploy' to push to production. Which practice does this describe?">
+  <Option>Continuous Integration only — the automatic testing is the only CI/CD here</Option>
+  <Option correct>Continuous Delivery — the mainline is always deployable but a human triggers production deploys</Option>
+  <Option>Continuous Deployment — every passing commit goes straight to production</Option>
+  <Option>GitOps — Git is the source of truth for production state</Option>
+</Quiz>
+
+## Exercise 2: Immutable Artifact Promotion
+
+<Quiz question="Your team rebuilds the Docker image from source each time they deploy to staging, then again for production. What critical CI/CD principle does this violate?">
+  <Option>Trunk-based development — you should use feature branches instead</Option>
+  <Option>Least privilege — images should not be rebuilt by humans</Option>
+  <Option correct>Immutable artifact promotion — the same artifact should be built once and promoted through environments without rebuilding</Option>
+  <Option>SLSA compliance — multiple builds break provenance attestation only</Option>
+</Quiz>
+
+## Exercise 3: Deployment Strategy Choice
+
+<Scenario
+  title="Choosing a Deployment Strategy"
+  context="You're deploying a payment processing microservice that handles 50,000 requests/minute. The new version changes the fee calculation logic. If the new calculation has a bug, every transaction during the rollout window could be affected. The business requires the ability to revert within 30 seconds if metrics spike."
+>
+  <Decision option="Rolling Update">
+    <Outcome type="negative">
+      Rolling updates gradually replace pods, so both v1 and v2 run simultaneously. If v2 has a bug, some transactions use buggy logic before you detect it. Rollback requires reversing the rolling process — well over 30 seconds for a large deployment.
+    </Outcome>
+  </Decision>
+  <Decision option="Blue-Green Deployment">
+    <Outcome type="positive">
+      Blue-Green keeps v1 fully live while v2 is deployed and smoke-tested in the green environment. Traffic switches atomically. If metrics spike, flip back to blue in under 5 seconds. The 30-second rollback requirement is met with headroom to spare.
+    </Outcome>
+  </Decision>
+  <Decision option="Canary with 5% traffic">
+    <Outcome type="partial">
+      Canary limits blast radius to 5% of traffic during analysis. However, for a payment service, even 2,500 requests/minute hitting buggy fee logic is serious. Blue-Green gives you a clean staging test before any real traffic is affected, making it safer for high-stakes financial logic.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Security Scan Placement
+
+<Quiz question="Your team wants to detect leaked API keys committed to the repository as early as possible — ideally before the code ever reaches the CI server. Where should this check run?">
+  <Option>DAST stage against staging environment</Option>
+  <Option>Container scanning after the Docker image is built</Option>
+  <Option correct>Pre-commit hook (client-side) using a tool like GitLeaks or TruffleHog</Option>
+  <Option>SAST scan in the PR pipeline stage</Option>
+</Quiz>
+
+## Exercise 5: Monorepo Pipeline Optimization
+
+<Scenario
+  title="Monorepo Build Explosion"
+  context="Your JavaScript monorepo has 40 packages. Every pull request currently runs lint, test, and build for all 40 packages, taking 45 minutes. A senior engineer says the fix is 'just add more caching.' Another says you need affected detection. You have budget for one initiative."
+>
+  <Decision option="Add remote caching (Nx Cloud or Turborepo Remote Cache)">
+    <Outcome type="partial">
+      Remote caching helps when the same inputs were already built. But if no prior run exists with the same inputs (common on PRs with new changes), you still run all 40 packages. Caching is a speed-up, not a skip. You might cut time from 45 to 20 minutes but you are still running everything.
+    </Outcome>
+  </Decision>
+  <Decision option="Enable affected detection (nx affected or turbo --filter)">
+    <Outcome type="positive">
+      Affected detection uses the dependency graph to find only the packages impacted by the changed files. A PR touching one UI component might only need 3 of the 40 packages built and tested. This is the highest-leverage optimization: running 3 packages beats caching 40 packages every time.
+    </Outcome>
+  </Decision>
+  <Decision option="Split into multiple repos (one per team)">
+    <Outcome type="negative">
+      Splitting to multiple repos solves the surface area problem but creates cross-repo dependency management headaches, duplicate CI configuration, and breaks atomic commits across packages. This trades one problem for several others and removes the core benefit of the monorepo.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Pipeline Anti-Pattern Recognition
+
+<TeachBack
+  concept="CI/CD Anti-Patterns"
+  referenceAnswer="Key CI/CD anti-patterns: (1) Snowflake pipelines — every repo has a custom pipeline with no shared templates; fix with reusable workflows. (2) Secret sprawl — secrets duplicated across repos without rotation; fix with a secrets manager and dynamic credentials. (3) Rebuilding per environment — violates immutable artifact promotion; build once, promote the artifact. (4) Ignoring flaky tests — quarantine and track them; do not disable and forget. (5) Mega-pipelines — 45+ minute pipelines that block all work; parallelize, cache, and split stages. (6) Manual steps inside 'automated' pipelines — if you SSH into a server during deploy, it is not CI/CD."
+/>

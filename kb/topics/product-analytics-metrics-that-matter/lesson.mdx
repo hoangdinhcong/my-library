@@ -1,0 +1,84 @@
+---
+title: "Product Analytics & Metrics That Matter — Lesson"
+topic: "product-analytics-metrics-that-matter"
+domain: "product-management"
+---
+
+## Exercise 1: Vanity vs. Actionable Metrics
+
+<Quiz question="Your startup's weekly report shows 50,000 total cumulative sign-ups. Which metric would give you the most useful signal about product health right now?">
+  <Option>Total sign-ups this quarter vs. last quarter</Option>
+  <Option correct>Week 1 retention rate for the most recent signup cohort</Option>
+  <Option>Number of social media mentions this week</Option>
+  <Option>Total lifetime page views on the marketing site</Option>
+</Quiz>
+
+<Quiz question="A PM says: 'DAU went from 10,000 to 12,000 this month — great news!' What critical question must you ask before celebrating?">
+  <Option>What is the breakdown by device type?</Option>
+  <Option>What was DAU last year at this time?</Option>
+  <Option correct>Did the DAU/MAU stickiness ratio improve, or did MAU also grow proportionally?</Option>
+  <Option>Which feature drove the most sessions?</Option>
+</Quiz>
+
+---
+
+## Exercise 2: AARRR Framework Priority
+
+<Scenario
+  title="Broken Growth Engine"
+  context="You are the PM at a B2B SaaS tool. Your funnel data shows: 5,000 new sign-ups last month, 2,200 completed onboarding (44%), but only 800 are still active at Day 30 (16%). Your marketing team wants to increase the ad budget to drive more sign-ups."
+>
+  <Decision>Agree — more sign-ups will eventually produce more retained users even at the current drop-off rate.</Decision>
+  <Outcome>Wrong. You are pouring water into a leaking bucket. With only 16% Day 30 retention, each new user costs CAC and produces very little long-term revenue. Scaling acquisition before fixing retention destroys unit economics.</Outcome>
+
+  <Decision>Pause acquisition scaling and investigate the retention drop between activation and Day 30.</Decision>
+  <Outcome>Correct. AARRR says fix retention before acquisition. With 44% onboarding completion but only 16% Day 30 retention, something valuable is not sticking after the first session. Run cohort analysis and user interviews to find the drop-off point before spending more on ads.</Outcome>
+
+  <Decision>Optimize the onboarding flow to increase completion rate from 44% to 60%.</Decision>
+  <Outcome>Partially right. Better activation helps, but it does not explain why activated users (44%) still churn heavily by Day 30. You need to investigate what happens after activation — the core loop — before optimizing the top of the funnel.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 3: Cohort Analysis Interpretation
+
+<Quiz question="Your cohort retention table shows: Jan cohort retains at 45% → 32% → 28% → 26% across weeks 1-4. Feb retains at 42% → 29% → 24% → 22%. Mar retains at 48% → 35% → 31% → 29%. What is the correct interpretation?">
+  <Option>Retention is declining because February is worse than January</Option>
+  <Option>The product has a fatal death curve because all cohorts drop below 50%</Option>
+  <Option correct>The product is improving — newer cohorts retain better, and curves flatten (healthy smile shape)</Option>
+  <Option>There is not enough data to draw any conclusions</Option>
+</Quiz>
+
+<Quiz question="You look at average Day 30 retention = 38% across all cohorts. A teammate says 'that is solid for a SaaS tool.' What is wrong with this analysis?">
+  <Option>Nothing — 38% is above the SaaS benchmark of 10-20%</Option>
+  <Option correct>Aggregated averages hide improving or degrading trends across cohorts — you must look at each cohort individually</Option>
+  <Option>The benchmark range used is incorrect</Option>
+  <Option>Day 30 retention is a lagging indicator and should not be tracked</Option>
+</Quiz>
+
+---
+
+## Exercise 4: North Star Metric Design
+
+<Scenario
+  title="Choosing a North Star Metric"
+  context="You are the PM at a team productivity SaaS (similar to Notion). Your options for a North Star Metric are: (A) Monthly Recurring Revenue, (B) Weekly active workspaces with 3+ collaborators, (C) Total documents created, (D) Number of paid subscriptions."
+>
+  <Decision>Choose (A) Monthly Recurring Revenue as your North Star Metric.</Decision>
+  <Outcome>Not ideal. MRR is a lagging business metric, not a product metric. It measures what the company extracts from customers, not the value delivered. It is slow to move and hard to act on for a product team. Use it as a validation metric, not as your primary driver.</Outcome>
+
+  <Decision>Choose (B) Weekly active workspaces with 3+ collaborators.</Decision>
+  <Outcome>Strong choice. This captures core product value (collaborative work happening), is a leading indicator of retention and revenue, cannot be easily gamed, and the whole team can influence it through features that improve collaboration and onboarding. It reflects product strategy, not just company growth.</Outcome>
+
+  <Decision>Choose (C) Total documents created.</Decision>
+  <Outcome>Weak. This is a vanity metric that always increases. A user who creates one document and leaves still counts. It measures activity, not value delivery. It can be gamed by auto-creating templates or tutorials on sign-up.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 5: TeachBack — A/B Testing Rigor
+
+<TeachBack
+  concept="Explain to a junior PM why you always need a counter-metric (guardrail metric) when running an A/B test, and give a concrete example."
+  referenceAnswer="A counter-metric prevents you from optimizing one metric at the expense of something equally important. For example, if you A/B test a more aggressive email notification strategy to improve DAU, your primary metric (DAU) might go up — but without a counter-metric like 'unsubscribe rate' or 'support tickets about notifications,' you might miss that you are burning user trust. Counter-metrics act as guardrails: they tell you if your 'win' has a hidden cost. Always pair your primary optimization metric with at least one counter-metric before starting a test."
+/>

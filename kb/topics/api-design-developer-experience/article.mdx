@@ -1,0 +1,788 @@
+---
+title: "API Design and Developer Experience (DX)"
+domain: "programming"
+tags: [api-design, rest, graphql, grpc, developer-experience, openapi, streaming, error-handling, authentication, pagination, versioning, dx]
+created: "2026-03-24"
+updated: "2026-03-24"
+sources:
+  - "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design"
+  - "https://blog.postman.com/rest-api-best-practices/"
+  - "https://www.vinaysahni.com/best-practices-for-a-pragmatic-restful-api"
+  - "https://datatracker.ietf.org/doc/html/rfc9457"
+  - "https://docs.stripe.com/api"
+  - "https://docs.anthropic.com/en/api/overview"
+  - "https://developers.openai.com/api/docs/guides/streaming-responses"
+  - "https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1"
+  - "https://apidog.com/blog/why-stripes-api-is-the-gold-standard-design-patterns-that-every-api-builder-should-steal/"
+connections:
+  - "system-design-ai-systems"
+  - "ai-powered-saas-products"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "observability-sre-practices"
+  - "ci-cd-pipelines"
+  - "platform-engineering-internal-developer-platforms"
+  - "event-driven-architecture-message-queues"
+  - "serverless-architecture-lambda-edge"
+status: "draft"
+---
+
+## Overview
+
+API design is the discipline of crafting programmatic interfaces that other developers can understand, integrate, and trust. It sits at the intersection of software architecture and product design -- your API is a product whose users happen to be developers. A well-designed API reduces support tickets, accelerates integration timelines, and compounds adoption through developer word-of-mouth. A poorly designed one creates permanent friction: every inconsistency, every ambiguous error, every undocumented edge case becomes a tax on every developer who touches it.
+
+<WhyPrompt
+  question="Why does API design matter more for AI platforms than for standard CRUD services?"
+  answer="AI APIs handle fundamentally different workloads -- a single request can take 50ms (token count) or 5 minutes (agent run), responses stream as token deltas, and tool-calling creates multi-turn interactions. Poorly designed streaming, async, or error patterns don't just inconvenience developers -- they make production applications unreliable. The design choices compound: thousands of integrators will encounter every mistake, and breaking changes are permanent costs."
+/>
+
+For AI platform builders specifically, API design carries amplified stakes. Your APIs handle streaming LLM responses, long-running agent tasks, tool/function calling schemas, conversation state management, and usage-based billing -- patterns that push far beyond standard CRUD. An AI SaaS API must handle a request that takes 50ms (token count estimation) and a request that takes 5 minutes (agent workflow execution) through the same coherent interface. The design choices you make -- synchronous vs async, polling vs webhooks vs SSE, how you model conversations and tools -- directly determine whether developers can build production applications on your platform or abandon it after an afternoon of frustration.
+
+The gold standard APIs (Stripe, Twilio, GitHub, OpenAI, Anthropic) share a common trait: they treat DX as a first-class engineering discipline, not a documentation afterthought. Stripe maintains a 20-page internal API design guide. OpenAI iterated on their streaming format through multiple versions. These companies invest in DX because they understand the math: every hour saved in developer onboarding multiplies across thousands of integrators. This note distills the principles, patterns, and practical techniques that make APIs developers love to use.
+
+## Core Concepts
+
+### The Principle of Least Surprise
+
+Every API design decision should optimize for predictability. When a developer guesses how your API works based on patterns they have seen before, they should be right. This means:
+
+- **Consistency over cleverness** -- If `GET /users/{id}` returns a user object, then `GET /teams/{id}` returns a team object with the same envelope structure, the same error format, the same pagination style.
+- **Progressive disclosure** -- Simple use cases should be simple. Advanced features should not complicate the basic path. Stripe's `POST /v1/charges` works with 3 fields; the full object supports 30+.
+- **Backwards compatibility as a constraint** -- Adding fields is safe. Removing fields, changing types, or altering semantics breaks trust permanently.
+
+### Richardson Maturity Model
+
+Leonard Richardson's model grades REST API maturity on four levels:
+
+| Level | Name | Description | Example |
+|-------|------|-------------|---------|
+| 0 | Swamp of POX | Single endpoint, POST everything | `POST /api` with action in body |
+| 1 | Resources | Multiple URIs, but only POST | `POST /users`, `POST /orders` |
+| 2 | HTTP Verbs | Resources + proper HTTP methods + status codes | `GET /users/123`, `DELETE /orders/456` |
+| 3 | Hypermedia (HATEOAS) | Responses contain links to related actions/resources | Links in response body to next actions |
+
+Most production APIs target Level 2. Level 3 (HATEOAS) adds value for discoverable APIs (GitHub uses `Link` headers for pagination) but adds complexity that is rarely worth the cost for AI platform APIs where SDK usage dominates.
+
+<Quiz question="What Richardson Maturity Level do most production REST APIs target, and why not Level 3?">
+  <Option>Level 1 -- Resources are sufficient for most use cases</Option>
+  <Option correct>Level 2 -- HTTP verbs + proper status codes; Level 3 (HATEOAS) adds complexity rarely worth the cost</Option>
+  <Option>Level 3 -- HATEOAS is mandatory for true REST</Option>
+  <Option>Level 0 -- Simplicity beats correctness</Option>
+</Quiz>
+
+### Resource-Oriented Design
+
+Design your API around resources (nouns), not actions (verbs). HTTP methods already provide the verbs.
+
+```
+# Good -- resources as nouns
+GET    /v1/conversations                    # List conversations
+POST   /v1/conversations                    # Create conversation
+GET    /v1/conversations/{id}               # Get conversation
+DELETE /v1/conversations/{id}               # Delete conversation
+POST   /v1/conversations/{id}/messages      # Add message to conversation
+
+# Bad -- verbs in URLs
+POST   /v1/createConversation
+POST   /v1/sendMessage
+GET    /v1/getConversationById?id=123
+```
+
+Naming conventions that matter:
+- **Plural nouns**: `/users`, `/models`, `/deployments` (not `/user`)
+- **kebab-case** for multi-word resources: `/api-keys`, `/fine-tuning-jobs` (not camelCase)
+- **Nested resources** for clear ownership: `/organizations/{org_id}/projects/{project_id}/api-keys`
+- **Maximum 3 levels of nesting** -- beyond that, use query parameters or top-level resources with filters
+
+## How It Works
+
+### REST Best Practices in Depth
+
+#### HTTP Method Semantics
+
+| Method | Semantics | Idempotent | Safe | Request Body | Typical Status |
+|--------|-----------|------------|------|-------------|----------------|
+| GET | Read resource(s) | Yes | Yes | No | 200 |
+| POST | Create resource / trigger action | No | No | Yes | 201 (created), 202 (async) |
+| PUT | Full replace of resource | Yes | No | Yes | 200 |
+| PATCH | Partial update | No* | No | Yes | 200 |
+| DELETE | Remove resource | Yes | No | No | 204 |
+
+*PATCH can be made idempotent with JSON Merge Patch (RFC 7396) but is not inherently idempotent.
+
+#### Status Code Decision Tree
+
+<Diagram
+  title="HTTP Status Code Decision Tree"
+  steps={[
+    "Request received -- did it succeed?",
+    "Success: Did we create something? -> 201 Created (with Location header)",
+    "Success: Response body? -> 200 OK or 204 No Content",
+    "Client error: Malformed request? -> 400 Bad Request",
+    "Client error: Auth issue? -> 401 Unauthorized or 403 Forbidden",
+    "Client error: Not found? -> 404 Not Found",
+    "Client error: State conflict? -> 409 Conflict or 422 Unprocessable Entity",
+    "Client error: Rate limited? -> 429 Too Many Requests (+ Retry-After header)",
+    "Server error -> 500 Internal / 502 Bad Gateway / 503 Overloaded (+ Retry-After)"
+  ]}
+/>
+
+#### Pagination: Cursor vs Offset
+
+**Offset pagination** (`?limit=20&offset=40`):
+- Simple to implement
+- Allows jumping to arbitrary pages
+- Breaks with rapidly changing data (items shift between pages)
+- Performance degrades on large offsets (`OFFSET 100000` is slow)
+
+**Cursor pagination** (`?limit=20&after=cursor_abc123`):
+- Stable results even with data changes
+- Consistent performance regardless of position
+- Cannot jump to arbitrary pages
+- Used by Stripe, GitHub, Slack, all major APIs
+
+```json
+// Stripe-style cursor pagination response
+{
+  "object": "list",
+  "data": [
+    {"id": "msg_abc123", "role": "assistant", "content": "..."},
+    {"id": "msg_def456", "role": "user", "content": "..."}
+  ],
+  "has_more": true,
+  "first_id": "msg_abc123",
+  "last_id": "msg_def456"
+}
+// Next page: GET /v1/messages?after=msg_def456&limit=20
+```
+
+**Recommendation for AI APIs**: Use cursor pagination. Your data changes frequently (new messages, new completions), and offset pagination will produce inconsistent results.
+
+#### Filtering and Sorting
+
+Follow a consistent pattern across all list endpoints:
+
+```
+GET /v1/fine-tuning/jobs?status=running&created_after=2026-01-01&sort=-created_at&limit=10
+```
+
+Conventions:
+- Filter by field name: `?status=active&model=claude-3`
+- Date ranges: `?created_after=...&created_before=...` (ISO 8601)
+- Sorting: `?sort=field` (ascending), `?sort=-field` (descending)
+- Multiple sort: `?sort=-created_at,name`
+
+#### Versioning Strategies
+
+| Strategy | Example | Pros | Cons |
+|----------|---------|------|------|
+| URL path | `/v1/messages` | Explicit, easy to route, cacheable | URL pollution, hard to sunset |
+| Header | `anthropic-version: 2023-06-01` | Clean URLs, fine-grained | Hidden, harder to test in browser |
+| Query param | `?version=2` | Easy to test | Pollutes caching, easy to forget |
+
+**Anthropic's approach** (header-based date versioning) is elegant for AI APIs:
+
+```bash
+curl https://api.anthropic.com/v1/messages \
+  -H "anthropic-version: 2023-06-01" \
+  -H "x-api-key: $ANTHROPIC_API_KEY"
+```
+
+This allows shipping breaking changes behind new version dates while old clients keep working. Combined with URL-based major versions (`/v1/`), this gives two levels of version control.
+
+**Stripe's approach** combines URL path (`/v1/`) with API version headers and automatic version pinning per API key -- the first request from a new key locks its version.
+
+#### Idempotency Keys
+
+Critical for any API where duplicate requests cause real-world consequences (charging money, creating agents, sending messages):
+
+```bash
+# Client sends unique key -- server deduplicates
+curl -X POST https://api.example.com/v1/payments \
+  -H "Idempotency-Key: idem_8a3f2b1c" \
+  -H "Content-Type: application/json" \
+  -d '{"amount": 2000, "currency": "usd"}'
+```
+
+Server behavior:
+1. First request: process normally, store result keyed by idempotency key (TTL 24-48 hours)
+2. Subsequent requests with same key: return stored result without re-processing
+3. Same key but different body: return 422 error (misuse)
+
+### Beyond REST: Protocol Comparison
+
+<CompareTable
+  items={["REST", "GraphQL", "gRPC", "WebSocket", "SSE"]}
+  dimensions={["Transport", "Data format", "Schema", "Streaming", "Browser support", "Caching", "Best for"]}
+  data={[
+    ["HTTP/1.1+", "HTTP/1.1+", "HTTP/2", "TCP", "HTTP/1.1+"],
+    ["JSON", "JSON", "Protobuf", "Any", "Text/JSON"],
+    ["OpenAPI (optional)", "Intrinsic", "Protobuf (required)", "None", "None"],
+    ["No (use SSE/WS)", "Subscriptions", "Bidirectional", "Bidirectional", "Server-to-client"],
+    ["Native", "Native", "Via grpc-web proxy", "Native", "Native"],
+    ["HTTP caching", "Complex", "No standard", "No", "No"],
+    ["Public APIs, CRUD", "Flexible queries, mobile", "Internal microservices", "Bidirectional real-time", "LLM streaming, feeds"]
+  ]}
+/>
+
+**When to use each:**
+
+- **REST**: Default choice for public APIs. Tooling is universal, caching works, developers expect it.
+- **GraphQL**: When clients need flexible queries across many related resources (dashboards, mobile apps with bandwidth constraints). Avoid for simple CRUD or when you control both client and server.
+- **gRPC**: Internal service-to-service communication where latency matters. Protobuf schemas enforce contracts. Not for browser clients without a proxy.
+- **WebSocket**: Bidirectional real-time (chat, collaborative editing, real-time agent status). Heavier than SSE; use only when you need client-to-server streaming too.
+- **SSE**: Streaming LLM token output. Every major LLM API (OpenAI, Anthropic, Google) uses SSE. Simpler than WebSocket, works through proxies, automatic reconnection.
+
+### AI-Specific API Patterns
+
+#### Streaming LLM Responses with SSE
+
+The dominant pattern for LLM APIs. Client sends a POST, server responds with an SSE stream:
+
+```bash
+# Request
+curl -X POST https://api.anthropic.com/v1/messages \
+  -H "anthropic-version: 2023-06-01" \
+  -H "x-api-key: $ANTHROPIC_API_KEY" \
+  -H "content-type: application/json" \
+  -d '{
+    "model": "claude-sonnet-4-20250514",
+    "max_tokens": 1024,
+    "stream": true,
+    "messages": [{"role": "user", "content": "Explain API design"}]
+  }'
+
+# Response (SSE stream)
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_abc","type":"message","role":"assistant","model":"claude-sonnet-4-20250514"}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"API design"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" is the practice of"}}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":42}}
+
+event: message_stop
+data: {"type":"message_stop"}
+```
+
+Key design decisions for streaming APIs:
+- **Event types**: Use typed events (`message_start`, `content_block_delta`, `message_stop`) so clients can handle each phase. OpenAI uses generic `data:` lines; Anthropic uses typed `event:` fields -- the typed approach is more parseable.
+- **Usage reporting**: Send token usage in the final event so clients can track costs.
+- **Error mid-stream**: Send an error event and close the connection. The client SDK should surface this clearly.
+- **Ping/keepalive**: Send periodic ping events to prevent proxy timeouts on slow generations.
+
+#### Async Operations for Long-Running Tasks
+
+Agent tasks, fine-tuning jobs, and batch processing can take minutes to hours. Pattern:
+
+```
+1. Client: POST /v1/fine-tuning/jobs -> 202 Accepted
+   Response: {"id": "ftjob_abc", "status": "queued", "created_at": "..."}
+
+2. Client polls: GET /v1/fine-tuning/jobs/ftjob_abc
+   Response: {"id": "ftjob_abc", "status": "running", "progress": 0.45}
+
+3. (Better) Register webhook: POST /v1/webhooks
+   {"url": "https://myapp.com/hooks", "events": ["fine_tuning.job.completed"]}
+
+   Server calls your webhook when done:
+   POST https://myapp.com/hooks
+   {"type": "fine_tuning.job.completed", "data": {"id": "ftjob_abc", "status": "succeeded"}}
+```
+
+Design the async pattern with:
+- Immediate `202 Accepted` with a job ID
+- Status endpoint for polling (with `Retry-After` header suggesting poll interval)
+- Webhook delivery for event-driven architectures
+- SSE stream option for real-time progress in interactive UIs
+
+#### Tool/Function Calling API Design
+
+The pattern used by OpenAI and Anthropic for tool use:
+
+```json
+// Define tools in the request
+{
+  "model": "claude-sonnet-4-20250514",
+  "tools": [
+    {
+      "name": "get_weather",
+      "description": "Get current weather for a location",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "location": {"type": "string", "description": "City name"},
+          "units": {"type": "string", "enum": ["celsius", "fahrenheit"]}
+        },
+        "required": ["location"]
+      }
+    }
+  ],
+  "messages": [{"role": "user", "content": "What's the weather in Tokyo?"}]
+}
+
+// Model responds with tool_use
+{
+  "content": [
+    {
+      "type": "tool_use",
+      "id": "toolu_abc123",
+      "name": "get_weather",
+      "input": {"location": "Tokyo", "units": "celsius"}
+    }
+  ],
+  "stop_reason": "tool_use"
+}
+
+// Client executes tool and sends result back
+{
+  "messages": [
+    {"role": "user", "content": "What's the weather in Tokyo?"},
+    {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_abc123", "name": "get_weather", "input": {"location": "Tokyo"}}]},
+    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_abc123", "content": "22C, sunny"}]}
+  ]
+}
+```
+
+Key design decisions: tools are defined per-request (flexibility), tool calls reference IDs (correlation), tool results are sent as messages (conversation continuity).
+
+#### Rate Limiting for AI APIs
+
+Traditional APIs rate-limit by requests per minute. AI APIs need token-based rate limiting because one request might consume 100 tokens or 100,000 tokens:
+
+```
+# Response headers from Anthropic
+x-ratelimit-limit-requests: 1000
+x-ratelimit-limit-tokens: 100000
+x-ratelimit-remaining-requests: 999
+x-ratelimit-remaining-tokens: 89000
+x-ratelimit-reset-requests: 2026-03-24T12:01:00Z
+x-ratelimit-reset-tokens: 2026-03-24T12:01:00Z
+retry-after: 30
+```
+
+Dual-dimension rate limiting: cap both requests AND tokens. Report both in response headers so clients can self-throttle.
+
+### Authentication and Authorization
+
+#### API Keys vs OAuth2 vs JWT
+
+| Method | Use Case | Complexity | Rotation | Scoping |
+|--------|----------|------------|----------|---------|
+| API Key | Server-to-server, developer access | Low | Manual, but simple | Coarse (per key) |
+| OAuth 2.0 | User-delegated access, third-party apps | High | Automatic (refresh tokens) | Fine-grained (scopes) |
+| JWT | Stateless auth, microservices | Medium | Short-lived + refresh | Claims-based |
+
+For AI platform APIs:
+- **API keys** for server-side SDK usage (how OpenAI, Anthropic, Stripe do it)
+- **OAuth 2.0** for third-party integrations and marketplace apps
+- **JWT** for internal service-to-service auth behind your API gateway
+
+Stripe-style API key design:
+```
+sk_live_<your-key-here>    # Secret key, live mode
+sk_test_<your-key-here>    # Secret key, test mode
+pk_live_<your-key-here>    # Publishable key (client-side)
+```
+
+Prefixes (`sk_`, `pk_`, `live_`, `test_`) enable instant identification in logs without exposing the key. Apply this to your AI platform:
+```
+sk_live_...   # Production API key
+sk_test_...   # Sandbox key (no real LLM calls, mocked responses)
+wh_...        # Webhook signing secret
+```
+
+### Error Handling: RFC 9457 Problem Details
+
+RFC 9457 (successor to RFC 7807) defines a standard error format. Adopt it:
+
+```json
+// BAD -- no structure, no actionability
+{"error": "Something went wrong"}
+
+// GOOD -- RFC 9457 Problem Details
+{
+  "type": "https://api.example.com/errors/rate-limit-exceeded",
+  "title": "Rate Limit Exceeded",
+  "status": 429,
+  "detail": "You have exceeded the token rate limit of 100,000 tokens per minute. Current usage: 112,340 tokens.",
+  "instance": "/v1/messages",
+  "retry_after": 32,
+  "request_id": "req_abc123",
+  "docs_url": "https://docs.example.com/errors/rate-limiting"
+}
+```
+
+**Error code taxonomy for AI APIs:**
+
+| Category | Code | HTTP Status | Description |
+|----------|------|-------------|-------------|
+| Auth | `invalid_api_key` | 401 | API key is missing or invalid |
+| Auth | `insufficient_permissions` | 403 | Key lacks required scope |
+| Validation | `invalid_model` | 400 | Requested model does not exist |
+| Validation | `context_length_exceeded` | 400 | Input exceeds model's context window |
+| Validation | `invalid_tool_schema` | 400 | Tool definition has schema errors |
+| Rate Limit | `rate_limit_exceeded` | 429 | Request or token rate limit hit |
+| Rate Limit | `quota_exceeded` | 429 | Monthly/billing quota exhausted |
+| Content | `content_policy_violation` | 400 | Input/output blocked by safety filters |
+| Server | `model_overloaded` | 503 | Model is at capacity, retry later |
+| Server | `internal_error` | 500 | Unexpected server error |
+
+Stripe-inspired error structure with error types and codes:
+
+```json
+{
+  "error": {
+    "type": "invalid_request_error",
+    "code": "context_length_exceeded",
+    "message": "This request would use 132,000 tokens, but claude-sonnet-4-20250514 has a maximum context of 200,000 tokens. Your current conversation has 180,000 tokens. Consider truncating earlier messages.",
+    "param": "messages",
+    "request_id": "req_abc123",
+    "docs_url": "https://docs.example.com/errors/context-length"
+  }
+}
+```
+
+Rules for actionable errors:
+1. **Tell them what went wrong** (the `code`)
+2. **Tell them why** (the `message` with specifics)
+3. **Tell them how to fix it** (the `docs_url` or inline suggestion)
+4. **Give them a tracking handle** (the `request_id`)
+
+### Performance and Reliability
+
+#### Caching Strategy
+
+```
+# ETag-based caching for model listings
+GET /v1/models
+Response:
+  ETag: "abc123"
+  Cache-Control: max-age=300
+
+# Subsequent request
+GET /v1/models
+If-None-Match: "abc123"
+Response: 304 Not Modified (no body, saves bandwidth)
+```
+
+Cache-Control guidance:
+- **Static resources** (model list, pricing): `max-age=300` (5 min)
+- **User data** (conversations): `private, no-cache` (revalidate every time)
+- **Completions**: `no-store` (never cache LLM outputs)
+
+#### Retry Strategy with Exponential Backoff + Jitter
+
+```python
+import random
+import time
+
+def retry_with_backoff(fn, max_retries=5, base_delay=1.0):
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except (RateLimitError, ServerError) as e:
+            if attempt == max_retries - 1:
+                raise
+            # Exponential backoff with full jitter
+            delay = base_delay * (2 ** attempt)
+            jitter = random.uniform(0, delay)
+            actual_delay = min(jitter, 60)  # Cap at 60 seconds
+
+            # Respect Retry-After header if present
+            if hasattr(e, 'retry_after') and e.retry_after:
+                actual_delay = max(actual_delay, e.retry_after)
+
+            time.sleep(actual_delay)
+```
+
+Why full jitter: without jitter, all clients that got rate-limited at the same time will retry at the same time, creating a thundering herd. Full jitter spreads retries uniformly.
+
+#### Circuit Breaker Pattern
+
+Prevent cascading failures when a downstream service (LLM provider) is down:
+
+```
+States: CLOSED -> OPEN -> HALF-OPEN -> CLOSED
+
+CLOSED (normal):  Requests flow through. Track failure rate.
+                  If failure rate > threshold (e.g., 50% of last 10 requests) -> OPEN
+
+OPEN (tripped):   All requests immediately fail with 503.
+                  After timeout (e.g., 30 seconds) -> HALF-OPEN
+
+HALF-OPEN (test): Allow 1 request through.
+                  If success -> CLOSED
+                  If failure -> OPEN (reset timeout)
+```
+
+Apply per LLM provider: if OpenAI is down, circuit-break OpenAI calls, fall back to Anthropic, do not let OpenAI failures consume your connection pool.
+
+### Developer Experience (DX)
+
+#### The First 5 Minutes
+
+The single most important metric for API DX is time-to-first-successful-request. Optimize ruthlessly for this:
+
+1. **Signup to API key**: &lt; 60 seconds. No sales call, no approval queue.
+2. **First request**: Copy-pasteable curl command on the landing page.
+3. **First success**: The example must work. Test it in CI.
+4. **First "aha" moment**: The response should demonstrate real value.
+
+```bash
+# This should be on your homepage. It should work.
+curl https://api.example.com/v1/messages \
+  -H "x-api-key: YOUR_API_KEY" \
+  -H "content-type: application/json" \
+  -d '{
+    "model": "fast-v1",
+    "messages": [{"role": "user", "content": "Hello!"}]
+  }'
+```
+
+<WhyPrompt
+  question="Why is 'time-to-first-successful-request' the single most important DX metric?"
+  answer="It measures the entire friction journey: signup, key creation, reading docs, finding an example, running it, and seeing a real result. Every minute of friction here multiplies across every developer who evaluates your API. If it takes 30 minutes to get a first response, most developers will abandon before discovering your API's real value. APIs with sub-5-minute TTFSR convert explorers into integrators; slow ones convert them into tweets about bad DX."
+/>
+
+#### Documentation Architecture
+
+Three layers, each for a different developer mental state:
+
+| Layer | Purpose | Mental State | Example |
+|-------|---------|-------------|---------|
+| **Quickstart** | Get something working NOW | "I want to try this" | 5-minute tutorial with curl/SDK |
+| **Guides** | Understand concepts and workflows | "I want to build something" | Streaming guide, auth guide, tool use guide |
+| **API Reference** | Look up exact parameters and behavior | "I need the details" | OpenAPI-generated reference for each endpoint |
+
+Stripe's three-column layout (nav | content | code) is the gold standard because it puts documentation and working code side-by-side.
+
+**Doc-driven development**: Write the API docs before writing the implementation. If the docs are confusing, the API design is wrong. This is cheaper to discover before you have written the server code.
+
+#### SDK and Code Generation
+
+OpenAPI/Swagger is the contract:
+
+```yaml
+openapi: 3.1.0
+info:
+  title: My AI Platform API
+  version: "1.0"
+paths:
+  /v1/messages:
+    post:
+      operationId: createMessage
+      summary: Create a message (completion)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMessageRequest'
+      responses:
+        '200':
+          description: Message created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+```
+
+From this spec, generate:
+- **SDKs** (Python, TypeScript, Go) via Speakeasy, openapi-generator, or Stainless (used by OpenAI and Anthropic)
+- **Interactive docs** via Swagger UI, Redoc, or Mintlify
+- **Client validation** -- type-safe request/response objects in every language
+- **Mock servers** for testing
+
+### API Lifecycle Management
+
+#### Breaking vs Non-Breaking Changes
+
+**Non-breaking** (safe to deploy anytime):
+- Adding new optional fields to responses
+- Adding new optional query parameters
+- Adding new endpoints
+- Adding new enum values (if clients handle unknown values)
+- Adding new webhook event types
+
+**Breaking** (requires new version):
+- Removing or renaming fields
+- Changing field types
+- Changing URL structure
+- Changing authentication method
+- Making optional fields required
+- Changing error format
+- Removing endpoints
+
+#### Deprecation Strategy
+
+```
+# Phase 1: Announce deprecation (give 6+ months)
+Deprecation: true
+Sunset: Sat, 01 Nov 2026 00:00:00 GMT
+Link: <https://docs.example.com/migration/v2>; rel="successor-version"
+
+# Phase 2: Add deprecation warnings in response
+{
+  "data": {...},
+  "_deprecation_warning": "This endpoint will be removed on 2026-11-01. See https://docs.example.com/migration/v2"
+}
+
+# Phase 3: Return 410 Gone after sunset date
+{
+  "type": "https://api.example.com/errors/endpoint-sunset",
+  "title": "Endpoint Removed",
+  "status": 410,
+  "detail": "This endpoint was removed on 2026-11-01. Use /v2/messages instead.",
+  "docs_url": "https://docs.example.com/migration/v2"
+}
+```
+
+#### API Analytics and Monitoring
+
+Track these metrics per endpoint:
+- **Latency percentiles**: p50, p95, p99 (not averages -- averages hide tail latency)
+- **Error rate**: 4xx (client errors) and 5xx (server errors) separately
+- **Adoption**: Unique API keys per endpoint per day
+- **Usage patterns**: Which endpoints are used together (informs SDK design)
+- **Breaking change impact**: Monitor deprecated endpoint traffic to decide sunset timing
+
+## Practical Applications
+
+### Designing an AI Agent Platform API
+
+Putting it all together for a real AI platform:
+
+```
+# Core Resources
+POST   /v1/messages                          # Sync or streaming completion
+POST   /v1/conversations                     # Create conversation (with memory)
+POST   /v1/conversations/{id}/messages       # Add message to conversation
+GET    /v1/conversations/{id}/messages       # List messages (cursor paginated)
+
+# Agent Orchestration
+POST   /v1/agents                            # Create agent definition
+POST   /v1/agents/{id}/runs                  # Start agent run (async)
+GET    /v1/agents/{id}/runs/{run_id}         # Get run status + result
+GET    /v1/agents/{id}/runs/{run_id}/events  # SSE stream of run events
+
+# Tools and Functions
+POST   /v1/tools                             # Register tool definition
+GET    /v1/tools                             # List available tools
+POST   /v1/tools/{id}/execute               # Execute tool (internal)
+
+# Usage and Billing
+GET    /v1/usage                             # Token usage summary
+GET    /v1/usage/daily                       # Daily breakdown
+POST   /v1/tokens/count                      # Count tokens for input (pre-flight)
+
+# Admin
+GET    /v1/models                            # List available models
+GET    /v1/api-keys                          # List API keys
+POST   /v1/api-keys                          # Create API key with scopes
+POST   /v1/webhooks                          # Register webhook endpoint
+```
+
+### Learning from the Best APIs
+
+**Stripe** teaches us:
+- Prefixed IDs (`ch_`, `cus_`, `pi_`) for instant identification
+- Idempotency keys for safe retries
+- Test mode built into the key (`sk_test_`)
+- Expand parameter to include related objects without separate requests
+- Metadata field on every object for custom key-value storage
+
+**OpenAI** teaches us:
+- Streaming with `"stream": true` toggle
+- Tool/function calling as first-class API concept
+- Usage reporting in every response
+- Model selection as a simple string parameter
+
+**Anthropic** teaches us:
+- Header-based date versioning (`anthropic-version`)
+- Typed SSE events (more structured than OpenAI's approach)
+- Explicit system message handling (separate field, not a message role)
+- Content blocks as an array (supports mixed text, tool_use, images in one response)
+
+**GitHub** teaches us:
+- Link headers for pagination (`Link: &lt;url>; rel="next"`)
+- Conditional requests with ETags (saves API quota)
+- Webhooks with HMAC signature verification
+- Granular OAuth scopes
+
+## Key Trade-offs
+
+| Decision | Option A | Option B | Recommendation |
+|----------|----------|----------|----------------|
+| Versioning | URL path (`/v1/`) | Header-based | Both: URL for major, header for minor |
+| Pagination | Offset | Cursor | Cursor for AI APIs (changing data) |
+| Streaming | WebSocket | SSE | SSE for LLM output (simpler, sufficient) |
+| Auth | API keys | OAuth2 | API keys for server SDK, OAuth for third-party |
+| Errors | Custom format | RFC 9457 | RFC 9457 (standard, tooling support) |
+| Schema | OpenAPI | None | OpenAPI always (enables code gen, docs, testing) |
+| IDs | Auto-increment | UUID/prefixed | Prefixed random (debuggable, non-enumerable) |
+| Async results | Polling | Webhooks | Both (polling for simplicity, webhooks for production) |
+
+**When NOT to invest in DX:**
+- Internal-only APIs with &lt; 5 consumers -- invest in tests instead
+- Prototype/throwaway APIs -- YAGNI applies
+- APIs behind an SDK you fully control -- the SDK IS the interface
+
+**When to invest heavily in DX:**
+- Public APIs where adoption = revenue
+- Platform APIs where third-party developers build on you
+- Any API where you cannot control the client code
+
+## Further Reading
+
+- [Microsoft Azure API Design Best Practices](https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design) -- Comprehensive REST design guide
+- [Stripe API Reference](https://docs.stripe.com/api) -- The gold standard for API documentation
+- [Anthropic API Documentation](https://docs.anthropic.com/en/api/overview) -- Excellent example of AI-specific API design
+- [OpenAI Streaming Guide](https://developers.openai.com/api/docs/guides/streaming-responses) -- SSE streaming patterns for LLMs
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html) -- Standard error format
+- [Insights from Stripe's Developer Platform](https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1) -- Behind the scenes of Stripe DX
+- [Vinay Sahni: Best Practices for a Pragmatic RESTful API](https://www.vinaysahni.com/best-practices-for-a-pragmatic-restful-api) -- Practical REST principles
+- [Google API Design Guide](https://cloud.google.com/apis/design) -- Resource-oriented design for gRPC and REST
+
+## Cheatsheet
+
+**URL Design:**
+- Plural nouns: `/users`, `/models`, `/conversations`
+- kebab-case: `/api-keys`, `/fine-tuning-jobs`
+- Max 3 nesting levels: `/orgs/{id}/projects/{id}/keys`
+- No verbs in URLs -- HTTP methods are the verbs
+
+**HTTP Methods:** GET (read), POST (create/action), PUT (replace), PATCH (partial update), DELETE (remove)
+
+**Status Codes:** 200 (ok), 201 (created), 202 (accepted/async), 204 (no content), 400 (bad request), 401 (unauthorized), 403 (forbidden), 404 (not found), 409 (conflict), 422 (validation), 429 (rate limit), 500 (server error), 503 (overloaded)
+
+**Pagination:** Use cursor-based for changing data. Return `has_more` + cursor ID.
+
+**Versioning:** URL path for major (`/v1/`), header for minor (`anthropic-version: 2023-06-01`)
+
+**Auth:** Prefixed API keys (`sk_live_`, `sk_test_`) for server-side. OAuth2 for third-party apps.
+
+**Errors:** Use RFC 9457 format. Include: type, title, status, detail, request_id, docs_url.
+
+**Streaming:** SSE with typed events. Include usage in final event. Send keepalive pings.
+
+**Async:** Return 202 + job ID. Offer polling endpoint + webhooks + optional SSE stream.
+
+**Idempotency:** Require `Idempotency-Key` header on POST mutations. Store results for 24-48h.
+
+**DX Priority:** Time-to-first-request &lt; 5 minutes. Copy-pasteable curl on homepage. Docs = quickstart + guides + reference.
+
+**Breaking Changes:** Adding optional fields = safe. Removing/renaming/type-changing = breaking. Deprecate with Sunset header, 6+ month runway.

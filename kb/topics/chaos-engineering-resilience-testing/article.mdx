@@ -1,0 +1,404 @@
+---
+title: "Chaos Engineering & Resilience Testing"
+domain: "devops"
+tags: [chaos-engineering, resilience-testing, chaos-monkey, litmus, gremlin, fault-injection, game-days, reliability]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://principlesofchaos.org/"
+  - "https://www.gremlin.com/community/tutorials/chaos-engineering-tools-comparison"
+  - "https://chaos-mesh.org/docs/"
+  - "https://www.infoq.com/news/2025/11/google-chaos-engineering/"
+  - "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_testing_resiliency_game_days_resiliency.html"
+  - "https://circleci.com/blog/how-to-set-up-chaos-engineering-in-your-ci-cd-pipeline/"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "observability-sre-practices"
+  - "docker-containerization"
+  - "gitops-argocd-flux"
+status: "draft"
+---
+
+## Overview
+
+Chaos Engineering is the discipline of experimenting on a distributed system to build confidence in its capability to withstand turbulent conditions in production. Rather than waiting for outages to reveal weaknesses, you proactively inject controlled failures -- killing pods, severing network links, corrupting disk I/O, throttling CPU -- and observe whether your system degrades gracefully or collapses. The practice was pioneered at Netflix in 2010 with Chaos Monkey (random instance termination) and has since evolved into a mature engineering discipline with formal principles, dedicated tooling, and cloud-native platform support.
+
+The core insight is deceptively simple: **you cannot reason your way to resilience**. Distributed systems are too complex for any single engineer to hold in their head. Redundancy you believe is working may have silently degraded. Timeouts you configured may be wrong under real load. The only way to know your system survives failure is to actually fail it -- repeatedly, in controlled conditions, with clear hypotheses and rollback mechanisms. Chaos engineering shifts reliability from "we think it works" to "we have evidence it works."
+
+For a senior engineer already running Kubernetes workloads with CI/CD and observability in place, chaos engineering is the logical next capability. Your monitoring tells you what happened; chaos engineering tells you what *will* happen before your users find out.
+
+<WhyPrompt
+  question="Why does running chaos experiments in staging give false confidence?"
+  answer="Staging environments diverge from production in subtle but critical ways: traffic patterns are artificial, data distributions differ, infrastructure may have undiscovered configuration drift, and load balancer rules may differ. A circuit breaker that trips correctly under real traffic may never trip in staging because the traffic volume is too low. The only way to validate production resilience is to test in production — with controlled blast radius."
+/>
+
+## Core Concepts
+
+### The Steady-State Hypothesis
+
+Every chaos experiment starts with a **steady-state hypothesis** -- a measurable definition of "normal" for your system. This is not "the service is up" but specific, quantifiable metrics:
+
+- Request latency p99 &lt; 200ms
+- Error rate &lt; 0.1%
+- Throughput > 5000 req/s
+- Order processing pipeline lag &lt; 30 seconds
+
+The experiment flow:
+1. **Measure** steady state (control baseline)
+2. **Hypothesize** that steady state continues despite the injected fault
+3. **Inject** the fault (kill a pod, add 500ms network latency, fill a disk)
+4. **Observe** whether the steady-state metrics hold
+5. **Conclude** -- if the hypothesis holds, you have evidence of resilience. If it breaks, you found a weakness *before* your users did.
+
+### Blast Radius
+
+Blast radius is the scope of impact if an experiment goes wrong. This is the most critical safety concept in chaos engineering. You control it through:
+
+- **Environment**: Start in staging, graduate to production
+- **Scope**: One pod, one node, one AZ -- never everything at once
+- **Traffic percentage**: Experiment on 1% of traffic before 100%
+- **Duration**: Short experiments (30s-5min) before long ones
+- **Kill switch**: Every experiment must have an immediate abort mechanism
+
+The progression model:
+
+```
+Staging (single pod) -> Staging (multi-pod) -> Prod (canary traffic) -> Prod (single AZ) -> Prod (multi-AZ)
+```
+
+### Fault Injection Categories
+
+<CompareTable
+  items={["Infrastructure", "Network", "Application", "State", "Dependency"]}
+  dimensions={["Examples", "What It Tests"]}
+  data={[
+    ["Kill VM/pod, AZ outage, disk failure", "Redundancy, auto-scaling, replication"],
+    ["Latency injection, packet loss, DNS failure, partition", "Timeouts, retries, circuit breakers"],
+    ["Memory pressure, CPU stress, thread exhaustion", "Resource limits, back-pressure, graceful degradation"],
+    ["Database failover, cache eviction, corrupt data", "Data consistency, fallback behavior"],
+    ["Third-party API timeout, certificate expiry", "Bulkheads, fallbacks, SLA management"]
+  ]}
+/>
+
+### The Five Principles (principlesofchaos.org)
+
+1. **Build a hypothesis around steady-state behavior** -- Focus on measurable outputs, not internal system state
+2. **Vary real-world events** -- Simulate actual failures (server crashes, network partitions, traffic spikes), prioritized by frequency and impact
+3. **Run experiments in production** -- Staging cannot replicate real traffic patterns, data distributions, or infrastructure configuration drift
+4. **Automate experiments to run continuously** -- Manual one-off tests do not scale; chaos must be part of your operational rhythm
+5. **Minimize blast radius** -- Start small, contain impact, always have a kill switch
+
+## How It Works
+
+### Experiment Lifecycle
+
+<Diagram
+  title="Chaos Experiment Lifecycle"
+  steps={[
+    "Design Hypothesis — Define measurable steady-state metrics",
+    "Measure Baseline — Capture normal behavior under control",
+    "Inject Fault — Kill pod, add latency, stress CPU, etc.",
+    "Observe & Measure — Does steady state hold?",
+    "Analyze Results — Compare metrics against hypothesis",
+    "Improve System — Fix weaknesses found, document learnings"
+  ]}
+/>
+
+### Tool Landscape
+
+**Open Source -- Kubernetes-Native:**
+
+- **Chaos Mesh** (CNCF Incubating) -- Kubernetes-native, CRD-based. Defines chaos experiments as Kubernetes resources (`PodChaos`, `NetworkChaos`, `IOChaos`, `StressChaos`, `TimeChaos`). Includes ChaosCenter web UI, workflow orchestration (serial/parallel experiments), and Grafana integration. Install via Helm.
+
+```yaml
+# Example: Kill a random pod in the payment service
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: payment-pod-kill
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces: [production]
+    labelSelectors:
+      app: payment-service
+  duration: "30s"
+  scheduler:
+    cron: "@every 2h"
+```
+
+- **LitmusChaos** (CNCF Incubating) -- Kubernetes-native with ChaosHub (public experiment library), ChaosCenter web UI, and strong CI/CD integration. Supports pod, node, network, AWS, Azure, GCP, and Kafka experiments. Steeper learning curve but comprehensive.
+
+```yaml
+# LitmusChaos experiment reference
+apiVersion: litmuschaos.io/v1alpha1
+kind: ChaosEngine
+metadata:
+  name: network-delay-test
+spec:
+  appinfo:
+    appns: production
+    applabel: app=api-gateway
+  chaosServiceAccount: litmus-admin
+  experiments:
+    - name: pod-network-latency
+      spec:
+        components:
+          env:
+            - name: NETWORK_LATENCY
+              value: "300"  # 300ms
+            - name: TOTAL_CHAOS_DURATION
+              value: "60"
+```
+
+- **Chaos Monkey** (Netflix, legacy) -- The original. Random instance termination only. Requires Spinnaker. No longer actively maintained. Historical importance but not recommended for new setups.
+
+**Commercial:**
+
+- **Gremlin** -- SaaS platform. Agent-based (install on hosts or K8s). Rich attack library (CPU, memory, disk, network, state, process). Safety controls, team management, status checks. Best for teams wanting a managed experience.
+- **AWS Fault Injection Simulator (FIS)** -- Native AWS service. Inject faults into EC2, ECS, EKS, RDS, and more. Deep CloudWatch integration. Experiment templates library.
+- **Azure Chaos Studio** -- Native Azure service. Agent-based and service-direct faults. Targets VMs, AKS, Cosmos DB, networking.
+
+**Framework:**
+
+- **Chaos Toolkit** -- Open-source Python framework. Declarative JSON/YAML experiments. Provider plugins for AWS, Azure, GCP, K8s. Good for CI/CD integration via CLI.
+
+### Architecture: How Chaos Mesh Works Under the Hood
+
+```
+┌───────────────────────────────────────────────┐
+│           Kubernetes API Server               │
+│  (CRDs: PodChaos, NetworkChaos, IOChaos...)  │
+└──────────────────────┬────────────────────────┘
+                       │ Watch
+         ┌─────────────▼──────────────┐
+         │   Chaos Controller Manager  │
+         │  ┌──────────────────────┐  │
+         │  │ Workflow Controller   │  │
+         │  │ Scheduler Controller  │  │
+         │  │ PodChaos Controller   │  │
+         │  │ NetworkChaos Ctrl     │  │
+         │  └──────────────────────┘  │
+         └─────────────┬──────────────┘
+                       │ Instruct
+         ┌─────────────▼──────────────┐
+         │     Chaos Daemon (DS)       │
+         │  - Privileged containers    │
+         │  - Enters target Pod NS     │
+         │  - Manipulates: network,    │
+         │    filesystem, kernel       │
+         └─────────────────────────────┘
+```
+
+Chaos Mesh uses Kubernetes CRDs to define experiments, a Controller Manager to orchestrate them, and privileged DaemonSet pods (Chaos Daemon) that enter target pod namespaces to inject faults at the kernel/network level.
+
+## Practical Applications
+
+### Game Days
+
+A **Game Day** is a structured event where a team intentionally injects failures into their system and practices incident response. It bridges the gap between automated chaos experiments and organizational readiness.
+
+**Planning timeline:**
+
+| When | Activity |
+|------|----------|
+| T-4 weeks | Define objectives, select target systems, identify participants |
+| T-2 weeks | Write experiments with hypotheses, define blast radius, prepare runbooks |
+| T-1 week | Verify monitoring dashboards, inform on-call, test abort mechanisms |
+| Day of | Execute experiments, observe, document findings in real time |
+| T+48 hours | Retrospective: what broke, what held, action items for improvement |
+
+**Game Day roles:**
+- **Experiment Lead** -- Triggers faults, controls blast radius
+- **Observers** -- Monitor dashboards, capture behavior
+- **Incident Commander** -- Coordinates response if things go wrong
+- **Scribe** -- Documents findings in real time
+
+**Example scenario:** "What happens when our primary database fails over to the replica during peak traffic?"
+
+### CI/CD Integration
+
+Integrate chaos experiments into your deployment pipeline to catch resilience regressions before they reach production:
+
+```yaml
+# GitHub Actions example with Chaos Toolkit
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to staging
+        run: kubectl apply -k overlays/staging/
+
+      - name: Wait for rollout
+        run: kubectl rollout status deployment/api -n staging
+
+      - name: Run chaos experiments
+        run: |
+          pip install chaostoolkit chaostoolkit-kubernetes
+          chaos run experiments/pod-kill.json
+          chaos run experiments/network-latency.json
+
+      - name: Validate steady state
+        run: |
+          # Check error rate stayed below threshold
+          python scripts/check_steady_state.py --max-error-rate 0.5
+```
+
+**Pipeline stages:**
+1. Deploy to staging
+2. Run smoke tests (functional correctness)
+3. Run chaos experiments (resilience validation)
+4. If steady state holds -> promote to production
+5. If steady state breaks -> fail the pipeline, create remediation ticket
+
+Netflix's ChAP (Chaos Automation Platform) runs chaos experiments on every deployment in a canary setup -- the canary version receives fault injection while the baseline does not, and metrics are compared automatically.
+
+### Common Experiment Patterns
+
+**1. Pod/Instance Kill** -- Validates auto-restart, load balancing, and session handling
+```bash
+# Quick test with kubectl
+kubectl delete pod <pod-name> -n production
+# Watch: Does traffic shift? Do clients see errors? How long until recovery?
+```
+
+**2. Network Latency Injection** -- Validates timeout configuration and circuit breaker behavior
+```bash
+# With tc (traffic control) inside a pod
+tc qdisc add dev eth0 root netem delay 500ms 100ms
+```
+
+**3. AZ Failure Simulation** -- Validates multi-AZ redundancy
+```bash
+# Drain all nodes in a specific AZ
+kubectl drain --selector topology.kubernetes.io/zone=us-east-1a
+```
+
+**4. Dependency Failure** -- Validates fallback/degraded modes
+```bash
+# Block traffic to an external dependency
+kubectl apply -f network-policy-block-payment-api.yaml
+```
+
+## Key Trade-offs
+
+### When Chaos Engineering Adds Value
+
+<CompareTable
+  items={["Use When", "Avoid When"]}
+  dimensions={["Condition"]}
+  data={[
+    ["Running distributed microservices"],
+    ["Monolithic app with single failure domain"],
+    ["Already have observability (metrics, logs, traces)"],
+    ["No monitoring — you cannot observe experiment effects"],
+    ["System has redundancy you want to validate"],
+    ["No redundancy — you already know it will fail"],
+    ["Team has incident response processes"],
+    ["No on-call or runbooks — fix the basics first"],
+    ["Business impact of downtime is high"],
+    ["Low-stakes internal tools"]
+  ]}
+/>
+
+<Quiz question="Which prerequisite must exist BEFORE chaos engineering adds value?">
+  <Option>A dedicated chaos engineering team</Option>
+  <Option correct>Observability — metrics, logs, and traces to see experiment effects</Option>
+  <Option>Commercial chaos tooling like Gremlin</Option>
+  <Option>Microservices architecture with more than 10 services</Option>
+</Quiz>
+
+### Pros
+
+- Finds unknown failure modes before customers do
+- Builds institutional knowledge about system behavior
+- Improves incident response speed (teams practice under controlled conditions)
+- Creates evidence-based confidence in system resilience
+- Drives architectural improvements (circuit breakers, retries, fallbacks)
+
+### Cons
+
+- Requires investment in observability first (you must see what is happening)
+- Production experiments carry real risk if blast radius is not controlled
+- Cultural resistance ("why would we break things on purpose?")
+- Diminishing returns if experiments are not evolved over time
+- Can create alert fatigue if not coordinated with on-call teams
+
+### Maturity Model
+
+```
+Level 0: No chaos engineering
+Level 1: Ad hoc manual experiments in staging
+Level 2: Automated experiments in staging, manual in production
+Level 3: Automated experiments in production with blast radius controls
+Level 4: Continuous chaos in CI/CD pipeline + regular game days
+Level 5: Chaos engineering drives architecture decisions (Netflix, Google)
+```
+
+## Further Reading
+
+- [Principles of Chaos Engineering](https://principlesofchaos.org/) -- The canonical definition from the community
+- [Chaos Mesh Documentation](https://chaos-mesh.org/docs/) -- CNCF Kubernetes-native chaos platform
+- [LitmusChaos Documentation](https://litmuschaos.io/docs/) -- CNCF chaos engineering with ChaosHub
+- [Gremlin Chaos Engineering Guide](https://www.gremlin.com/community/tutorials/chaos-engineering-tools-comparison) -- Tool comparisons and tutorials
+- [Google Cloud Chaos Engineering Framework](https://www.infoq.com/news/2025/11/google-chaos-engineering/) -- Google's approach and recipes
+- [AWS Chaos Engineering in the Cloud](https://aws.amazon.com/blogs/architecture/chaos-engineering-in-the-cloud/) -- AWS FIS patterns
+- [CircleCI + Chaos Toolkit CI/CD Integration](https://circleci.com/blog/how-to-set-up-chaos-engineering-in-your-ci-cd-pipeline/) -- Practical pipeline setup
+- *Chaos Engineering* by Casey Rosenthal & Nora Jones (O'Reilly) -- The definitive book
+
+## Cheatsheet
+
+**Experiment Design Checklist:**
+- [ ] Steady-state hypothesis defined with measurable metrics
+- [ ] Blast radius scoped (environment, services, traffic %)
+- [ ] Kill switch / abort mechanism tested
+- [ ] Monitoring dashboards prepared
+- [ ] On-call team informed
+- [ ] Rollback procedure documented
+
+**Tool Quick Reference:**
+
+| Tool | Type | Best For | Install |
+|------|------|----------|---------|
+| Chaos Mesh | OSS, K8s CRD | K8s-native teams | `helm install chaos-mesh chaos-mesh/chaos-mesh` |
+| LitmusChaos | OSS, K8s CRD | CI/CD integration | `helm install litmus litmuschaos/litmus` |
+| Chaos Toolkit | OSS, CLI | Multi-cloud, pipelines | `pip install chaostoolkit` |
+| Gremlin | SaaS | Managed experience | Agent install or K8s DaemonSet |
+| AWS FIS | Managed | AWS-native | Console / CloudFormation |
+| Azure Chaos Studio | Managed | Azure-native | Portal / ARM templates |
+
+**Fault Injection Cheat Commands:**
+
+```bash
+# Kill a random pod
+kubectl delete pod -l app=my-service --field-selector=status.phase=Running -n prod
+
+# Simulate network latency (inside a pod with tc)
+tc qdisc add dev eth0 root netem delay 200ms 50ms
+
+# Simulate packet loss
+tc qdisc add dev eth0 root netem loss 10%
+
+# Simulate CPU stress (with stress-ng)
+stress-ng --cpu 4 --timeout 60s
+
+# Simulate memory pressure
+stress-ng --vm 2 --vm-bytes 512M --timeout 60s
+
+# Simulate disk fill
+fallocate -l 10G /tmp/fill-disk
+
+# DNS failure (block DNS resolution)
+iptables -A OUTPUT -p udp --dport 53 -j DROP
+```
+
+**Key Metrics to Watch During Experiments:**
+- Request latency (p50, p95, p99)
+- Error rate (5xx, timeouts)
+- Throughput (req/s)
+- Pod restart count
+- Circuit breaker state changes
+- Queue depth / processing lag
+- Downstream dependency error rates

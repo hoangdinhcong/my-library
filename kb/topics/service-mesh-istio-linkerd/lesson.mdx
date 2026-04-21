@@ -1,0 +1,80 @@
+---
+title: "Service Mesh — Interactive Lesson"
+topic: "service-mesh-istio-linkerd"
+domain: "devops"
+---
+
+# Service Mesh Deep Dive
+
+Test your understanding of Istio, Linkerd, and the architecture of modern service networking.
+
+## Exercise 1 — Sidecar Proxy Interception
+
+<Quiz question="What mechanism does a sidecar proxy use to transparently intercept all traffic from an application container without any code changes?">
+  <Option>The application must explicitly call the proxy API for each outbound request</Option>
+  <Option correct>iptables rules installed by an init container redirect all traffic through the proxy</Option>
+  <Option>Only outbound traffic is intercepted; inbound requests go directly to the application</Option>
+  <Option>DNS entries are modified so all service names resolve to the proxy's IP address</Option>
+</Quiz>
+
+## Exercise 2 — Istio Ambient Architecture
+
+<Quiz question="Why does Istio Ambient mode achieve over 90% memory reduction compared to traditional sidecar mode?">
+  <Option>It uses a more efficient TLS compression algorithm that reduces memory usage</Option>
+  <Option>It eliminates the control plane entirely, removing istiod overhead</Option>
+  <Option correct>It replaces per-pod sidecars with a single per-node L4 proxy (ztunnel) and optional shared L7 waypoints</Option>
+  <Option>It runs proxies as Kubernetes init containers that exit immediately after setup</Option>
+</Quiz>
+
+## Exercise 3 — Zero Trust and mTLS Modes
+
+<Quiz question="What is the main risk of leaving Istio in PERMISSIVE mTLS mode long-term in a production cluster?">
+  <Option>Certificate rotation stops working, causing expired certs to accumulate</Option>
+  <Option correct>Unmeshed services can communicate without authentication, defeating zero trust</Option>
+  <Option>The control plane istiod consumes twice as much memory in permissive mode</Option>
+  <Option>L7 traffic routing rules are silently ignored for non-mTLS connections</Option>
+</Quiz>
+
+## Exercise 4 — Mesh Selection Scenario
+
+<Scenario
+  title="Platform team chooses a service mesh"
+  context="Your company runs 80 microservices on Kubernetes. You have a 5-person dedicated platform team. Compliance requires mTLS everywhere. Leadership also wants multi-cluster federation across two cloud regions in the next quarter."
+>
+  <Decision option="Linkerd — simpler is always better">
+    <Outcome status="wrong">
+      Linkerd is operationally simpler and achieves mTLS quickly, but it lacks built-in multi-cluster federation and advanced L7 traffic management features your roadmap requires. You would need additional tooling to fill these gaps.
+    </Outcome>
+  </Decision>
+  <Decision option="No mesh — implement application-level TLS in each service">
+    <Outcome status="wrong">
+      With 80 services, implementing mTLS consistently at the application layer is a significant engineering effort across every service team, and you lose centralized policy enforcement. Not practical at this scale.
+    </Outcome>
+  </Decision>
+  <Decision option="Istio (Ambient mode) — multi-cluster support, advanced features, team can handle complexity">
+    <Outcome status="correct">
+      Correct. Istio Ambient gives you mTLS with dramatically reduced resource overhead, native multi-cluster support, advanced L7 traffic management (VirtualService, DestinationRule), and Wasm extensibility. A 5-person platform team can manage the configuration model. This is the right fit.
+    </Outcome>
+  </Decision>
+  <Decision option="Build a custom mesh using Nginx as the proxy">
+    <Outcome status="wrong">
+      Building a custom mesh means you own the certificate management, config distribution, telemetry collection, and upgrade lifecycle — essentially reinventing a solved problem. This is almost never the right choice.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5 — Traffic Splitting Advantage
+
+<Quiz question="What is the key advantage of using a service mesh for canary traffic splitting instead of scaling Kubernetes Deployment replicas?">
+  <Option correct>Exact percentage control (e.g., 1%) rather than coarse replica ratios that require many pods</Option>
+  <Option>It eliminates the need for liveness and readiness health checks on canary pods</Option>
+  <Option>Canary pods automatically receive more CPU and memory resources from the scheduler</Option>
+  <Option>The mesh handles building and compiling the canary version before routing begins</Option>
+</Quiz>
+
+## Exercise 6 — Feynman Check
+
+<TeachBack
+  concept="The difference between Istio's ztunnel and a waypoint proxy in Ambient mode"
+  referenceAnswer="ztunnel is a Rust-based L4 proxy deployed as a DaemonSet (one per node). It handles mTLS encryption, L4 authorization, and basic telemetry for all pods on that node — with zero per-pod overhead. A waypoint proxy is an optional Envoy-based L7 proxy deployed per-namespace or per-service-account. It is only needed when you require HTTP-level routing (e.g., header-based routing, retries), L7 authorization policies, or advanced traffic management. The separation lets you get zero-trust encryption for free (ztunnel) and pay for L7 features only where you need them (waypoint)."
+/>

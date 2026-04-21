@@ -1,0 +1,73 @@
+---
+title: "Sleep Science & Recovery Optimization — Interactive Lesson"
+topic: "sleep-science-recovery-optimization"
+domain: "lifestyle"
+---
+
+## Exercise 1: Sleep Stage Identification
+
+<Quiz question="A software engineer goes to bed at 2 AM and wakes at 7 AM (5 hours). Which sleep phase is most severely truncated?">
+  <Option>N1 (light transition sleep) — because they are still waking up</Option>
+  <Option>N3 (deep/slow-wave sleep) — because it dominates early cycles</Option>
+  <Option correct>REM sleep — because REM dominates the second half of the night and 5 hours cuts it drastically</Option>
+  <Option>N2 sleep spindles — because spindles only occur mid-cycle</Option>
+</Quiz>
+
+## Exercise 2: The Caffeine Trap
+
+<Quiz question="An engineer drinks a large coffee at 1 PM (caffeine half-life ~5 hours). Approximately how much caffeine is still active at 11 PM?">
+  <Option>0% — caffeine is fully cleared in 6 hours</Option>
+  <Option>50% — only one half-life has passed</Option>
+  <Option correct>~25% — two half-lives have passed (1 PM → 6 PM → 11 PM), leaving the caffeine quarter-life amount</Option>
+  <Option>75% — the body slows metabolism in the evening</Option>
+</Quiz>
+
+## Exercise 3: On-Call Incident at 3 AM
+
+<Scenario
+  title="Production Outage Disrupts Sleep"
+  context="You are on-call. A critical production alert fires at 3 AM and you spend 90 minutes resolving it. You finally fall back asleep at 4:45 AM. Your alarm is set for 7 AM. It is now the following morning."
+>
+  <Decision option="Sleep in until 9 AM to make up for the lost sleep">
+    <Outcome type="negative">Sleeping in shifts your circadian clock forward. The next evening you will feel alert later, making it harder to fall asleep at your normal time — creating a sleep debt spiral. This is 'social jet lag' in miniature.</Outcome>
+  </Decision>
+  <Decision option="Keep your normal 7 AM wake time and take a 20-minute power nap before 1 PM">
+    <Outcome type="positive">Maintaining your anchor wake time preserves circadian alignment. The power nap partially offsets the deficit without disrupting sleep pressure for the coming night. This is the recommended harm-reduction strategy.</Outcome>
+  </Decision>
+  <Decision option="Drink extra coffee throughout the day to compensate for fatigue">
+    <Outcome type="negative">Extra caffeine masks adenosine buildup without clearing it. When the caffeine wears off late in the day, the crash can be severe. More importantly, caffeine pushed later into the evening will further delay melatonin onset — compounding the sleep deficit into a second poor night.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Myth or Science?
+
+<Quiz question="Your colleague claims they only need 5 hours of sleep and feel perfectly fine. What does the science say?">
+  <Option>They are probably right — sleep needs vary enormously and 5 hours is sufficient for some</Option>
+  <Option correct>They almost certainly have adapted tolerance to chronic deprivation — the DEC2 short-sleep mutation affects less than 1% of the population, and subjective wellbeing is a poor indicator of objective cognitive deficits</Option>
+  <Option>They need to take a genetic test before drawing conclusions</Option>
+  <Option>Feeling fine is the gold standard — if performance is unaffected, the science does not apply</Option>
+</Quiz>
+
+## Exercise 5: Recovery Prioritization Decision
+
+<Scenario
+  title="Low HRV Morning"
+  context="Your Oura Ring shows your HRV is 28 ms this morning — 35% below your 7-day average of 43 ms. You have a heavy strength training session scheduled and an important technical design review at 2 PM."
+>
+  <Decision option="Proceed with the full heavy training session — you committed to it">
+    <Outcome type="negative">Training hard when HRV is significantly below baseline adds physical stress on top of already-stressed recovery systems. You risk deeper fatigue, poor adaptation, and suboptimal performance in the afternoon design review — exactly when clear thinking matters most.</Outcome>
+  </Decision>
+  <Decision option="Skip training entirely and rest all day">
+    <Outcome type="neutral">Complete rest is better than hard training on a low-HRV day, but skipping entirely is not always necessary. Light movement (zone 1-2 walking, stretching) actually promotes recovery by improving blood flow without triggering a stress response.</Outcome>
+  </Decision>
+  <Decision option="Replace heavy training with a 20-minute walk and light stretching; prioritize sleep hygiene protocols tonight">
+    <Outcome type="positive">Active recovery (zone 1-2 movement) on low-HRV days is the evidence-based approach. This supports circulation, reduces muscular tension, and does not add to the recovery burden. Pairing it with strict sleep hygiene tonight gives you the best chance of restored HRV by tomorrow.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Teach-Back
+
+<TeachBack
+  concept="The Two-Process Model of Sleep"
+  referenceAnswer="Sleep is regulated by two independent systems that work together. Process S (homeostatic) tracks how long you have been awake: adenosine builds up in the brain the longer you stay awake, creating increasing sleep pressure. Process C (circadian) is your internal 24-hour clock that independently promotes wakefulness during the day and sleep at night via melatonin and temperature rhythms. Sleep comes most easily when both align — after you have been awake long enough (high adenosine) AND it is your biological night (melatonin flowing). When they desynchronize — as in jet lag, shift work, or irregular schedules — falling or staying asleep becomes difficult even when you are exhausted."
+/>

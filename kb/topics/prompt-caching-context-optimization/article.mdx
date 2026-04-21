@@ -1,0 +1,447 @@
+---
+title: "Prompt Caching & Context Window Optimization"
+domain: "ai-engineering"
+tags: [prompt-caching, context-window, kv-cache, token-optimization, cost-optimization, latency, long-context]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+  - "https://developers.openai.com/api/docs/guides/prompt-caching"
+  - "https://ai.google.dev/gemini-api/docs/caching"
+  - "https://huggingface.co/blog/not-lain/kv-caching"
+  - "https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms"
+  - "https://artificialanalysis.ai/models/caching"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "rag-retrieval-augmented-generation"
+  - "model-context-protocol-mcp"
+  - "ai-agents-agentic-workflows"
+status: "draft"
+---
+
+## Overview
+
+Prompt caching and context window optimization are two sides of the same coin in production AI engineering: reducing the cost and latency of feeding context to large language models. As context windows have grown from 4K to 1M+ tokens, the naive approach of stuffing everything into a single prompt has become both expensive and slow. A single 128K-token request on a frontier model can cost dollars and take tens of seconds, and much of that work is redundant when prompts share common prefixes across requests.
+
+The KV cache is the foundational mechanism that makes all prompt caching possible. During autoregressive generation, each new token requires attending to all previous tokens. Without caching, this means O(n^2) computation per token. The KV cache stores the computed key and value tensors from attention layers so they do not need to be recomputed, reducing per-token cost to O(n). Provider-level prompt caching (Anthropic, OpenAI, Google) extends this idea across API requests: if your next request shares a prefix with a previous one, the provider reuses the precomputed KV cache, saving both compute time and money.
+
+Context window optimization is the broader discipline of maximizing the signal-to-noise ratio within your available token budget. This encompasses prompt compression, strategic chunking, retrieval-augmented generation, conversation memory management, and architectural patterns like map-reduce summarization. Together with prompt caching, these techniques can reduce API costs by 70-90% and latency by up to 85% in production systems.
+
+<Quiz question="What is the primary mechanism that makes provider-level prompt caching possible?">
+  <Option>Storing output tokens in a shared database between requests</Option>
+  <Option correct>Reusing precomputed Key/Value tensors from attention layers across requests with matching prefixes</Option>
+  <Option>Compressing the prompt before sending it to reduce token count</Option>
+  <Option>Batching multiple requests together so they share computation</Option>
+</Quiz>
+
+## Core Concepts
+
+### The KV Cache: Foundation of All Caching
+
+In a Transformer's self-attention mechanism, each token produces a Query (Q), Key (K), and Value (V) vector. During generation, every new token must attend to all previous tokens. The KV cache stores the K and V matrices from all previous tokens so they are computed only once.
+
+**Without KV cache:** Generating token N requires recomputing attention over all N-1 previous tokens from scratch. Total cost for a sequence of length L is O(L^2 * d), where d is the model dimension.
+
+**With KV cache:** Token N only computes its own Q, K, V vectors, then attends to the cached K and V of tokens 1 through N-1. Total cost becomes O(L * d) per token.
+
+**Memory cost:** The KV cache for a single sequence grows as `2 * num_layers * num_heads * head_dim * seq_len * bytes_per_param`. For Llama 3.1-70B at 128K context, this is approximately 40GB of GPU memory.
+
+<WhyPrompt
+  question="Why does caching the K and V tensors reduce attention cost from O(n^2) to O(n) per token?"
+  answer="Without caching, generating the Nth token requires computing Q, K, V for all N tokens from scratch and running attention over them — O(N*d) per token, summing to O(L^2*d) for a sequence of length L. With the KV cache, only the new token's Q, K, V are computed fresh; it then attends to the already-stored K and V tensors of all prior tokens. This makes each token generation a constant-cost lookup over cached memory rather than a full recompute, reducing total cost to O(L*d). The tradeoff is GPU memory: you store O(layers * heads * head_dim * seq_len) tensors for the lifetime of the cache."
+/>
+
+<Diagram
+  title="KV Cache: Prompt Caching Flow"
+  steps={[
+    "Request arrives with system prompt + tool definitions + user query",
+    "Provider checks if the prefix (system prompt + tools) matches a cached entry",
+    "Cache HIT: Load stored K/V tensors for the prefix — skip recomputation",
+    "Cache MISS: Compute K/V for the full prefix, store in cache, pay write premium",
+    "New tokens (user query) are processed normally — no cache benefit",
+    "Model generates output using cached prefix + fresh query tensors",
+    "Response returned with cache_read_input_tokens and cache_creation_input_tokens in usage"
+  ]}
+/>
+
+### Provider-Level Prompt Caching
+
+API providers extend KV caching across requests. When you send a prompt that shares a prefix with a recent request, the provider reuses the precomputed KV cache from that prefix instead of processing those tokens again.
+
+**Key requirement:** Cache hits require exact prefix matching. The cached portion must be byte-for-byte identical from the start of the prompt up to the cache breakpoint. A single changed character invalidates the entire cache.
+
+### Context Window Budget
+
+Your context window is a shared budget:
+
+```
+context_window = system_prompt + tools + conversation_history + retrieved_context + user_query + output_tokens
+```
+
+Every token in this budget costs money (input pricing) and time (prefill latency). Optimization means putting the right information in the right amount at the right position.
+
+## How It Works
+
+### Anthropic Prompt Caching
+
+Anthropic offers explicit, developer-controlled caching with `cache_control` markers.
+
+**Automatic caching** (simplest approach for multi-turn):
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    cache_control={"type": "ephemeral"},
+    system="You are an expert code reviewer...",
+    messages=[...]
+)
+```
+
+**Explicit breakpoints** (fine-grained control):
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    system=[
+        {
+            "type": "text",
+            "text": "You are an expert legal analyst...",
+        },
+        {
+            "type": "text",
+            "text": large_legal_document,  # 50K tokens
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        },
+    ],
+    messages=[{"role": "user", "content": "Summarize section 4."}]
+)
+```
+
+**Key parameters:**
+- Minimum cacheable tokens: 2,048 (Sonnet 4.6, Haiku 3.5) or 4,096 (Opus, Sonnet 4.5)
+- Maximum 4 explicit `cache_control` breakpoints per request
+- TTL options: 5 minutes (default, 1.25x write cost) or 1 hour (2x write cost)
+- Cache reads: 0.1x base input price (90% discount)
+
+**Pricing math for Claude Sonnet 4.5 ($3/M input):**
+- Cache write (5m): $3.75/M tokens (25% premium)
+- Cache read: $0.30/M tokens (90% savings)
+- Breakeven: ~4 cache reads to recover the write premium
+
+**Tracking cache performance:**
+```json
+{
+  "usage": {
+    "cache_read_input_tokens": 50000,
+    "cache_creation_input_tokens": 0,
+    "input_tokens": 150,
+    "output_tokens": 500
+  }
+}
+```
+
+### OpenAI Prompt Caching
+
+OpenAI's approach is fully automatic with zero code changes.
+
+**How it works:**
+- Caching activates for prompts >= 1,024 tokens
+- Cache matches on exact prefix (system + tools + messages from the start)
+- Cached tokens receive a 50% discount on input pricing
+- No write premium or additional fees
+- Cache retained for 5-10 minutes of inactivity, up to 1 hour max
+- Extended 24-hour retention available on GPT-5 series
+
+**Response indicates cache usage:**
+```json
+{
+  "usage": {
+    "prompt_tokens": 2048,
+    "completion_tokens": 200,
+    "prompt_tokens_details": {
+      "cached_tokens": 1800
+    }
+  }
+}
+```
+
+### Google Gemini Context Caching
+
+Google offers both implicit and explicit caching.
+
+**Implicit caching** (Gemini 2.5+): Automatic, no storage costs, 90% discount on cached tokens.
+
+**Explicit caching:** Developer creates a named cache with a specified TTL. Storage costs apply ($1.00 per million tokens per hour). Best for very large contexts (video, documents) that are reused across many requests.
+
+```python
+cache = client.caches.create(
+    model="gemini-2.5-pro",
+    contents=[large_document],
+    ttl="3600s"
+)
+response = client.models.generate_content(
+    model="gemini-2.5-pro",
+    contents=["Summarize this document"],
+    cached_content=cache.name
+)
+```
+
+### Provider Comparison Matrix
+
+| Feature | Anthropic | OpenAI | Google Gemini |
+|---------|-----------|--------|---------------|
+| Caching type | Explicit + Automatic | Automatic only | Explicit + Implicit |
+| Min tokens | 2,048-4,096 | 1,024 | Varies |
+| Write premium | 1.25x (5m) / 2x (1h) | None | Standard input |
+| Read discount | 90% | 50% | 75-90% |
+| TTL | 5m or 1h | 5-60min (auto) | Custom (explicit) |
+| Max breakpoints | 4 | N/A | N/A |
+| Storage cost | None | None | $1/M tokens/hr (explicit) |
+| Developer control | High | None | High (explicit) |
+
+<CompareTable
+  items={["Anthropic", "OpenAI", "Google Gemini"]}
+  dimensions={["Caching control", "Read discount", "Write premium", "Min cacheable tokens", "TTL options", "Best for"]}
+  data={[
+    ["Explicit breakpoints (up to 4)", "Fully automatic", "Implicit (auto) + Explicit (manual)"],
+    ["90% off input price", "50% off input price", "75-90% off (implicit/explicit)"],
+    ["1.25x (5-min) or 2x (1-hour)", "None — no extra charge", "None (implicit) / storage $1/M/hr (explicit)"],
+    ["2,048–4,096 tokens", "1,024 tokens", "Varies by model"],
+    ["5 min or 1 hour (developer-chosen)", "5–60 min (auto-managed)", "Custom TTL (explicit cache)"],
+    ["Document Q&A, agentic workflows needing fine control", "High-volume chat apps with zero code changes", "Large multimodal content (video, docs) reused across many sessions"]
+  ]}
+/>
+
+## Practical Applications
+
+### Pattern 1: Static System Prompt + Dynamic Query
+
+The most common pattern. Place your large, stable system prompt at the beginning and the variable user query at the end.
+
+```python
+# System prompt with examples and instructions: ~5,000 tokens
+# User query: ~100 tokens
+# With caching: only 100 tokens processed at full cost per request
+```
+
+**Cost savings at scale (Anthropic Sonnet 4.5, 1,000 requests/day):**
+- Without caching: 5,100 tokens * 1,000 * $3/M = $15.30/day
+- With caching: ($3.75 * 5 + $0.30 * 995 * 5 + $3 * 100) / 1000 = ~$1.81/day
+- Savings: ~88%
+
+### Pattern 2: Document Q&A (Large Context Reuse)
+
+Cache a large document and ask multiple questions against it.
+
+```python
+# Cache a 100-page contract (50K tokens) with 1h TTL
+# Ask 20 questions over 45 minutes
+# Each question: cache read (50K tokens at 0.1x) + query (100 tokens at 1x)
+```
+
+### Pattern 3: Multi-Turn Conversation Caching
+
+Anthropic's automatic caching is ideal here. Each turn builds on the cached prefix.
+
+```
+Turn 1: [System + User1] -> written to cache
+Turn 2: [System + User1 + Asst1 + User2] -> System+User1 read from cache, rest written
+Turn 3: [System + ... + User3] -> everything up to User2 read from cache
+```
+
+### Pattern 4: Agentic Workflows
+
+Agents make many sequential LLM calls with similar tool definitions and system prompts. Caching the tools and system prompt across agent steps saves significantly.
+
+```python
+# Tool definitions: ~3,000 tokens (cached)
+# System prompt: ~2,000 tokens (cached)
+# Conversation history: growing (partially cached)
+# New tool result: ~500 tokens (not cached)
+```
+
+Use 1-hour TTL for agentic workflows since steps can take minutes.
+
+<Quiz question="You are building an agentic pipeline that makes 30 sequential LLM calls over 40 minutes. Each call shares a 3,000-token tool definition prefix and a 2,000-token system prompt. Which caching strategy is most effective?">
+  <Option>Use OpenAI automatic caching with a short-lived session to get the 50% discount on each call</Option>
+  <Option>Use Anthropic explicit caching with a 5-minute TTL to minimize write premium costs</Option>
+  <Option correct>Use Anthropic explicit caching with a 1-hour TTL on both tool definitions and system prompt, placed at the start of every request</Option>
+  <Option>Skip caching entirely — the growing conversation history invalidates the prefix every turn anyway</Option>
+</Quiz>
+
+### Pattern 5: Batch Processing
+
+Process many documents through the same pipeline. Structure prompts so the instruction prefix is identical.
+
+```python
+# WRONG: Different instruction per document
+# RIGHT: Same instruction prefix + document as variable suffix
+for doc in documents:
+    response = client.messages.create(
+        system=[{
+            "type": "text",
+            "text": EXTRACTION_INSTRUCTIONS,  # Identical, cached
+            "cache_control": {"type": "ephemeral"}
+        }],
+        messages=[{"role": "user", "content": doc}]  # Variable
+    )
+```
+
+## Context Window Optimization Strategies
+
+### Strategy 1: Prompt Compression
+
+Reduce token count while preserving semantic content.
+
+- **Remove filler words:** "Please kindly ensure that you" -> "Ensure"
+- **Use structured formats:** JSON/YAML instructions instead of prose
+- **Abbreviate examples:** Show 2-3 diverse examples instead of 10 similar ones
+- **Reference by name:** Instead of including full tool docs, reference tool names with brief descriptions
+
+### Strategy 2: Strategic Chunking for RAG
+
+Choose chunk strategy based on your use case:
+
+- **Fixed-size (default start):** 512-1024 tokens with 10-20% overlap. Simple, works for most cases.
+- **Semantic chunking:** Split at paragraph/section boundaries. Better preserves meaning.
+- **Hierarchical chunking:** Store summaries at parent level, details at child level. Enables progressive detail.
+
+**Key insight:** 5 highly relevant chunks outperform 50 marginally relevant chunks, even when both fit in context.
+
+<CompareTable
+  items={["Fixed-size chunking", "Semantic chunking", "Hierarchical chunking"]}
+  dimensions={["Split strategy", "Overlap handling", "Best use case", "Retrieval precision", "Implementation complexity"]}
+  data={[
+    ["Every N tokens (e.g., 512-1024)", "Paragraph or section boundaries", "Parent summary + child detail nodes"],
+    ["10-20% token overlap between chunks", "Natural boundary — minimal overlap needed", "None at leaf level; summaries absorb overlap"],
+    ["General-purpose RAG, quick prototyping", "Structured documents (manuals, articles, reports)", "Large corpora needing progressive detail (legal, technical docs)"],
+    ["Moderate — may split mid-sentence", "High — preserves semantic units", "Very high — two-stage retrieval finds most relevant detail"],
+    ["Low — deterministic split logic", "Medium — requires boundary detection", "High — requires indexing two levels plus linking"]
+  ]}
+/>
+
+### Strategy 3: Conversation Memory Management
+
+For multi-turn applications:
+
+- **Sliding window:** Keep last N turns, discard older ones
+- **Summarization:** Periodically summarize older turns into a condensed history
+- **Hybrid:** Keep recent turns verbatim + summarized older context
+- **Selective retention:** Keep turns containing key decisions/facts, summarize the rest
+
+### Strategy 4: Map-Reduce for Long Documents
+
+When a document exceeds context window or when processing the full document is too expensive:
+
+```
+1. Split document into chunks that fit in context
+2. Process each chunk independently (map step)
+3. Combine chunk results and synthesize (reduce step)
+```
+
+### Strategy 5: Position Optimization
+
+LLMs show stronger recall for content at the beginning and end of the context (the "lost in the middle" effect).
+
+- Place critical instructions at the start (system prompt)
+- Place the user query at the end
+- Put reference material in the middle
+- Front-load the most important retrieved context
+
+### Strategy 6: Token-Efficient Formatting
+
+- Use Markdown over verbose XML for structure
+- Prefer tables over repeated prose patterns
+- Use numbered lists for examples (less tokens than full sentences)
+- Strip unnecessary whitespace and comments from code examples
+
+## Key Trade-offs
+
+### Prompt Caching Trade-offs
+
+| Advantage | Disadvantage |
+|-----------|-------------|
+| 50-90% cost reduction on cached tokens | Write premium increases first-request cost |
+| Up to 85% latency reduction | Cache misses are slightly slower (overhead) |
+| No code changes needed (OpenAI) | Exact prefix match required (fragile) |
+| Fine-grained control (Anthropic) | Max 4 breakpoints limit flexibility |
+| Automatic multi-turn support | TTL expiration requires cache warm-up |
+
+### Context Window Trade-offs
+
+| More context | Less context |
+|-------------|-------------|
+| Better recall of relevant info | Lower cost and latency |
+| Fewer round-trips | Less "lost in the middle" degradation |
+| More complete reasoning | Easier to optimize and cache |
+| Higher cost per request | May miss relevant information |
+
+### When to Use Each Strategy
+
+- **Prompt caching:** High-volume APIs with stable system prompts, document Q&A, multi-turn chat, agentic workflows
+- **RAG over full context:** When documents are too large, when only portions are relevant, when you need citations
+- **Full context window:** When the model needs holistic understanding (summarization, translation), when documents are small enough
+- **Map-reduce:** When processing exceeds context limits, when partial results can be meaningfully combined
+
+## Further Reading
+
+- [Anthropic Prompt Caching Documentation](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) -- Complete API reference with examples and pricing
+- [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching) -- Automatic caching behavior and best practices
+- [Google Gemini Context Caching](https://ai.google.dev/gemini-api/docs/caching) -- Explicit and implicit caching for Gemini models
+- [Sebastian Raschka: Coding the KV Cache from Scratch](https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms) -- Deep technical walkthrough of KV cache internals
+- [HuggingFace: KV Caching Explained](https://huggingface.co/blog/not-lain/kv-caching) -- Visual guide to KV cache mechanics
+- [Pinecone: Chunking Strategies for LLM Applications](https://www.pinecone.io/learn/chunking-strategies/) -- Practical guide to document chunking
+- [Prompt Caching Cost Analysis Across Providers](https://artificialanalysis.ai/models/caching) -- Benchmark comparisons of caching economics
+
+## Cheatsheet
+
+**KV Cache Basics:**
+- Stores Key/Value tensors from attention layers across token positions
+- Reduces per-token attention from O(n^2) to O(n)
+- Memory: `2 * layers * heads * head_dim * seq_len * dtype_bytes`
+
+**Anthropic Caching:**
+- Add `cache_control: {"type": "ephemeral"}` to content blocks
+- Min tokens: 2,048 (Sonnet 4.6) or 4,096 (Opus/Sonnet 4.5)
+- Write cost: 1.25x (5m TTL) or 2x (1h TTL)
+- Read cost: 0.1x (90% savings)
+- Max 4 breakpoints per request
+- Breakeven: ~4 reads per write
+
+**OpenAI Caching:**
+- Fully automatic, no code changes
+- Min tokens: 1,024
+- Cached tokens: 50% discount
+- TTL: 5-60 minutes auto-managed
+- Works on GPT-4o and newer
+
+**Google Gemini Caching:**
+- Implicit (auto, Gemini 2.5+): 90% discount, no storage cost
+- Explicit (manual): Custom TTL, $1/M tokens/hr storage
+
+**Prompt Structure for Maximum Caching:**
+```
+[Stable content -- cached]
+  1. Tool definitions
+  2. System prompt
+  3. Static examples/instructions
+  4. Large reference documents
+[Variable content -- not cached]
+  5. User query / latest turn
+```
+
+**Context Optimization Quick Wins:**
+- Place static content first, variable content last
+- Use 5 great chunks over 50 okay chunks in RAG
+- Compress instructions: structured formats > prose
+- Apply "lost in the middle" awareness: critical info at start/end
+- Monitor `cached_tokens` in API responses to verify cache hits
+- Calculate breakeven: `write_premium / (base_price - read_price)` = min reads needed
+
+**Cost Formula:**
+```
+cost = (cache_write_tokens * write_rate) 
+     + (cache_read_tokens * read_rate) 
+     + (uncached_tokens * base_rate) 
+     + (output_tokens * output_rate)
+```

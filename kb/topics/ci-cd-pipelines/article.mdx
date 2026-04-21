@@ -1,0 +1,697 @@
+---
+title: "CI/CD Pipelines & DevOps Automation"
+domain: "devops"
+tags: [ci-cd, devops, github-actions, gitlab-ci, deployment-strategies, devsecops, mlops, monorepo, dora-metrics]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://docs.github.com/en/actions"
+  - "https://docs.gitlab.com/ee/ci/"
+  - "https://dora.dev/guides/dora-metrics/"
+  - "https://slsa.dev/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html"
+  - "https://dvc.org/doc/use-cases/ci-cd-for-machine-learning"
+  - "https://nx.dev/docs/guides/adopting-nx/nx-vs-turborepo"
+  - "https://www.wiz.io/academy/application-security/ci-cd-security-best-practices"
+connections:
+  - "docker-containerization"
+  - "terraform-infrastructure-as-code"
+  - "mlops-model-deployment-pipelines"
+  - "observability-sre-practices"
+  - "api-design-developer-experience"
+  - "platform-engineering-internal-developer-platforms"
+  - "gitops-argocd-flux"
+  - "chaos-engineering-resilience-testing"
+  - "serverless-architecture-lambda-edge"
+status: "draft"
+---
+
+## Overview
+
+CI/CD (Continuous Integration / Continuous Delivery / Continuous Deployment) is the backbone of modern software engineering velocity. It automates the path from code commit to production, replacing manual builds, ad-hoc testing, and risky "big bang" releases with a repeatable, observable, and auditable pipeline. For AI engineers shipping both web applications and ML models, a well-designed CI/CD system is the difference between deploying confidently multiple times per day and dreading every release.
+
+The discipline has matured significantly since the Jenkins-era "build server." Modern pipelines are declarative (YAML-defined), containerized (each step runs in isolation), security-integrated (shift-left scanning), and observable (DORA metrics). They handle not just code but also infrastructure (Terraform), data (DVC), and models (MLflow). The ecosystem has consolidated around GitHub Actions and GitLab CI as the dominant hosted solutions, with ArgoCD and Flux for GitOps-style deployment to Kubernetes.
+
+This note covers pipeline architecture from first principles through advanced patterns: stage design, artifact promotion, deployment strategies, security scanning, ML-specific pipelines, monorepo optimizations, and the metrics that tell you whether your pipeline is actually helping or just adding ceremony.
+
+## Core Concepts
+
+<WhyPrompt
+  question="Before diving in: when a new hire asks 'what's the difference between CI and CD?' what's the one-sentence answer that actually sticks?"
+  answer="CI = merging and testing frequently so bugs surface in minutes; CD = ensuring every passing commit is either automatically deployed (Continuous Deployment) or ready to deploy with one click (Continuous Delivery)."
+/>
+
+### CI vs CD vs CD -- Three Distinct Practices
+
+**Continuous Integration (CI)** is the practice of merging developer work into a shared mainline frequently -- at least daily. Every merge triggers an automated build and test suite. The goal is early defect detection: if your code breaks something, you find out in minutes, not days.
+
+**Continuous Delivery (CD)** extends CI by ensuring the mainline is always in a deployable state. Every commit that passes CI *could* be released to production. The actual deployment requires a manual approval gate (a human clicks "deploy"). This is appropriate for regulated environments or teams building confidence in their pipeline.
+
+**Continuous Deployment (CD)** removes the manual gate entirely. Every commit that passes all pipeline stages is automatically deployed to production. This requires high test coverage, robust monitoring, and automated rollback. Teams practicing continuous deployment typically deploy tens or hundreds of times per day.
+
+```
+CI only:       commit → build → test → "it works on the build server"
+CD (delivery):  commit → build → test → staging → [manual gate] → production
+CD (deployment): commit → build → test → staging → production (automatic)
+```
+
+### Pipeline Anatomy
+
+A pipeline is a directed acyclic graph (DAG) of **stages**, each containing one or more **jobs**, each containing sequential **steps**.
+
+```
+Source → Build → Test → Security → Package → Deploy-Staging → Deploy-Prod
+                  │                    │
+                  ├─ unit tests        ├─ container image
+                  ├─ integration       ├─ SBOM
+                  └─ lint              └─ signed artifact
+```
+
+Key primitives:
+- **Trigger**: What starts the pipeline (push, PR, schedule, API call, tag)
+- **Runner/Executor**: The compute environment (GitHub-hosted, self-hosted, Kubernetes pod)
+- **Stage**: A logical grouping that runs sequentially (build must finish before test)
+- **Job**: A unit of work within a stage; jobs in the same stage can run in parallel
+- **Step**: A single command or action within a job
+- **Artifact**: Output from one job consumed by another (binary, image, test report)
+- **Cache**: Preserved files between runs to speed up builds (node_modules, pip cache)
+- **Matrix**: Fan-out strategy to run the same job across multiple configurations (OS, language version)
+- **Environment**: A deployment target with protection rules and secrets
+
+### Immutable Artifact Promotion
+
+A critical principle: **build once, deploy everywhere**. The application is compiled/packaged exactly once, producing an immutable artifact (typically a container image with a SHA digest). This exact artifact is promoted through environments -- dev, staging, production -- with only configuration changing between environments. Never rebuild for a different environment; that introduces drift.
+
+```
+Build → image:abc123 → deploy-to-staging(abc123) → deploy-to-prod(abc123)
+                                  ↑                          ↑
+                          env vars: staging             env vars: prod
+```
+
+## How It Works
+
+### GitHub Actions Deep-Dive
+
+GitHub Actions is the dominant CI/CD platform for open-source and increasingly for enterprise. Workflows are YAML files in `.github/workflows/`.
+
+**Core workflow structure:**
+
+```yaml
+name: CI Pipeline
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true  # Cancel stale PR runs
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+
+  test:
+    runs-on: ubuntu-latest
+    needs: lint
+    strategy:
+      matrix:
+        node-version: [18, 20, 22]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+      - run: npm ci
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.node-version }}
+          path: coverage/
+
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image-digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v5
+        with:
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-staging:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: staging  # Requires environment approval
+    steps:
+      - run: |
+          echo "Deploying ${{ needs.build-and-push.outputs.image-digest }}"
+```
+
+**Reusable Workflows vs Composite Actions:**
+
+| Feature | Reusable Workflow | Composite Action |
+|---------|------------------|------------------|
+| Scope | Full workflow (multiple jobs) | Single step within a job |
+| Secrets | Can receive secrets as params | Cannot access secrets directly |
+| Nesting | Cannot call other reusable workflows | Can nest up to 10 levels |
+| Location | `.github/workflows/` | `.github/actions/&lt;name>/` or separate repo |
+| Use case | "Pipeline template" | "Shared task template" |
+
+**Reusable workflow example:**
+
+```yaml
+# .github/workflows/reusable-deploy.yml
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      image-tag:
+        required: true
+        type: string
+    secrets:
+      KUBE_CONFIG:
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: azure/k8s-set-context@v3
+        with:
+          kubeconfig: ${{ secrets.KUBE_CONFIG }}
+      - run: kubectl set image deployment/app app=${{ inputs.image-tag }}
+```
+
+**Caller workflow:**
+
+```yaml
+jobs:
+  deploy-staging:
+    uses: ./.github/workflows/reusable-deploy.yml
+    with:
+      environment: staging
+      image-tag: ghcr.io/org/app:${{ github.sha }}
+    secrets:
+      KUBE_CONFIG: ${{ secrets.STAGING_KUBE_CONFIG }}
+```
+
+**Key GitHub Actions patterns:**
+- Always pin actions to a commit SHA in production: `uses: actions/checkout@a5ac7e51b41094c92402da3b24376905380afc29` (not `@v4`)
+- Use `concurrency` to cancel superseded PR runs
+- Use `permissions` at workflow level for least privilege (especially with GITHUB_TOKEN)
+- Use `environment` for deployment gates with required reviewers
+- Use GitHub Actions cache (`actions/cache`) or built-in tool caching (`cache: 'npm'`) aggressively
+- Use `if: always()` on artifact uploads so you get test reports even on failure
+
+### GitLab CI Comparison
+
+GitLab CI uses `.gitlab-ci.yml` with a slightly different model. Key differences from GitHub Actions:
+
+```yaml
+# .gitlab-ci.yml
+stages:
+  - build
+  - test
+  - security
+  - deploy
+
+variables:
+  DOCKER_IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+
+build:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  script:
+    - docker build -t $DOCKER_IMAGE .
+    - docker push $DOCKER_IMAGE
+
+unit-tests:
+  stage: test
+  needs: ["build"]  # DAG: run as soon as build finishes, don't wait for full stage
+  image: node:20
+  script:
+    - npm ci
+    - npm test
+  artifacts:
+    reports:
+      junit: test-results.xml
+    expire_in: 30 days
+
+integration-tests:
+  stage: test
+  needs: ["build"]
+  script:
+    - ./run-integration-tests.sh
+  rules:
+    - if: $CI_MERGE_REQUEST_IID  # Only on merge requests
+
+sast:
+  stage: security
+  include:
+    - template: Security/SAST.gitlab-ci.yml  # Built-in scanning
+
+deploy-production:
+  stage: deploy
+  environment:
+    name: production
+    url: https://app.example.com
+  script:
+    - kubectl set image deployment/app app=$DOCKER_IMAGE
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+  when: manual  # Manual gate
+```
+
+**GitLab-specific features:**
+- `needs:` keyword enables DAG pipelines (skip stage ordering, run jobs as soon as dependencies complete)
+- `include:` for reusable pipeline templates (local, remote, project-level, template)
+- Built-in container registry, SAST/DAST, dependency scanning, and SBOM generation
+- `rules:` for conditional job execution (replaces `only/except`)
+- Auto DevOps for zero-config pipelines
+- Parent-child pipelines for monorepo fan-out
+
+### Deployment Strategies
+
+<CompareTable
+  items={["Rolling Update", "Blue-Green", "Canary"]}
+  dimensions={["Downtime", "Rollback speed", "Infrastructure cost", "Risk profile", "Best for"]}
+  data={[
+    ["Zero downtime", "Zero downtime (instant switch)", "Zero downtime"],
+    ["Slow (must reverse rollout)", "Instant (flip traffic back)", "Instant (route traffic to stable)"],
+    ["No extra cost", "Double cost during deploy", "Small extra cost for canary pods"],
+    ["Both versions live simultaneously", "Clean separation, no mixed traffic", "Small blast radius, metric-gated"],
+    ["Default K8s deployments, low risk changes", "Stateless apps, instant rollback required", "High-traffic APIs, data migrations, ML model updates"]
+  ]}
+/>
+
+**Rolling Update** (default in Kubernetes):
+- Gradually replaces old pods with new ones
+- Controlled by `maxSurge` and `maxUnavailable`
+- Zero downtime but slow rollback (must roll forward or reverse the rolling process)
+- Risk: both versions run simultaneously during rollout
+
+```yaml
+# Kubernetes rolling update
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 0  # Never reduce capacity
+```
+
+**Blue-Green Deployment:**
+- Two identical environments (blue = current, green = new)
+- Deploy new version to green, run smoke tests, switch traffic
+- Instant rollback: just switch traffic back to blue
+- Cost: requires double infrastructure during deployment
+
+```
+Blue (v1) ← traffic    Green (v2) [deploying]
+Blue (v1)              Green (v2) ← traffic [switched]
+Blue (v1) [teardown]   Green (v2) ← traffic
+```
+
+**Canary Deployment:**
+- Route a small percentage of traffic (1-10%) to the new version
+- Monitor error rates, latency, business metrics
+- Gradually increase traffic if metrics are healthy
+- Automated analysis possible with Argo Rollouts + Prometheus
+
+```yaml
+# Argo Rollouts canary strategy
+spec:
+  strategy:
+    canary:
+      steps:
+        - setWeight: 5
+        - pause: { duration: 5m }
+        - analysis:
+            templates:
+              - templateName: error-rate
+        - setWeight: 25
+        - pause: { duration: 10m }
+        - setWeight: 75
+        - pause: { duration: 10m }
+```
+
+**Feature Flags (complementary):**
+- Decouple deployment from release
+- Deploy code to production with feature disabled
+- Enable for specific users/percentages via flag service (LaunchDarkly, Unleash, Flipt)
+- Enables trunk-based development: merge incomplete features safely
+
+### Testing Pyramid in Pipelines
+
+<Diagram
+  title="Pipeline Stage Order"
+  steps={[
+    "Lint & Static Analysis (fastest — seconds)",
+    "Unit Tests (parallel, target < 2 min)",
+    "Build & Package (create immutable artifact)",
+    "Integration Tests (DB, API contracts)",
+    "Security Scans (SAST, SCA, container)",
+    "Deploy to Staging",
+    "E2E / Smoke Tests (critical journeys only)",
+    "Deploy to Production (manual gate or auto)"
+  ]}
+/>
+
+Structure tests from fast/cheap to slow/expensive:
+
+```
+                 ┌──────────┐
+                 │  E2E     │  ← Few, slow, flaky-prone
+                ┌┤  Tests   ├┐    (Playwright, Cypress)
+               │ └──────────┘ │
+              ┌┤ Integration   ├┐  ← Moderate count
+             │ │   Tests       │ │   (API contracts, DB)
+            ┌┤ └───────────────┘ ├┐
+           │ │   Unit Tests       │ │ ← Many, fast, stable
+           │ └────────────────────┘ │   (Jest, pytest)
+           └────────────────────────┘
+```
+
+**Pipeline test strategy:**
+1. **Lint + static analysis** -- fastest feedback, catches formatting and obvious bugs
+2. **Unit tests** -- run in parallel, &lt; 2 minutes target
+3. **Integration tests** -- database, API contracts, service interactions
+4. **E2E / smoke tests** -- critical user journeys only (keep to &lt; 10 minutes)
+5. **Performance tests** -- on schedule or for release branches only
+
+**Flaky test management:**
+- Quarantine flaky tests: mark them, track them, do not let them block the pipeline
+- Use test retry with a maximum of 2 retries; if a test needs retries, it is flaky
+- Track flake rate as a metric (target: &lt; 1% of test runs are flaky)
+- Assign flaky test cleanup to a rotation; do not let the quarantine grow unbounded
+
+## Practical Applications
+
+### Security in CI/CD (DevSecOps)
+
+Modern pipelines implement defense-in-depth security scanning:
+
+**Scan types and placement:**
+
+| Scan Type | What It Finds | When to Run | Tools |
+|-----------|---------------|-------------|-------|
+| **SAST** | Code vulnerabilities (SQLi, XSS) | Every commit/PR | Semgrep, CodeQL, SonarQube |
+| **SCA** | Vulnerable dependencies | Every commit/PR | Dependabot, Snyk, Trivy |
+| **Secrets** | Leaked credentials | Pre-commit + CI | GitLeaks, TruffleHog |
+| **Container** | Image vulnerabilities | After build | Trivy, Grype, Snyk Container |
+| **DAST** | Runtime vulnerabilities | Against staging | OWASP ZAP, Burp Suite |
+| **IaC** | Misconfigurations | Every commit | Checkov, tfsec, KICS |
+| **SBOM** | Software inventory | Every release | Syft, Trivy, CycloneDX |
+
+**SLSA (Supply-chain Levels for Software Artifacts):**
+
+SLSA is a security framework with four levels of increasing build integrity:
+
+- **SLSA Level 1**: Documentation of the build process, automated builds
+- **SLSA Level 2**: Tamper-resistant build service, authenticated provenance
+- **SLSA Level 3**: Hardened build platform, non-falsifiable provenance
+- **SLSA Level 4**: Two-person review, hermetic and reproducible builds
+
+Practical implementation: use Sigstore Cosign to sign container images and generate provenance attestations. GitHub Actions has native SLSA provenance via `attest-build-provenance`.
+
+```yaml
+# Generate SLSA provenance in GitHub Actions
+- uses: actions/attest-build-provenance@v1
+  with:
+    subject-name: ghcr.io/${{ github.repository }}
+    subject-digest: ${{ steps.build.outputs.digest }}
+    push-to-registry: true
+```
+
+**Key principle: non-blocking scans.** Run security scans in parallel with tests. Use "informational" mode initially (report but do not block), then progressively enforce. A pipeline that blocks every PR on a low-severity finding will be circumvented.
+
+### Infrastructure as Code in Pipelines
+
+**Terraform pipeline pattern:**
+
+```yaml
+# Simplified Terraform CI/CD
+terraform-plan:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - uses: hashicorp/setup-terraform@v3
+    - run: terraform init
+    - run: terraform plan -out=tfplan
+    - uses: actions/upload-artifact@v4
+      with:
+        name: tfplan
+        path: tfplan
+
+terraform-apply:
+  needs: terraform-plan
+  environment: production  # Manual approval gate
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - uses: hashicorp/setup-terraform@v3
+    - uses: actions/download-artifact@v4
+      with:
+        name: tfplan
+    - run: terraform apply tfplan  # Apply the EXACT plan that was reviewed
+```
+
+Key pattern: `plan` on PR (comment the plan output for review), `apply` on merge to main with manual approval. Never auto-apply infrastructure changes without review.
+
+### ML/AI-Specific CI/CD
+
+ML pipelines extend traditional CI/CD with data and model concerns:
+
+```
+Code CI:  commit → lint → test → build → deploy
+ML CI/CD: commit → lint → test → data-validate → train → evaluate → register → deploy
+                                      │              │         │          │
+                                  schema check    metrics   MLflow    canary + monitoring
+                                  drift detect    threshold  registry  shadow mode
+```
+
+**Data validation in CI:**
+- Schema validation: column names, types, ranges (Great Expectations, Pandera)
+- Distribution drift detection: compare training data distributions against reference
+- Data integrity: no nulls in required fields, referential integrity
+
+**Model validation gates:**
+- Performance thresholds: accuracy, F1, latency must meet minimums
+- Regression testing: new model must not degrade on critical slices
+- A/B comparison: new model vs current production model on held-out set
+- Bias/fairness checks: performance across demographic groups
+
+**ML pipeline tools:**
+- **DVC** (Data Version Control): version datasets and models alongside code in Git. `dvc repro` rebuilds only changed pipeline stages.
+- **MLflow**: experiment tracking (parameters, metrics, artifacts), model registry (staging/production stages), model serving
+- **CML** (Continuous Machine Learning): GitHub/GitLab native ML CI -- posts training metrics and plots as PR comments
+
+```yaml
+# DVC + CML in GitHub Actions
+name: ML Pipeline
+on: pull_request
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: iterative/setup-dvc@v1
+      - uses: iterative/setup-cml@v1
+      - run: |
+          dvc repro                    # Reproduce pipeline
+          echo "## Model Metrics" >> report.md
+          dvc metrics show --md >> report.md
+          dvc plots diff --show-vega >> report.md
+          cml comment create report.md  # Post metrics to PR
+        env:
+          REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
+
+### Monorepo CI/CD Strategies
+
+With monorepos, the fundamental challenge is: how do you avoid running every pipeline for every change?
+
+**Affected detection approaches:**
+
+1. **Path filtering** (simple, brittle):
+```yaml
+# GitHub Actions path filter
+on:
+  push:
+    paths:
+      - 'packages/api/**'
+      - 'packages/shared/**'
+```
+
+2. **Nx affected** (graph-aware):
+```bash
+# Only test projects affected by changes since main
+npx nx affected -t test --base=origin/main --head=HEAD
+```
+
+3. **Turborepo filter** (package-aware):
+```bash
+# Run build for changed packages and their dependents
+npx turbo run build --filter='...[origin/main]'
+```
+
+**Key monorepo patterns:**
+- **Remote caching** (Nx Cloud, Turborepo Remote Cache, Gradle Build Cache): share build artifacts across team members and CI runs. If someone already built package X with the same inputs, reuse the output.
+- **Affected-only execution**: the biggest optimization lever. Running 4 packages instead of 45 beats any caching trick.
+- **Boundary enforcement**: lint rules that prevent packages from importing outside their declared dependencies (Nx module boundaries, ESLint import restrictions).
+- **Separate workflows per domain**: API changes trigger API pipeline, frontend changes trigger frontend pipeline, shared library changes trigger both.
+
+### Cost Optimization
+
+CI/CD compute costs can grow quickly. Key strategies:
+
+- **Caching aggressively**: dependency caches (npm, pip, Maven), Docker layer caches, build output caches. A warm cache can cut build time by 60-80%.
+- **Self-hosted runners**: for high-volume repos, self-hosted runners on spot instances can be 3-5x cheaper than GitHub-hosted runners.
+- **Concurrency control**: cancel in-progress runs when a new commit arrives on the same PR.
+- **Selective execution**: path filters, affected detection, skip CI for docs-only changes.
+- **Right-sizing runners**: do not use a large runner for a lint job. Use `runs-on: ubuntu-latest` for light tasks, large runners only for builds.
+- **Scheduled expensive jobs**: run performance tests, full E2E suites, and security scans nightly or on release branches rather than every commit.
+
+## Key Trade-offs
+
+### DORA Metrics -- Measuring Pipeline Effectiveness
+
+<Quiz question="Your team deploys once per week, lead time is 3 days, and MTTR is 4 hours. What DORA performance band are you in?">
+  <Option>Elite — these metrics all meet elite thresholds</Option>
+  <Option>High — deployment frequency is high, others are acceptable</Option>
+  <Option correct>Medium — weekly deploys and 3-day lead time fall in the medium band</Option>
+  <Option>Low — MTTR of 4 hours disqualifies you from high or elite</Option>
+</Quiz>
+
+DORA (DevOps Research and Assessment) defines four key metrics that correlate with organizational performance:
+
+| Metric | Elite | High | Medium | Low |
+|--------|-------|------|--------|-----|
+| **Deployment Frequency** | Multiple/day | Weekly-monthly | Monthly-biannually | &lt; 1/6 months |
+| **Lead Time for Changes** | &lt; 1 hour | 1 day - 1 week | 1-6 months | > 6 months |
+| **Change Failure Rate** | 0-15% | 16-30% | 16-30% | > 30% |
+| **Time to Restore** | &lt; 1 hour | &lt; 1 day | 1 day - 1 week | > 6 months |
+
+A fifth metric, **reliability**, was added to capture operational performance.
+
+**How to improve each metric:**
+- Deployment Frequency: automate deployment, reduce batch sizes, use feature flags
+- Lead Time: parallelize pipeline stages, cache aggressively, reduce approval bottlenecks
+- Change Failure Rate: improve test coverage, add canary deployments, review automation
+- Time to Restore: automated rollback, feature flags for instant disable, runbook automation
+
+### When to Use What
+
+| Situation | Recommendation |
+|-----------|---------------|
+| Small team, single repo | GitHub Actions with path filters |
+| Large monorepo (JS/TS) | Nx or Turborepo + remote caching |
+| Polyglot monorepo | Nx (better multi-language support) or Bazel |
+| Regulated environment | CD (delivery) with manual gates, SLSA Level 3+ |
+| High-velocity startup | CD (deployment) with feature flags + canary |
+| ML/AI workloads | DVC + CML for data/model CI, separate GPU pipeline for training |
+| Multi-cloud | Terraform/Pulumi in pipeline, environment abstraction |
+
+### Common Anti-Patterns
+
+1. **Snowflake pipelines**: every repo has a unique, hand-crafted pipeline. Use reusable workflows/templates.
+2. **Secret sprawl**: secrets duplicated across repos/environments without rotation. Use a secrets manager (Vault, AWS Secrets Manager) with dynamic credentials.
+3. **No artifact promotion**: rebuilding for each environment. Build once, promote the artifact.
+4. **Ignoring flaky tests**: disabling tests instead of fixing them erodes confidence in the pipeline.
+5. **Deploy on Friday**: cultural anti-pattern. If your pipeline is good enough, any day should be safe. If Friday feels risky, your pipeline has gaps.
+6. **Mega-pipelines**: 45-minute pipelines that block everything. Parallelize, cache, and split.
+7. **Manual steps in "automated" pipelines**: if you need to SSH into a server during deployment, it is not CI/CD.
+8. **No observability**: if you cannot answer "how long do deployments take?" and "what percentage fail?", you are flying blind.
+
+## Further Reading
+
+- [GitHub Actions Documentation](https://docs.github.com/en/actions) -- official reference for workflow syntax, contexts, and expressions
+- [GitLab CI/CD Documentation](https://docs.gitlab.com/ee/ci/) -- comprehensive guide to GitLab pipelines
+- [DORA Metrics Guide](https://dora.dev/guides/dora-metrics/) -- original research on software delivery performance
+- [SLSA Framework](https://slsa.dev/) -- supply chain security levels and requirements
+- [OWASP CI/CD Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html) -- top 10 CI/CD security risks
+- [DVC for ML CI/CD](https://dvc.org/doc/use-cases/ci-cd-for-machine-learning) -- data versioning and ML pipeline reproducibility
+- [Argo Rollouts](https://argoproj.github.io/argo-rollouts/) -- progressive delivery for Kubernetes
+- [Accelerate (book)](https://itrevolution.com/product/accelerate/) -- the research behind DORA metrics
+
+## Cheatsheet
+
+**CI vs CD vs CD:**
+- CI = merge frequently + automated build/test
+- CD (delivery) = always deployable + manual gate
+- CD (deployment) = auto-deploy every passing commit
+
+**Pipeline stages (typical order):**
+`lint → unit test → build → integration test → security scan → package → deploy staging → deploy prod`
+
+**GitHub Actions essentials:**
+- `on: push/pull_request/schedule/workflow_dispatch`
+- `needs:` for job dependencies
+- `strategy.matrix:` for fan-out
+- `concurrency:` to cancel stale runs
+- `environment:` for deployment gates
+- Pin actions to SHA in production
+
+**Deployment strategies:**
+- Rolling: gradual replacement, zero downtime, slow rollback
+- Blue-Green: instant switch, instant rollback, double cost
+- Canary: gradual traffic shift, metric-driven promotion
+- Feature flags: decouple deploy from release
+
+**Security scanning order:**
+`secrets (pre-commit) → SAST + SCA (PR) → container scan (post-build) → DAST (staging) → SBOM (release)`
+
+**DORA metrics (Elite targets):**
+- Deploy frequency: multiple per day
+- Lead time: &lt; 1 hour
+- Change failure rate: &lt; 15%
+- MTTR: &lt; 1 hour
+
+**Monorepo optimization:**
+- `nx affected -t test` or `turbo run test --filter='...[main]'`
+- Remote caching = share build outputs across team
+- Affected detection > caching in impact
+
+**ML pipeline additions:**
+- Data validation (schema + drift) before training
+- Model performance gates (thresholds, regression tests)
+- DVC for data/model versioning, MLflow for experiment tracking, CML for PR reporting
+
+**Cost levers:**
+- Cache everything (dependencies, Docker layers, build outputs)
+- Cancel superseded runs (`concurrency.cancel-in-progress: true`)
+- Self-hosted runners on spot instances for high-volume repos
+- Path filters / affected detection for selective execution

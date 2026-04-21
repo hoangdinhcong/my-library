@@ -1,0 +1,94 @@
+---
+title: "Public Speaking & Technical Presentations — Interactive Lesson"
+topic: "public-speaking-technical-presentations"
+domain: "career"
+---
+
+# Public Speaking for Engineers
+
+Interactive exercises on talk structure, slide design, delivery, Q&A handling, and live demos.
+
+---
+
+## Exercise 1: Pyramid vs. Story Arc
+
+<Quiz question="You are giving a 15-minute architecture decision review to your engineering manager and tech lead. They need to approve a move from REST to GraphQL. Which structure should you use?">
+  <Option>Journey Arc -- take them through your research process chronologically</Option>
+  <Option correct>Pyramid -- open with the recommendation, then three supporting arguments, then evidence in an appendix</Option>
+  <Option>Problem-Solution Arc -- start by describing every pain point with REST at length</Option>
+  <Option>No predetermined structure -- read the room and improvise</Option>
+</Quiz>
+
+<WhyPrompt
+  question="Why does the Pyramid Principle feel unnatural to engineers?"
+  answer="Engineers are trained to show their work: data first, reasoning next, conclusion last. This signals rigor to other engineers. But for stakeholders and decision-makers, starting with the conclusion is a gift -- it lets them follow the supporting evidence with the answer already in mind, and ask targeted questions rather than waiting to see where you are going."
+/>
+
+---
+
+## Exercise 2: Audience Calibration
+
+<Quiz question="You need to present a Kafka migration to three audiences in the same week: the platform team, the CTO, and a conference audience. For the CTO presentation, what should lead your first slide?">
+  <Option>The throughput benchmarks comparing Kafka vs. RabbitMQ at 200K msgs/sec</Option>
+  <Option>A technical diagram of your proposed event streaming architecture</Option>
+  <Option correct>The business outcome: cost savings, risk reduction, and delivery timeline</Option>
+  <Option>An explanation of what Kafka is and how it differs from a message queue</Option>
+</Quiz>
+
+<Scenario
+  title="Mixed Audience Surprise"
+  context="You prepared a deep technical talk for engineers. Five minutes before your architecture review, the VP of Product joins unexpectedly. Your first slide is a detailed sequence diagram with 12 components."
+>
+  <Decision>Keep your original plan -- the VP can ask questions if confused</Decision>
+  <Outcome>The VP checks their phone within 3 minutes and leaves early. The approval decision gets delayed because the person with budget authority never understood the business case.</Outcome>
+
+  <Decision>Open with a 60-second executive summary: recommendation, business impact, and the one risk you need their help mitigating -- then proceed with the technical content</Decision>
+  <Outcome>The VP nods, asks one clarifying question about cost, and gives verbal approval before leaving at the 10-minute mark. The technical discussion continues productively with the engineering team.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 3: Slide Design Principles
+
+<Quiz question="A colleague's slide headline reads: 'A Summary of the Performance Optimization Work Completed by the Infrastructure Team During the Third Quarter of the Current Fiscal Year.' What is the best rewrite?">
+  <Option correct>Q3: Infra cut P99 latency by 60%</Option>
+  <Option>Infrastructure Team Performance Optimization -- Q3 Fiscal Year Summary Report</Option>
+  <Option>We did a lot of performance work this quarter and saw good results</Option>
+  <Option>Performance improvements were made by infrastructure during Q3</Option>
+</Quiz>
+
+<WhyPrompt
+  question="Why is 'white space is a feature' counterintuitive for many engineers?"
+  answer="Engineers default to maximizing information density -- fitting more on a slide feels like more value. But audiences process presentations in real time. A sparse slide with one clear point is absorbed in seconds and lets the speaker's voice carry the nuance. A dense slide forces the audience to choose between reading and listening -- they usually read, and they fall behind the speaker."
+/>
+
+---
+
+## Exercise 4: Q&A Under Pressure
+
+<Scenario
+  title="The Hostile Question"
+  context="You just finished a 20-minute conference talk on feature flags. An audience member raises their hand aggressively: 'This is all great in theory, but feature flags are a maintenance nightmare. We tried this and it nearly killed our team. Why are you recommending something so irresponsible?'"
+>
+  <Decision>Defend your approach immediately: cite your own positive results and explain they must have implemented it incorrectly</Decision>
+  <Outcome>The exchange escalates. The audience perceives you as dismissive. Several people nod in agreement with the questioner. Your credibility with the room drops.</Outcome>
+
+  <Decision>Pause 3 seconds. Then: "That is a real and valid concern -- flag debt is one of the most common failure modes. In our implementation, we added a mandatory TTL and a cleanup gate to every PR that introduces a flag. Happy to share that pattern after the session."</Decision>
+  <Outcome>The audience sees you acknowledge the risk without backing down from your recommendation. The questioner's tone softens. Three people approach you afterward asking for the cleanup pattern. Your authority on the topic increases.</Outcome>
+</Scenario>
+
+<Quiz question="During Q&A, someone asks a question you genuinely do not know the answer to. What is the best response?">
+  <Option>Give your best guess confidently -- showing uncertainty undermines your credibility as a speaker</Option>
+  <Option>Redirect immediately: 'That is outside the scope of this talk, let us move on'</Option>
+  <Option correct>Say 'I do not know, but my hypothesis is X -- I will test it and follow up with you after the session'</Option>
+  <Option>Ask the audience if anyone knows the answer to buy time</Option>
+</Quiz>
+
+---
+
+## Exercise 5: Teach-Back
+
+<TeachBack
+  concept="The PREP Framework for Q&A"
+  referenceAnswer="PREP stands for: Pause (take 2-3 seconds before answering -- signals thoughtfulness, not weakness), Restate (repeat or paraphrase the question -- confirms understanding, gives context to the full audience, buys thinking time), Evidence (answer with a concrete example, data point, or direct experience), Pivot (if the question is off-topic, hostile, or unanswerable in the moment, acknowledge and redirect: 'Great question -- let us discuss offline. The key point here is...'). The framework works equally well for friendly questions and hostile ones."
+/>

@@ -1,0 +1,104 @@
+---
+title: "Chaos Engineering & Resilience Testing - Interactive Lesson"
+topic: "chaos-engineering-resilience-testing"
+domain: "devops"
+---
+
+## Exercise 1: The Steady-State Hypothesis
+
+<Quiz question="Which of the following is a valid steady-state hypothesis for chaos engineering?">
+  <Option>The payment service is running and healthy</Option>
+  <Option correct>Request p99 latency &lt; 200ms and error rate &lt; 0.1% over 5 minutes</Option>
+  <Option>All Kubernetes pods are in the Running state</Option>
+  <Option>The database connection pool is not exhausted</Option>
+</Quiz>
+
+<WhyPrompt
+  question="Why can't 'the service is up' serve as a steady-state hypothesis?"
+  answer="'The service is up' is a binary, internal state check — it tells you nothing about user-facing behavior. A steady-state hypothesis must be measurable and output-focused: latency, error rate, throughput. You need numbers you can compare before and after fault injection to know whether resilience held."
+/>
+
+## Exercise 2: Blast Radius Safety
+
+<Quiz question="Your team wants to run a pod-kill experiment in production for the first time. What is the safest progression order?">
+  <Option>Production (single AZ) → Production (multi-AZ) → Staging (multi-pod)</Option>
+  <Option correct>Staging (single pod) → Staging (multi-pod) → Production (canary 1%) → Production (single AZ)</Option>
+  <Option>Production (canary) → Staging (single pod) → Production (single AZ)</Option>
+  <Option>Skip staging — production traffic is required for realistic results from day one</Option>
+</Quiz>
+
+## Exercise 3: Choosing the Right Fault Type
+
+<Scenario
+  title="Database Failover Scenario"
+  context="Your e-commerce platform runs on Kubernetes with a PostgreSQL primary/replica setup. Your SRE team suspects the application does not correctly handle a primary database failover — sessions may be dropped and in-flight transactions lost. You want to validate this before a real outage. Which fault category and experiment best fits this validation?"
+>
+  <Decision label="Infrastructure fault — kill the primary DB pod">
+    <Outcome type="partial">
+      Partially correct. Killing the primary pod does trigger failover. However, labeling this as purely 'infrastructure' misses the point — you're testing state consistency and application-level fallback behavior (reconnect logic, transaction retry). The key thing to observe is data consistency and client behavior, not just whether the pod restarts.
+    </Outcome>
+  </Decision>
+  <Decision label="State fault — simulate database failover and observe data consistency + client reconnect behavior">
+    <Outcome type="success">
+      Correct. This is a state fault experiment. You're validating that: (1) the application reconnects to the new primary, (2) in-flight transactions handle the disruption gracefully, (3) no data inconsistency results. Use Chaos Mesh's `DNSChaos` or direct pod termination, but measure state-level outcomes.
+    </Outcome>
+  </Decision>
+  <Decision label="Network fault — inject 5000ms latency to the database">
+    <Outcome type="wrong">
+      This tests timeout and circuit breaker behavior, not failover. High latency will cause different failure modes than a hard failover. If your goal is specifically failover validation, this is the wrong fault type — though it is a useful separate experiment.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Tool Selection
+
+<Quiz question="You are building a Kubernetes-native chaos pipeline that runs as part of CI/CD and needs to integrate with GitHub Actions. Which tool is best suited?">
+  <Option>Gremlin — best safety controls</Option>
+  <Option>Chaos Monkey — the original tool, battle-tested</Option>
+  <Option correct>Chaos Toolkit — open-source CLI, declarative experiments, direct CI/CD integration</Option>
+  <Option>Azure Chaos Studio — native cloud integration</Option>
+</Quiz>
+
+<WhyPrompt
+  question="When would you choose Chaos Mesh over Chaos Toolkit for CI/CD integration?"
+  answer="Choose Chaos Mesh when your team already operates Kubernetes heavily and wants experiment definitions as K8s CRDs (infrastructure-as-code style, GitOps friendly). Chaos Toolkit is better for multi-cloud pipelines or when you need a CLI-first approach without K8s CRD overhead. Chaos Mesh is richer for Kubernetes-native fault types (IOChaos, TimeChaos, StressChaos) but requires running the Chaos Mesh operator in the cluster."
+/>
+
+## Exercise 5: Experiment Lifecycle Ordering
+
+<Quiz question="After measuring steady state and injecting a pod-kill fault, what is the correct next step in the experiment lifecycle?">
+  <Option>Immediately roll back the fault and document findings</Option>
+  <Option correct>Observe and measure whether steady-state metrics still hold during the fault</Option>
+  <Option>Increase blast radius to validate at wider scope</Option>
+  <Option>Run the experiment again without the steady-state baseline</Option>
+</Quiz>
+
+## Exercise 6: Chaos Engineering Readiness
+
+<Scenario
+  title="Should We Start Chaos Engineering?"
+  context="Your startup runs a monolithic Rails app on a single EC2 instance with no monitoring beyond basic CPU/memory alerts. The CTO wants to start chaos engineering to 'build resilience'. As the lead engineer, how do you respond?"
+>
+  <Decision label="Start with pod-kill experiments in production immediately">
+    <Outcome type="wrong">
+      This will cause downtime with no insight. You have no monitoring to observe what happens, no redundancy to absorb the fault, and no runbooks to recover. You would just be causing a real outage.
+    </Outcome>
+  </Decision>
+  <Decision label="Decline entirely — chaos engineering is not for monoliths">
+    <Outcome type="partial">
+      Mostly correct reasoning, but the framing is too absolute. The real answer is: fix prerequisites first. A monolithic app on a single instance has no redundancy to validate — chaos experiments would simply confirm it fails. The path forward is: add observability, add redundancy, then introduce chaos.
+    </Outcome>
+  </Decision>
+  <Decision label="Fix prerequisites first: add observability and redundancy, then introduce chaos in staging">
+    <Outcome type="success">
+      Correct. The chaos engineering readiness checklist requires: (1) observability to see what happens, (2) redundancy to absorb faults, (3) incident response processes. Without these, experiments just cause uncontrolled outages. Present this as a maturity roadmap: Level 0 → Level 1 is adding monitoring and basic HA, then chaos engineering becomes meaningful.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Teach-Back: The Five Principles
+
+<TeachBack
+  concept="The Five Principles of Chaos Engineering"
+  referenceAnswer="The five principles from principlesofchaos.org are: (1) Build a hypothesis around steady-state behavior — focus on measurable outputs like latency, error rate, and throughput, not internal system states. (2) Vary real-world events — simulate realistic failures prioritized by frequency and business impact. (3) Run experiments in production — staging cannot replicate real traffic patterns or configuration drift. (4) Automate experiments to run continuously — manual one-offs do not scale; chaos must be part of operational rhythm. (5) Minimize blast radius — start small, contain the scope, always have a kill switch ready."
+/>

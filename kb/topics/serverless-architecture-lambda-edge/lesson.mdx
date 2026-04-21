@@ -1,0 +1,85 @@
+---
+title: "Serverless Architecture — Interactive Lesson"
+topic: "serverless-architecture-lambda-edge"
+domain: "devops"
+---
+
+## Exercise 1: Execution Model Fundamentals
+
+<Quiz question="What is the primary reason V8-isolate platforms (Cloudflare Workers) have effectively zero cold starts compared to AWS Lambda?">
+  <Option>They pre-warm all functions in advance using provisioned concurrency</Option>
+  <Option>They cache function code in CDN edge nodes</Option>
+  <Option correct>Many isolates share a single running process — no VM boot is required, so startup is just object creation inside an already-running V8 engine</Option>
+  <Option>They only support JavaScript, which has faster startup than other runtimes</Option>
+</Quiz>
+
+## Exercise 2: Cold Start Root Cause
+
+<Quiz question="A developer moves their Lambda init code (DB connection setup, SDK initialization) from outside the handler into the handler function itself. What is the effect?">
+  <Option correct>Cold start duration is unchanged but warm starts become significantly slower since init code runs on every invocation instead of once per container lifecycle</Option>
+  <Option>Cold starts become faster because the platform defers initialization</Option>
+  <Option>Warm starts are unaffected — the platform caches function-level state automatically</Option>
+  <Option>Both cold and warm starts improve because the function package is smaller</Option>
+</Quiz>
+
+## Exercise 3: Platform Selection Decision
+
+<Scenario
+  title="Edge vs Lambda Selection"
+  context="You are architecting an authentication service that validates JWTs on every API request. The service must respond in under 20ms at P99 globally. It only needs to verify cryptographic signatures — no database calls required. Expected traffic: 500M requests/month."
+>
+  <Decision option="AWS Lambda with Provisioned Concurrency">
+    <Outcome type="wrong">
+      Even with provisioned concurrency, Lambda runs in 30 AWS regions. Users in Southeast Asia or South America will still experience 80–150ms network latency to the nearest region. Provisioned concurrency eliminates cold starts but cannot overcome geographic distance. Cost: ~$10K/month for PC + $100 compute.
+    </Outcome>
+  </Decision>
+  <Decision option="Cloudflare Workers">
+    <Outcome type="correct">
+      Workers run at 300+ PoPs — users hit an edge node within 10–30ms globally. JWT verification (pure computation, no I/O) completes in &lt;1ms of CPU time. Zero cold starts. Cost at 500M req/month: ~$250. This is the correct choice when the workload is stateless, computation-only, and requires consistent global latency.
+    </Outcome>
+  </Decision>
+  <Decision option="ECS Fargate with ALB">
+    <Outcome type="wrong">
+      Fargate runs in specific regions, not at the edge. A single-region deployment would fail the 20ms P99 globally requirement. Multi-region Fargate with Route 53 latency routing could work but at dramatically higher cost and operational complexity for a stateless crypto operation.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Cost Crossover Analysis
+
+<Quiz question="Your Lambda function processes 200M requests/month, each running for 300ms with 512MB memory allocated. Based on utilization economics, what should you investigate?">
+  <Option>Nothing — Lambda is always cheaper than containers for high-volume APIs</Option>
+  <Option>Reducing memory to 128MB to cut costs by 75%</Option>
+  <Option correct>Run a cost comparison against Fargate — at this volume Lambda compute costs roughly $500/month while 2x always-on Fargate tasks (~$140/month) plus ALB may be significantly cheaper, indicating containers could win</Option>
+  <Option>Adding SnapStart to reduce INIT billing costs</Option>
+</Quiz>
+
+## Exercise 5: Orchestration Anti-Pattern
+
+<Scenario
+  title="Fixing Lambda Orchestration Anti-Pattern"
+  context="Your team has built an order processing system. A primary Lambda function calls 6 downstream Lambdas in sequence: validate → reserve-inventory → charge-payment → create-shipment → send-email → update-analytics. If any step fails, the orchestrator Lambda catches the error and tries to compensate manually. The system runs over 15 minutes on complex orders and has intermittent partial failures that are hard to debug."
+>
+  <Decision option="Add retry logic and error handling inside the orchestrator Lambda">
+    <Outcome type="wrong">
+      This deepens the anti-pattern. Lambda-as-orchestrator means you pay for idle wait time (orchestrator Lambda is running while waiting for downstream calls), have no built-in saga/compensation support, and hit the 15-minute limit. Complex retry logic in application code is fragile and hard to observe.
+    </Outcome>
+  </Decision>
+  <Decision option="Migrate to AWS Step Functions Standard Workflow">
+    <Outcome type="correct">
+      Step Functions solves every problem here: (1) No orchestrator Lambda sitting idle — the state machine waits with zero compute cost; (2) Built-in retry policies, error catchers, and compensation branches per state; (3) Up to 1-year execution — no timeout risk; (4) Full audit trail in execution history for debugging; (5) Direct service integrations eliminate Lambda glue code for DynamoDB, SQS, and SNS steps.
+    </Outcome>
+  </Decision>
+  <Decision option="Convert to a single monolithic Lambda function">
+    <Outcome type="wrong">
+      A monolith in Lambda still hits the 15-minute limit, loses independent scaling per step, and makes partial failure handling harder since you cannot checkpoint mid-execution. This trades one set of problems for another.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Vendor Lock-in Mitigation
+
+<TeachBack
+  concept="Hexagonal Architecture for Serverless Lock-in Mitigation"
+  referenceAnswer="Hexagonal architecture (ports and adapters) separates business logic from infrastructure concerns. The core domain (pure functions, business rules) has no knowledge of Lambda, DynamoDB, or AWS-specific APIs. Platform-specific adapters implement abstract ports: an HTTP adapter handles Lambda's event/context format; a storage adapter wraps DynamoDB. To migrate providers, you write new adapters without touching business logic. In practice: put all Lambda handler code in thin adapter files; keep all business logic in plain modules importable anywhere; avoid AWS SDK calls in your domain layer. Acceptance test: your business logic unit tests should run without any AWS mocking."
+/>

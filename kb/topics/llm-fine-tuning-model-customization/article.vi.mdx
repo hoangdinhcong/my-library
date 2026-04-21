@@ -1,0 +1,723 @@
+---
+title: "LLM Fine-Tuning & Model Customization"
+domain: "ai-engineering"
+tags: [fine-tuning, llm, lora, qlora, model-training, ai-engineering, alignment, dpo, rlhf, quantization, deployment]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://arxiv.org/abs/2106.09685"
+  - "https://arxiv.org/abs/2305.18290"
+  - "https://arxiv.org/abs/2501.12948"
+  - "https://arxiv.org/abs/2503.14476"
+  - "https://arxiv.org/html/2510.00206v1"
+  - "https://magazine.sebastianraschka.com/p/practical-tips-for-finetuning-llms"
+  - "https://magazine.sebastianraschka.com/p/the-state-of-llm-reasoning-model-training"
+  - "https://www.philschmid.de/rl-with-llms-in-2025-dpo"
+  - "https://llm-stats.com/blog/research/post-training-techniques-2026"
+  - "https://docs.vllm.ai/en/latest/features/quantization/"
+  - "https://lightning.ai/pages/community/lora-insights/"
+  - "https://dev.to/ultraduneai/eval-003-fine-tuning-in-2026-axolotl-vs-unsloth-vs-trl-vs-llama-factory-2ohg"
+  - "https://modal.com/blog/fine-tuning-llms"
+  - "https://blogs.nvidia.com/blog/rtx-ai-garage-fine-tuning-unsloth-dgx-spark/"
+  - "https://unslothai.substack.com/p/unsloth-2026-update-faster-moe"
+  - "https://umesh-malik.com/blog/rag-vs-fine-tuning-llms-2026"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "vector-databases-embeddings"
+  - "mlops-model-deployment-pipelines"
+  - "llm-evaluation-testing-strategies"
+  - "transformer-architecture-attention-mechanisms"
+  - "synthetic-data-generation-llm-training"
+  - "ai-image-generation-diffusion-models"
+status: "draft"
+---
+
+## Tổng quan
+
+Tuỳ chỉnh model là phổ kỹ thuật để làm LLM thực hiện điều bạn cần. Là kỹ sư AI, bạn đã biết prompting và RAG -- fine-tuning là đòn bẩy tiếp theo khi những cái đó không đủ. Mô hình tư duy chính: **prompting thay đổi những gì model thấy ngay lúc này, RAG thay đổi dữ kiện model có thể truy cập, và fine-tuning thay đổi cách model hành xử mỗi lần**. Fine-tuning nhúng tri thức, phong cách, pattern suy luận, hoặc chuyên môn domain vào trọng số model thông qua cập nhật gradient trên dữ liệu của bạn. Nó đắt hơn và ít linh hoạt hơn prompting, nhưng tạo ra model nhanh hơn khi inference (không cần system prompt dài), nhất quán hơn trong hành vi, và có khả năng học pattern không thể mô tả bằng chỉ dẫn.
+
+Phổ tuỳ chỉnh, từ can thiệp nhẹ đến nặng nhất, là: **zero-shot prompting -> few-shot prompting -> prompt engineering với system prompt -> RAG (retrieval-augmented generation) -> fine-tuning (LoRA/QLoRA) -> full fine-tuning -> continued pre-training -> training từ đầu**. Mỗi bước tiến lên nấc thang tốn kém hơn, mất thời gian hơn, và đòi hỏi nhiều dữ liệu hơn -- nhưng mở khoá khả năng bước trước không đạt được. Đồng thuận 2025-2026 là hầu hết team production nên bắt đầu từ phía trái và di chuyển sang phải chỉ khi gặp hạn chế đo lường được. Pattern kết hợp -- RAG cho dữ kiện động, fine-tuning cho hành vi và phong cách -- là kiến trúc production chủ đạo cho ứng dụng đặc thù domain.
+
+Đối với kỹ sư AI xây dựng sản phẩm, câu hỏi thực tế không bao giờ là "mình có nên fine-tune?" mà là "fine-tuning có giải quyết vấn đề mà cách tiếp cận rẻ hơn không giải quyết được?" Ghi chú này cho bạn chiều sâu kỹ thuật để trả lời câu hỏi đó, thực hiện fine-tuning khi đó là lựa chọn đúng, và triển khai model fine-tuned lên production. Nó kết nối trực tiếp với kiến thức hiện có về [RAG](../rag-retrieval-augmented-generation/note.md) (xử lý truy xuất tri thức động), [prompt engineering](../prompt-engineering-llm-optimization/note.md) (tuyến tuỳ chỉnh đầu tiên), và [AI agent](../ai-agents-agentic-workflows/note.md) (có thể dùng model fine-tuned làm engine suy luận).
+
+<Quiz question="App của bạn cần trả lời câu hỏi về danh mục sản phẩm nội bộ của công ty, được cập nhật hàng tuần. Phương pháp nào phù hợp nhất?">
+  <Option>Fine-tune model 7B trên dữ liệu danh mục</Option>
+  <Option correct>Dùng RAG để truy xuất từ danh mục trực tiếp khi có query</Option>
+  <Option>Dùng few-shot prompting với 10 ví dụ danh mục</Option>
+  <Option>Continued pre-training trên tài liệu danh mục</Option>
+</Quiz>
+
+## Khái niệm Cốt lõi
+
+### Transfer Learning và Mô hình Pre-training/Fine-tuning
+
+LLM hiện đại học hiểu ngôn ngữ tổng quát trong quá trình pre-training trên hàng nghìn tỷ token. Fine-tuning tận dụng nền tảng này bằng cách cập nhật trọng số trên dataset nhỏ hơn nhiều, đặc thù cho task. Model chuyển giao khả năng tổng quát (ngữ pháp, suy luận, tri thức thế giới) sang domain cụ thể của bạn. Đây là lý do fine-tuning hoạt động với lượng dữ liệu ít đến ngạc nhiên -- bạn không dạy model ngôn ngữ từ đầu, bạn đang hướng nó về trường hợp sử dụng cụ thể.
+
+**Insight chính**: Pre-training dạy model *ngôn ngữ là gì*. Fine-tuning dạy nó *bạn muốn nó làm gì*.
+
+<WhyPrompt question="Tại sao fine-tuning lại hoạt động với ít dữ liệu hơn so với training từ đầu?" answer="Vì model đã học cấu trúc ngôn ngữ, ngữ nghĩa, và tri thức thế giới từ hàng nghìn tỷ token trong pre-training. Fine-tuning chỉ cần điều chỉnh hành vi đã được thiết lập sẵn đó -- giống như một chuyên gia đã giỏi kỹ năng tổng quát học thêm kỹ năng chuyên biệt, thay vì một người mới học từ đầu." />
+
+### Quên Thảm khốc (Catastrophic Forgetting)
+
+Khi fine-tune quá mạnh, model có thể mất khả năng đã học trước đó. Fine-tuning trên dữ liệu y khoa có thể làm giảm khả năng viết code của model. Chiến lược giảm thiểu:
+
+- **Learning rate thấp** (1e-5 đến 5e-5 cho full fine-tuning, 1e-4 đến 3e-4 cho LoRA)
+- **Phương pháp parameter-efficient** (LoRA) đóng băng hầu hết trọng số
+- **Trộn dữ liệu** -- bao gồm dữ liệu đa năng bên cạnh dữ liệu đặc thù domain
+- **Early stopping** dựa trên validation loss trên benchmark tổng quát held-out
+
+### Kiến thức Cơ bản về Training cho Bối cảnh LLM
+
+- **Learning rate**: Siêu tham số quan trọng nhất. Quá cao = quên thảm khốc, quá thấp = lãng phí compute. Dùng cosine scheduling với warmup (5-10% bước).
+- **Epoch**: Số lần đi qua toàn bộ dữ liệu training. Cho LLM fine-tuning, 1-3 epoch là điển hình. Hơn 5 epoch hầu như luôn gây overfitting.
+- **Batch size**: Ảnh hưởng tính ổn định và tốc độ training. Effective batch size = micro_batch_size * gradient_accumulation_steps * num_gpus. Batch lớn hơn = gradient mượt mà hơn nhưng tốn VRAM hơn.
+- **Đường cong loss**: Training loss nên giảm mượt mà. Theo dõi validation loss -- nếu nó bắt đầu tăng trong khi training loss giảm, bạn đang overfitting.
+
+### Framework Quyết định Tuỳ chỉnh
+
+<CompareTable
+  items={["Prompt Engineering", "Few-shot Prompting", "RAG", "Fine-tuning (LoRA)", "Full Fine-tuning", "Continued Pre-training"]}
+  dimensions={["Khi nào dùng", "Dữ liệu cần", "Chi phí", "Thời gian"]}
+  data={[
+    ["Nỗ lực đầu tiên cho mọi task", "0 ví dụ", "Giờ", "Phút"],
+    ["Cần format/phong cách nhất quán", "3-10 ví dụ", "Giờ", "Phút"],
+    ["Cần tri thức động/độc quyền", "Cơ sở tri thức", "$70-1000/tháng", "Ngày"],
+    ["Cần hành vi/phong cách/chuyên môn domain nhất quán", "100-10,000 ví dụ", "$50-3,000", "Giờ-ngày"],
+    ["Chất lượng tối đa, ngân sách lớn", "10,000+ ví dụ", "$3,000-50,000", "Ngày-tuần"],
+    ["Cần hiểu ngôn ngữ domain sâu", "Hàng triệu token", "$50,000+", "Tuần"]
+  ]}
+/>
+
+**Khi fine-tuning LÀ lựa chọn đúng:**
+- Bạn cần format/phong cách output cụ thể mà prompting không thể tạo ra đáng tin cậy
+- Bạn cần giảm latency bằng cách loại bỏ system prompt dài và few-shot example
+- Bạn cần giảm chi phí bằng model nhỏ hơn đạt chất lượng model lớn hơn trên task của bạn
+- Bạn cần model học pattern suy luận đặc thù domain (phân tích pháp lý, mã y khoa)
+- Bạn cần căn chỉnh hành vi model với chính sách cụ thể (kiểm duyệt nội dung, giọng thương hiệu)
+
+**Khi fine-tuning KHÔNG phải lựa chọn đúng:**
+- Bạn cần model biết dữ kiện mới (dùng RAG)
+- Bạn có thể giải quyết bằng prompting tốt hơn (thử mạnh hơn trước)
+- Dữ liệu thay đổi thường xuyên (tri thức fine-tuned bị đóng băng tại thời điểm training)
+- Bạn có ít hơn 50 ví dụ chất lượng cao
+- Bạn đang cố thêm tri thức thế giới rộng (dùng RAG hoặc base model lớn hơn)
+
+## Cách Hoạt động
+
+### Phương pháp Fine-Tuning
+
+#### Full Fine-Tuning
+
+Cập nhật tất cả tham số model. Cho kết quả chất lượng cao nhất nhưng đòi hỏi compute, bộ nhớ, và dữ liệu nhiều nhất. Cho model 7B, bạn cần ~56GB VRAM (fp16) chỉ cho trọng số model, cộng optimizer state (2x trọng số cho Adam), gradient, và activation. Thực tế nghĩa là 2-4x A100 80GB GPU cho model 7B và full node 8x H100 cho 70B.
+
+```python
+# Full fine-tuning with Hugging Face Transformers
+from transformers import AutoModelForCausalLM, TrainingArguments, Trainer
+
+model = AutoModelForCausalLM.from_pretrained("meta-llama/Llama-3.1-8B")
+# All parameters are trainable -- ~8 billion parameters
+
+training_args = TrainingArguments(
+    output_dir="./output",
+    num_train_epochs=3,
+    per_device_train_batch_size=4,
+    gradient_accumulation_steps=4,
+    learning_rate=2e-5,          # Lower LR for full fine-tuning
+    warmup_ratio=0.1,
+    lr_scheduler_type="cosine",
+    bf16=True,
+    logging_steps=10,
+    save_strategy="epoch",
+    evaluation_strategy="epoch",
+)
+```
+
+#### LoRA (Low-Rank Adaptation)
+
+**Phương pháp fine-tuning chủ đạo trong 2025-2026.** LoRA đóng băng tất cả trọng số pre-trained và chèn ma trận nhỏ trainable vào các tầng transformer.
+
+**Trực giác toán học**: Khi fine-tune ma trận trọng số W (d x d), bản cập nhật delta-W có rank thấp hơn nhiều so với d. LoRA khai thác điều này bằng cách phân rã delta-W thành hai ma trận nhỏ hơn:
+
+```
+W' = W + (alpha/r) * B @ A
+
+Where:
+  W  = frozen pre-trained weight matrix (d x d)
+  A  = trainable matrix (r x d), initialized with random Gaussian
+  B  = trainable matrix (d x r), initialized with zeros
+  r  = rank (typically 8-64), much smaller than d
+  alpha = scaling factor (controls update magnitude)
+```
+
+Cho ma trận trọng số 4096 x 4096:
+- Full fine-tuning: 16.7M tham số cần cập nhật
+- LoRA với rank 16: 2 * 4096 * 16 = 131K tham số (0.8% so với full)
+
+**Giảm tham số trainable 100-10,000 lần và bộ nhớ GPU 3 lần** trong khi đạt chất lượng tương đương cho hầu hết task.
+
+**Siêu tham số chính:**
+- **rank (r)**: Cao hơn = nhiều capacity hơn nhưng tốn bộ nhớ hơn. Bắt đầu với 16, tăng lên 32-64 cho task phức tạp.
+- **alpha**: Hệ số scaling. Thực hành phổ biến: đặt alpha = 2 * rank.
+- **target_modules**: Layer nào thêm LoRA. Attention layer (q_proj, k_proj, v_proj, o_proj) là chuẩn. Thêm MLP layer (gate_proj, up_proj, down_proj) cho ~5-10% cải thiện chất lượng.
+- **dropout**: 0.05-0.1 cho regularization.
+
+```python
+from peft import LoraConfig, get_peft_model, TaskType
+
+lora_config = LoraConfig(
+    task_type=TaskType.CAUSAL_LM,
+    r=16,                               # Rank
+    lora_alpha=32,                       # Alpha = 2 * r
+    lora_dropout=0.05,
+    target_modules=[
+        "q_proj", "k_proj", "v_proj", "o_proj",  # Attention
+        "gate_proj", "up_proj", "down_proj",       # MLP (optional, +quality)
+    ],
+    bias="none",
+)
+
+model = AutoModelForCausalLM.from_pretrained(
+    "meta-llama/Llama-3.1-8B",
+    torch_dtype=torch.bfloat16,
+)
+model = get_peft_model(model, lora_config)
+model.print_trainable_parameters()
+# trainable params: 41,943,040 || all params: 8,072,204,288 || trainable%: 0.52%
+```
+
+#### QLoRA (Quantized LoRA)
+
+QLoRA = quantization 4-bit cho base model + LoRA adapter ở precision cao hơn. Cho phép fine-tune model 7B trên một GPU 16GB duy nhất.
+
+**Cách hoạt động**: Trọng số base model được load ở quantization NF4 (Normal Float 4) 4-bit. Trong forward pass, chúng được dequantize on-the-fly sang bf16 để tính toán. LoRA adapter train ở bf16/fp16. Paged optimizer xử lý spike VRAM bằng cách offload optimizer state sang CPU.
+
+**Đánh đổi**: QLoRA tiết kiệm ~33% bộ nhớ GPU so với LoRA, nhưng training chậm ~39% do overhead quantization/dequantization.
+
+```python
+from transformers import BitsAndBytesConfig
+
+bnb_config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",           # NF4 is optimal for normally-distributed weights
+    bnb_4bit_compute_dtype=torch.bfloat16,
+    bnb_4bit_use_double_quant=True,       # Quantize the quantization constants too
+)
+
+model = AutoModelForCausalLM.from_pretrained(
+    "meta-llama/Llama-3.1-8B",
+    quantization_config=bnb_config,
+    device_map="auto",
+)
+model = get_peft_model(model, lora_config)  # Same LoRA config as above
+```
+
+#### Các Phương pháp Parameter-Efficient Khác
+
+- **Prefix Tuning**: Thêm vector học được vào attention key/value tại mỗi layer. Tốt cho task generation, nhưng ít phổ biến hơn LoRA do chất lượng thấp hơn.
+- **Adapter Layer**: Chèn module MLP bottleneck nhỏ giữa các transformer layer. Nhiều tham số hơn LoRA cho cùng chất lượng. Dùng trong nghiên cứu adapter sớm.
+- **IA3 (Infused Adapter by Inhibiting and Amplifying Inner Activations)**: Học vector scaling element-wise. Ít tham số trainable nhất nhưng trần chất lượng thấp hơn.
+
+**Trong thực tế, LoRA/QLoRA chiếm ưu thế.** Các phương pháp khác chủ yếu có ý nghĩa học thuật trong 2025-2026.
+
+<Quiz question="Bạn muốn fine-tune model 7B trên một GPU 16GB duy nhất với ngân sách hạn chế. Phương pháp nào phù hợp nhất?">
+  <Option>Full fine-tuning với fp16</Option>
+  <Option>LoRA với rank 64 trên tất cả layer</Option>
+  <Option correct>QLoRA với quantization 4-bit NF4 và LoRA adapter</Option>
+  <Option>Prefix Tuning với 100 prefix token</Option>
+</Quiz>
+
+### Kỹ thuật Alignment
+
+Trục thứ hai của fine-tuning: làm model hành xử theo sở thích con người.
+
+#### SFT (Supervised Fine-Tuning)
+
+Bước nền tảng. Train trên cặp instruction-response để dạy model tuân theo chỉ dẫn.
+
+```json
+{"messages": [
+  {"role": "system", "content": "You are a helpful assistant."},
+  {"role": "user", "content": "Explain quantum computing in simple terms."},
+  {"role": "assistant", "content": "Think of regular computers as..."}
+]}
+```
+
+#### RLHF (Reinforcement Learning from Human Feedback)
+
+Phương pháp alignment gốc (ChatGPT, Claude). Ba giai đoạn:
+1. **SFT** -- Train trên dữ liệu minh hoạ chất lượng cao
+2. **Training Reward Model** -- Con người xếp hạng output, train model dự đoán điểm sở thích con người
+3. **PPO (Proximal Policy Optimization)** -- Dùng reward model để fine-tune LLM qua RL
+
+**Ưu điểm**: Mạnh mẽ, đã chứng minh ở quy mô lớn. **Nhược điểm**: Phức tạp (3 model trong bộ nhớ đồng thời), training không ổn định, reward hacking (model khai thác reward model).
+
+#### DPO (Direct Preference Optimization)
+
+**Chuẩn cho alignment 2025-2026.** DPO loại bỏ hoàn toàn reward model. Nó đóng khung học sở thích thành bài toán phân loại: cho prompt và cặp phản hồi chosen/rejected, trực tiếp tối ưu LLM để ưu tiên output chosen.
+
+```
+Loss = -log(sigmoid(beta * (log_pi(chosen) - log_pi_ref(chosen) - log_pi(rejected) + log_pi_ref(rejected))))
+```
+
+**Ưu thế thực tế so với RLHF**: Đơn giản hơn (không cần reward model), training ổn định hơn, chất lượng tương đương. Chỉ cần cặp sở thích, không cần điểm tuyệt đối.
+
+```python
+from trl import DPOTrainer, DPOConfig
+
+# Dataset format: prompt, chosen, rejected
+dpo_config = DPOConfig(
+    output_dir="./dpo_output",
+    beta=0.1,                     # Temperature -- lower = stronger preference
+    learning_rate=5e-7,
+    num_train_epochs=1,
+    per_device_train_batch_size=4,
+    bf16=True,
+)
+
+trainer = DPOTrainer(
+    model=model,
+    ref_model=ref_model,           # Frozen copy of the SFT model
+    args=dpo_config,
+    train_dataset=dataset,
+    tokenizer=tokenizer,
+)
+trainer.train()
+```
+
+#### ORPO (Odds Ratio Preference Optimization)
+
+Kết hợp SFT và tối ưu sở thích vào một giai đoạn training bằng odds ratio. Loại bỏ distribution shift giữa SFT và preference tuning. Đơn giản hơn DPO (không cần reference model) nhưng ít được kiểm chứng.
+
+#### GRPO (Group Relative Policy Optimization) -- Biên giới 2025-2026
+
+Tiên phong bởi DeepSeek-R1. Ý tưởng đột phá: **loại bỏ hoàn toàn critic model**. GRPO lấy mẫu nhiều phản hồi cho mỗi prompt, xếp hạng trong nhóm, và dùng advantage tương đối để cập nhật policy. Đây là thuật toán đằng sau khả năng suy luận nổi lên -- model phát triển chain-of-thought và tự phản ánh mà không cần dữ liệu training suy luận rõ ràng.
+
+**DAPO (Dynamic Advantage Policy Optimization)** cải tiến GRPO với:
+- Clip-higher: Phạm vi clipping rộng hơn để khuyến khích khám phá
+- Dynamic sampling: Lọc bỏ prompt mà tất cả phản hồi đều đúng/sai
+- Token-level loss: Phản hồi dài hơn nhận ảnh hưởng gradient tỷ lệ
+- Overlong reward shaping: Phạt mềm cho phản hồi bị cắt ngắn
+
+DAPO đạt 50 trên AIME 2024 (so với 47 của DeepSeek-R1) với 50% bước training.
+
+### Stack Post-Training Hiện đại (2025-2026)
+
+Thực hành tốt nhất hiện tại là pipeline modular:
+
+<Diagram
+  title="Pipeline Post-Training Hiện đại"
+  steps={[
+    "Base Model",
+    "SFT (instruction following)",
+    "Preference Optimization (DPO/SimPO/KTO for alignment)",
+    "RL with Verifiable Rewards (GRPO/DAPO for reasoning)",
+    "Model Merging / Quantization (deployment optimization)"
+  ]}
+/>
+
+## Ứng dụng Thực tế
+
+### Chuẩn bị Dữ liệu
+
+**Chất lượng > Số lượng.** 1,000 ví dụ xuất sắc đánh bại 10,000 ví dụ tầm thường. Nghiên cứu liên tục cho thấy điều này trong 2025-2026.
+
+**Yêu cầu dữ liệu theo loại task:**
+
+| Loại Task | Ví dụ tối thiểu | Điểm ngọt | Định dạng |
+|-----------|-----------------|------------|--------|
+| Thích ứng phong cách/giọng | 50-100 | 500-1,000 | Cặp instruction-response |
+| Hỏi đáp domain | 200-500 | 1,000-5,000 | Chat message |
+| Phân loại | 100-200 | 500-2,000 | Cặp input-label |
+| Sinh code | 500-1,000 | 5,000-10,000 | Cặp problem-solution |
+| Suy luận phức tạp | 1,000+ | 5,000-10,000 | Minh hoạ đa bước |
+
+**Định dạng dữ liệu (OpenAI/standard chat format):**
+
+```jsonl
+{"messages": [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
+{"messages": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
+```
+
+**Checklist chất lượng dữ liệu:**
+1. Khử trùng (loại bỏ trùng chính xác và gần trùng)
+2. Xoá ví dụ kém chất lượng (quá ngắn, vô nghĩa, mâu thuẫn)
+3. Đảm bảo format nhất quán qua tất cả ví dụ
+4. Cân bằng danh mục/chủ đề (tránh model học một thứ và quên phần còn lại)
+5. Giữ lại 10-20% cho validation
+6. Bao gồm edge case và ví dụ khó
+7. Nếu dùng dữ liệu tổng hợp, xác thực thủ công mẫu ngẫu nhiên
+
+### Sinh Dữ liệu Tổng hợp
+
+Xu hướng chủ đạo trong 2025-2026. Dùng model lớn hơn (GPT-4o, Claude) để sinh dữ liệu training cho model nhỏ hơn.
+
+```python
+# Generate training data using a teacher model
+import anthropic
+
+client = anthropic.Anthropic()
+
+def generate_training_example(topic, style_guide):
+    response = client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=1024,
+        messages=[{
+            "role": "user",
+            "content": f"""Generate a training example for fine-tuning.
+Topic: {topic}
+Style: {style_guide}
+
+Output as JSON with "user" and "assistant" fields.
+The assistant response should be high-quality, detailed, and match the style guide."""
+        }]
+    )
+    return response.content[0].text
+
+# Generate, validate, deduplicate, and train
+```
+
+**Cảnh báo**: Dữ liệu tổng hợp có thể gây model collapse nếu không quản lý cẩn thận. Luôn xác thực chất lượng và duy trì đa dạng.
+
+### Tiến bộ 2026: Unsloth Studio, LoRAFusion, và MoE Training
+
+**Unsloth Studio (Tháng 3 năm 2026)**: Giao diện local không cần code cho toàn bộ vòng đời fine-tuning. Khả năng mới chính:
+- **Training MoE nhanh 12x** với giảm >35% VRAM qua kernel Triton và toán mới
+- **Hỗ trợ GRPO** cho training reasoning model mà không cần critic model riêng
+- **Hỗ trợ embedding model** (training BERT/classifier nhanh 1.8-3.3x với giảm 20% VRAM)
+- **RL context siêu dài** -- context RL dài ~7x không giảm độ chính xác hay tốc độ
+
+**LoRAFusion (EuroSys 2026)**: Tối ưu cấp hệ thống cho distributed LoRA training. Fine-tune LLaMA-3.1-70B với LoRA rank 16 chỉ thêm 0.29% tham số, giảm bộ nhớ GPU xuống 142GB trong khi đạt speedup end-to-end trung bình 1.47x so với Megatron-LM.
+
+**vLLM v0.17 (2026)**: Giờ hỗ trợ Multi-LoRA serving (phục vụ hàng chục adapter fine-tuned từ một base model), FlashAttention 4 backend trên Blackwell GPU, và flag `--performance-mode` (balanced/interactivity/throughput) cho tuning theo workload mà không cần chỉnh flag thủ công. Multi-LoRA trên H200 đạt 26 OTPS cho GPT-OSS 20B.
+
+**Evolution Strategies cho Fine-Tuning**: Cognizant AI Lab chứng minh evolution strategies có thể fine-tune full parameter set của LLM, vượt trội phương pháp RL tiên tiến nhất về sample efficiency và robustness trong một số kịch bản.
+
+### Training với Unsloth (Tuỳ chọn Nhanh nhất Single-GPU)
+
+```python
+from unsloth import FastLanguageModel
+
+# Load model with Unsloth's optimized kernels (2-5x faster)
+model, tokenizer = FastLanguageModel.from_pretrained(
+    model_name="unsloth/Llama-3.1-8B-Instruct",
+    max_seq_length=4096,
+    dtype=None,            # Auto-detect
+    load_in_4bit=True,     # QLoRA
+)
+
+model = FastLanguageModel.get_peft_model(
+    model,
+    r=16,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                     "gate_proj", "up_proj", "down_proj"],
+    lora_alpha=32,
+    lora_dropout=0.05,
+    bias="none",
+    use_gradient_checkpointing="unsloth",  # Unsloth's optimized checkpointing
+)
+
+from trl import SFTTrainer, SFTConfig
+
+trainer = SFTTrainer(
+    model=model,
+    tokenizer=tokenizer,
+    train_dataset=dataset,
+    args=SFTConfig(
+        output_dir="./output",
+        per_device_train_batch_size=4,
+        gradient_accumulation_steps=4,
+        num_train_epochs=3,
+        learning_rate=2e-4,
+        lr_scheduler_type="cosine",
+        warmup_ratio=0.1,
+        bf16=True,
+        logging_steps=10,
+        save_strategy="epoch",
+        max_seq_length=4096,
+    ),
+)
+trainer.train()
+
+# Save and export
+model.save_pretrained_merged("./merged_model", tokenizer, save_method="merged_16bit")
+# Or export to GGUF for Ollama/llama.cpp
+model.save_pretrained_gguf("./gguf_model", tokenizer, quantization_method="q4_k_m")
+```
+
+### OpenAI Fine-Tuning API (Tuỳ chọn Managed)
+
+```python
+import openai
+
+# 1. Upload training data
+client = openai.OpenAI()
+file = client.files.create(
+    file=open("training_data.jsonl", "rb"),
+    purpose="fine-tune"
+)
+
+# 2. Create fine-tuning job
+job = client.fine_tuning.jobs.create(
+    training_file=file.id,
+    model="gpt-4o-2024-08-06",       # Base model
+    hyperparameters={
+        "n_epochs": 3,
+        "learning_rate_multiplier": 1.8,
+        "batch_size": "auto",
+    },
+    suffix="my-domain-expert",         # Custom model name suffix
+)
+
+# 3. Monitor training
+events = client.fine_tuning.jobs.list_events(fine_tuning_job_id=job.id)
+
+# 4. Use the fine-tuned model
+response = client.chat.completions.create(
+    model=f"ft:gpt-4o-2024-08-06:my-org::my-domain-expert",
+    messages=[{"role": "user", "content": "..."}]
+)
+```
+
+### So sánh Công cụ & Nền tảng
+
+<CompareTable
+  items={["Unsloth", "Axolotl", "LLaMA Factory", "TRL", "OpenAI API", "Together AI", "Modal"]}
+  dimensions={["Phù hợp nhất", "Yêu cầu GPU", "Dễ dùng", "Tính năng chính"]}
+  data={[
+    ["Tốc độ single-GPU", "1x 16GB+", "Trung bình", "Nhanh 2-5x, giảm 80% VRAM"],
+    ["Nghiên cứu, multi-GPU, RLHF", "Multi-GPU", "Nâng cao", "FSDP, DeepSpeed, GRPO, QAT"],
+    ["Người mới, thử nghiệm nhanh", "1x 16GB+", "Dễ", "Web UI (LlamaBoard)"],
+    ["Alignment (DPO/PPO/GRPO)", "Khác nhau", "Trung bình", "HF chính thức, lib alignment tốt nhất"],
+    ["Managed, model GPT", "Không", "Dễ", "Không cần hạ tầng"],
+    ["Managed, model open", "Không", "Dễ", "Fine-tune Llama/Mistral qua API"],
+    ["GPU training serverless", "Không (cloud)", "Trung bình", "Trả theo giây, Python-native"]
+  ]}
+/>
+
+## Phân tích Chi phí
+
+### Giá GPU (Tháng 3 năm 2026)
+
+| GPU | VRAM | Cloud ($/giờ) | Phù hợp cho |
+|-----|------|-------------|----------|
+| RTX 4090 | 24GB | $0.30-0.50 | QLoRA 7-8B |
+| A100 40GB | 40GB | $0.66-1.50 | LoRA 7-13B |
+| A100 80GB | 80GB | $1.00-2.30 | LoRA 30-70B, Full FT 7B |
+| H100 SXM | 80GB | $2.00-3.00 | Full FT 13B+, multi-GPU |
+
+**Nhà cung cấp giá rẻ**: Vast.ai ($0.50/giờ A100), RunPod ($0.66/giờ A100), Lambda Labs ($1.10/giờ A100).
+**Nhà cung cấp premium**: AWS ($4.10/giờ A100), GCP ($3.22/giờ A100).
+
+### Ước tính Chi phí Fine-Tuning
+
+| Kích thước Model | Phương pháp | GPU | Thời gian | Chi phí Ước tính |
+|-----------|--------|------|------|---------------|
+| 7-8B | QLoRA | 1x A100 40GB | 2-8 giờ | $5-50 |
+| 7-8B | LoRA | 1x A100 80GB | 1-4 giờ | $5-30 |
+| 13B | QLoRA | 1x A100 80GB | 4-16 giờ | $20-100 |
+| 70B | QLoRA | 1x A100 80GB | 20-80 giờ | $100-500 |
+| 70B | LoRA | 4x H100 | 10-50 giờ | $500-3,000 |
+
+### Khi nào ROI Fine-Tuning Vượt Prompt Engineering
+
+Fine-tune model nhỏ (8B) thay thế model lớn hơn (70B hoặc GPT-4o) có lợi khi:
+- **Lượng inference cao**: Nếu bạn thực hiện 100K+ API call/tháng, tiết kiệm từ model rẻ hơn tích luỹ nhanh
+- **Yêu cầu latency**: Model 8B fine-tuned với 50ms latency so với GPT-4o ở 2-5 giây
+- **Tiết kiệm prompt token**: Model fine-tuned không cần system prompt 2K-token + few-shot example
+
+**Ví dụ tính ROI:**
+- GPT-4o: 100K call/tháng * 1,500 token trung bình * $5/1M token = $750/tháng
+- Llama-8B fine-tuned trên vLLM: $200/tháng server + $50 training = $250 tháng đầu, $200/tháng sau
+- Hoà vốn: Tháng 1
+
+<WhyPrompt question="Tại sao fine-tuning model nhỏ lại có thể đạt chất lượng model lớn trên một task cụ thể?" answer="Model lớn được tối ưu cho nhiều task tổng quát -- chúng phân bổ capacity cho hàng nghìn trường hợp sử dụng. Khi bạn fine-tune model nhỏ hơn cho đúng một task, toàn bộ capacity của nó được tập trung vào một distribution hẹp. Model 8B fine-tuned có thể vượt GPT-4o trên task phân loại email cụ thể vì nó không cần giữ lại khả năng viết thơ hay giải toán -- tất cả trọng số đều phục vụ task đó." />
+
+## Triển khai Production
+
+### Model Merging
+
+Kết hợp nhiều LoRA adapter hoặc model fine-tuned thành một model duy nhất:
+
+- **SLERP (Spherical Linear Interpolation)**: Nội suy mượt giữa hai model trên siêu cầu trọng số. Tốt nhất để kết hợp hai model tương tự.
+- **TIES-Merging**: Giải quyết xung đột tham số bằng cách cắt delta nhỏ, giải quyết xung đột dấu, và merge. Hoạt động với 3+ model.
+- **DARE (Drop And REscale)**: Ngẫu nhiên bỏ tham số khi merge và rescale. Cho kết quả tốt đáng ngạc nhiên với sparsity cao (90%+ bị bỏ).
+
+Trường hợp sử dụng: Merge model tune code với model tune suy luận cho trợ lý đa kỹ năng.
+
+```python
+# Using mergekit
+# mergekit-yaml config:
+# models:
+#   - model: ./code-lora
+#     parameters:
+#       weight: 0.6
+#   - model: ./reasoning-lora
+#     parameters:
+#       weight: 0.4
+# merge_method: ties
+# base_model: meta-llama/Llama-3.1-8B
+```
+
+### Quantization cho Triển khai
+
+<CompareTable
+  items={["FP16/BF16", "INT8", "GPTQ", "AWQ", "GGUF"]}
+  dimensions={["Bit", "Mất chất lượng", "Tốc độ", "Trường hợp sử dụng"]}
+  data={[
+    ["16", "Không", "Baseline", "Phát triển, serving chất lượng cao"],
+    ["8", "Tối thiểu", "1.5x", "Production chú trọng chất lượng"],
+    ["4", "Thấp", "2-3x", "GPU serving (vLLM, TGI)"],
+    ["4", "Thấp", "2-3x", "GPU serving (chất lượng/tốc độ tốt nhất)"],
+    ["2-8", "Khác nhau", "Khác nhau", "CPU/local inference (Ollama, llama.cpp)"]
+  ]}
+/>
+
+**Thực hành tốt nhất**: Fine-tune ở bf16/fp16, rồi quantize cho triển khai. AWQ với Marlin kernel cho tỷ lệ chất lượng-tốc độ tốt nhất cho GPU serving (speedup 10.9x so với naive).
+
+### Hạ tầng Serving
+
+```bash
+# vLLM -- the standard for production GPU serving
+pip install vllm
+vllm serve ./merged_model --tensor-parallel-size 2 --quantization awq
+
+# Text Generation Inference (TGI) -- Hugging Face's option
+docker run --gpus all -p 8080:80 \
+  ghcr.io/huggingface/text-generation-inference \
+  --model-id ./merged_model --quantize awq
+
+# Ollama -- local development and edge deployment
+ollama create my-model -f Modelfile  # Modelfile points to GGUF
+ollama run my-model
+```
+
+### Chiến lược Đánh giá
+
+1. **Eval đặc thù task** (quan trọng nhất): Đánh giá trên ví dụ từ trường hợp sử dụng THỰC TẾ. Giữ lại 10-20% dữ liệu cho việc này.
+2. **LLM-as-Judge**: Dùng model mạnh hơn (GPT-4o, Claude) để chấm điểm output. Rẻ hơn đánh giá con người, tương quan tốt. Dùng rubric để giảm thiên kiến.
+3. **Regression testing**: Chạy benchmark chuẩn (MMLU, HumanEval, MT-Bench) để xác minh bạn không làm giảm khả năng tổng quát.
+4. **A/B testing**: Triển khai model fine-tuned cạnh baseline, đo metric người dùng thực.
+5. **Đánh giá con người**: Cho ứng dụng đòi hỏi cao, có chuyên gia domain đánh giá mẫu.
+
+```python
+# Simple LLM-as-Judge evaluation
+def evaluate_response(question, baseline_response, finetuned_response):
+    prompt = f"""Compare these two responses to the question.
+
+Question: {question}
+Response A: {baseline_response}
+Response B: {finetuned_response}
+
+Rate each on: accuracy (1-5), relevance (1-5), completeness (1-5).
+Which is better overall? Explain briefly."""
+
+    # Use Claude or GPT-4o as judge
+    return call_judge_model(prompt)
+```
+
+## Đánh đổi Quan trọng
+
+### Ưu điểm của Fine-Tuning
+- Hành vi nhất quán không cần prompt dài (latency thấp hơn, chi phí mỗi call thấp hơn)
+- Có thể học pattern không thể mô tả bằng instruction
+- Cho phép model nhỏ hơn đạt chất lượng model lớn hơn trên task cụ thể
+- Chuyên môn domain nhúng vào trọng số (inference nhanh hơn)
+- Rào cản khả năng độc quyền
+
+### Nhược điểm của Fine-Tuning
+- Chi phí và thời gian training (giờ đến ngày, không phải phút)
+- Tri thức bị đóng băng (không thể cập nhật mà không training lại)
+- Đòi hỏi dữ liệu training chất lượng cao (rác vào, rác ra)
+- Rủi ro quên thảm khốc nếu không cẩn thận
+- Bảo trì liên tục (cập nhật base model nghĩa là training lại)
+- Khó debug hơn thay đổi prompt
+
+### Sai lầm Thường gặp
+
+1. **Fine-tune khi RAG đủ** -- Nếu bạn cần dữ kiện động, dùng RAG. Fine-tuning không thể cập nhật.
+2. **Dữ liệu kém chất lượng** -- Nguyên nhân #1 của dự án fine-tuning thất bại. Kiểm toán dữ liệu trước khi training.
+3. **Sai base model** -- Fine-tune model code cho viết sáng tạo hoặc ngược lại. Khớp điểm mạnh base model với task.
+4. **Overfitting trên dataset nhỏ** -- Với &lt;100 ví dụ, model ghi nhớ thay vì tổng quát hoá. Theo dõi validation loss.
+5. **Training quá lâu** -- 1-3 epoch thường là đủ. Nhiều epoch = rủi ro overfitting.
+6. **Bỏ qua đánh giá** -- "Cảm thấy tốt hơn" không phải đánh giá. Đo lường so với dữ liệu test held-out.
+7. **Không thử prompting đủ mạnh trước** -- Nhiều team nhảy sang fine-tuning khi system prompt tốt hơn và structured output sẽ giải quyết vấn đề.
+8. **Trộn task trong một fine-tune** -- Model fine-tuned cho phân loại VÀ viết sáng tạo VÀ review code sẽ tầm thường ở cả ba. Fine-tune adapter riêng biệt.
+
+## Tài liệu Đọc thêm
+
+- [LoRA paper (Hu et al., 2021)](https://arxiv.org/abs/2106.09685) -- Bài báo low-rank adaptation gốc
+- [DPO paper (Rafailov et al., 2023)](https://arxiv.org/abs/2305.18290) -- Direct Preference Optimization
+- [DeepSeek-R1 paper](https://arxiv.org/abs/2501.12948) -- GRPO và suy luận nổi lên qua RL
+- [Sebastian Raschka: Practical Tips for LoRA](https://magazine.sebastianraschka.com/p/practical-tips-for-finetuning-llms) -- Insight từ hàng trăm thí nghiệm
+- [Philipp Schmid: Align LLMs with DPO & Synthetic Data](https://www.philschmid.de/rl-with-llms-in-2025-dpo) -- Hướng dẫn alignment 2025
+- [Post-Training in 2026: GRPO, DAPO, RLVR & Beyond](https://llm-stats.com/blog/research/post-training-techniques-2026) -- Stack alignment mới nhất
+- [Lightning AI: LoRA Insights from Hundreds of Experiments](https://lightning.ai/pages/community/lora-insights/) -- Hướng dẫn siêu tham số thực nghiệm
+- [Modal Blog: Best Frameworks for Fine-Tuning LLMs](https://modal.com/blog/fine-tuning-llms) -- So sánh framework
+- [Hugging Face PEFT Documentation](https://huggingface.co/docs/peft) -- Thư viện parameter-efficient fine-tuning chính thức
+- [Hugging Face TRL Documentation](https://huggingface.co/docs/trl) -- Thư viện alignment training chính thức
+- [DAPO paper (ByteDance/Tsinghua, 2025)](https://arxiv.org/abs/2503.14476) -- Dynamic Advantage PO, RL mã nguồn mở ở quy mô lớn
+- [LoRAFusion (EuroSys 2026)](https://arxiv.org/html/2510.00206v1) -- Tối ưu LoRA cấp hệ thống cho distributed training
+- [Sebastian Raschka: State of LLM Reasoning Training](https://magazine.sebastianraschka.com/p/the-state-of-llm-reasoning-model-training) -- GRPO, base model RL, data curation
+- [Unsloth 2026 Update: Faster MoE](https://unslothai.substack.com/p/unsloth-2026-update-faster-moe) -- Training MoE nhanh 12x
+- [NVIDIA: Fine-Tuning with Unsloth on DGX Spark](https://blogs.nvidia.com/blog/rtx-ai-garage-fine-tuning-unsloth-dgx-spark/) -- Fine-tuning tối ưu RTX
+
+## Cheatsheet
+
+### Cây Quyết định
+
+```
+Cần tuỳ chỉnh hành vi LLM?
+  |
+  +--> Có thể giải quyết bằng prompting tốt hơn?
+  |      CÓ --> Làm điều đó trước. Thử system prompt, few-shot, structured output.
+  |      KHÔNG --> Tiếp tục
+  |
+  +--> Bạn cần tri thức động/cập nhật thường xuyên?
+  |      CÓ --> Dùng RAG (có thể + fine-tuning cho phong cách)
+  |      KHÔNG --> Tiếp tục
+  |
+  +--> Bạn có >= 100 ví dụ training chất lượng cao?
+  |      KHÔNG --> Sinh dữ liệu tổng hợp hoặc thu thập thêm
+  |      CÓ --> Tiếp tục
+  |
+  +--> Ngân sách < $100?
+  |      CÓ --> QLoRA với Unsloth trên single GPU
+  |      KHÔNG --> Tiếp tục
+  |
+  +--> Cần căn chỉnh với sở thích?
+  |      CÓ --> SFT + DPO (dùng thư viện TRL)
+  |      KHÔNG --> SFT với LoRA (dùng Unsloth hoặc PEFT)
+  |
+  +--> Triển khai: quantize (AWQ/GGUF) -> serve (vLLM/Ollama)
+```
+
+### Tham chiếu Nhanh
+
+| Mục | Giá trị |
+|------|-------|
+| Phương pháp khởi đầu tốt nhất | QLoRA với Unsloth |
+| LoRA rank (khởi đầu) | 16 (tăng lên 32-64 cho task phức tạp) |
+| LoRA alpha | 2x rank |
+| Learning rate (LoRA) | 1e-4 đến 3e-4 |
+| Learning rate (full FT) | 1e-5 đến 5e-5 |
+| Epoch | 1-3 (tối đa 5) |
+| Dữ liệu tối thiểu (SFT) | 100-500 ví dụ chất lượng |
+| Dữ liệu tối thiểu (DPO) | 500-1000 cặp sở thích |
+| Phương pháp alignment tốt nhất | DPO (đơn giản) hoặc GRPO (suy luận) |
+| Serving engine tốt nhất | vLLM v0.17+ (GPU, Multi-LoRA) hoặc Ollama (local/edge) |
+| Quantization tốt nhất | AWQ (GPU) hoặc GGUF Q4_K_M (CPU) |
+| Cloud GPU giá rẻ | Vast.ai, RunPod, Lambda Labs |
+
+### Tham chiếu Công thức
+
+```
+LoRA parameters = 2 * d * r * num_target_layers
+LoRA update:     W' = W + (alpha / r) * B @ A
+DPO loss:        -log(sigma(beta * (log_ratio_chosen - log_ratio_rejected)))
+Effective batch:  micro_batch * grad_accum * num_gpus
+VRAM estimate:    model_params * bytes_per_param * (1 + optimizer_multiplier)
+                  7B fp16 ~ 14GB model + 28GB optimizer (Adam) = 42GB minimum
+                  7B QLoRA ~ 4GB model + 1GB LoRA + 2GB optimizer = ~7GB
+```

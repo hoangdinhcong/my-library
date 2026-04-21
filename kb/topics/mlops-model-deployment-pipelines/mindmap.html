@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MLOps & ML Model Deployment Pipelines - Concept Map</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/vis-network.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #0f1117; color: #e1e4e8; overflow: hidden; }
+  #network { width: 100vw; height: 100vh; }
+  #legend {
+    position: fixed; top: 16px; left: 16px; background: rgba(22, 27, 34, 0.95);
+    border: 1px solid #30363d; border-radius: 10px; padding: 16px; z-index: 10;
+    backdrop-filter: blur(8px); max-width: 220px;
+  }
+  #legend h3 { font-size: 14px; margin-bottom: 10px; color: #58a6ff; font-weight: 600; }
+  .legend-item { display: flex; align-items: center; margin: 6px 0; font-size: 12px; }
+  .legend-dot { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; flex-shrink: 0; }
+  #title {
+    position: fixed; top: 16px; right: 16px; text-align: right;
+    background: rgba(22, 27, 34, 0.95); border: 1px solid #30363d;
+    border-radius: 10px; padding: 16px; z-index: 10; backdrop-filter: blur(8px);
+  }
+  #title h1 { font-size: 16px; color: #58a6ff; font-weight: 600; }
+  #title p { font-size: 11px; color: #8b949e; margin-top: 4px; }
+  #tooltip {
+    position: fixed; display: none; background: rgba(22, 27, 34, 0.97);
+    border: 1px solid #58a6ff; border-radius: 8px; padding: 12px 16px;
+    z-index: 20; max-width: 320px; font-size: 13px; line-height: 1.5;
+    pointer-events: none; backdrop-filter: blur(8px);
+  }
+  #tooltip h4 { color: #58a6ff; margin-bottom: 4px; }
+  #tooltip p { color: #c9d1d9; }
+</style>
+</head>
+<body>
+<div id="legend">
+  <h3>MLOps Concepts</h3>
+  <div class="legend-item"><div class="legend-dot" style="background:#ff6b6b"></div>Core MLOps</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#ffd93d"></div>Experiment & Registry</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#6bcb77"></div>Feature Engineering</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#4ecdc4"></div>Model Serving</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#a78bfa"></div>Monitoring & Drift</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#f472b6"></div>Orchestration</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#60a5fa"></div>Deployment Strategies</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#9ca3af"></div>Tools</div>
+</div>
+<div id="title">
+  <h1>MLOps & ML Deployment</h1>
+  <p>Drag nodes to explore. Hover for details.</p>
+</div>
+<div id="tooltip"><h4></h4><p></p></div>
+<div id="network"></div>
+<script>
+const categories = {
+  core: { color: '#ff6b6b', font: '#fff' },
+  experiment: { color: '#ffd93d', font: '#1a1a2e' },
+  feature: { color: '#6bcb77', font: '#1a1a2e' },
+  serving: { color: '#4ecdc4', font: '#1a1a2e' },
+  monitoring: { color: '#a78bfa', font: '#fff' },
+  orchestration: { color: '#f472b6', font: '#fff' },
+  deployment: { color: '#60a5fa', font: '#1a1a2e' },
+  tool: { color: '#9ca3af', font: '#1a1a2e' }
+};
+
+function n(id, label, cat, desc, size) {
+  const c = categories[cat];
+  return { id, label, color: { background: c.color, border: c.color, highlight: { background: c.color, border: '#fff' } },
+    font: { color: c.font, size: size || 14, face: 'Segoe UI' }, size: size || 25, shape: 'dot',
+    title: desc, category: cat, description: desc };
+}
+
+const nodes = new vis.DataSet([
+  n(1, 'MLOps', 'core', 'Discipline of deploying, monitoring, and managing ML models in production reliably and at scale.', 40),
+  n(2, 'ML Lifecycle\nLoop', 'core', 'Data -> Features -> Train -> Evaluate -> Registry -> Deploy -> Monitor -> Retrain (cyclical).', 32),
+  n(3, 'Maturity\nLevels', 'core', 'Level 0 (Manual) -> Level 1 (Pipeline Automation + CT) -> Level 2 (Full CI/CD/CT).', 28),
+
+  n(10, 'Experiment\nTracking', 'experiment', 'Capture all training run artifacts: params, metrics, model weights, data versions, environment specs.', 30),
+  n(11, 'Model\nRegistry', 'experiment', 'Single source of truth for production models. Tracks versions, lifecycle stages (Staging -> Production -> Archived).', 30),
+  n(12, 'Data\nVersioning', 'experiment', 'Track dataset snapshots/hashes alongside model versions for reproducibility. Tools: DVC, lakeFS.', 22),
+  n(13, 'Model Card', 'experiment', 'Documentation: who trained it, purpose, known limitations, evaluation results, ethical considerations.', 18),
+
+  n(20, 'Feature\nStore', 'feature', 'Centralized feature platform solving training-serving skew. Offline store for training, online store for serving.', 30),
+  n(21, 'Training-Serving\nSkew', 'feature', 'Features computed differently at training vs. serving time, causing silent accuracy degradation.', 22),
+  n(22, 'Online\nStore', 'feature', 'Low-latency feature lookups for real-time inference (Redis, DynamoDB).', 18),
+  n(23, 'Offline\nStore', 'feature', 'Historical features for batch training (Parquet, BigQuery, Spark).', 18),
+  n(24, 'Feature\nLineage', 'feature', 'Track feature provenance for regulatory compliance and debugging.', 18),
+
+  n(30, 'Model\nServing', 'serving', 'Expose trained models as scalable inference endpoints (REST/gRPC, batch, streaming, edge).', 32),
+  n(31, 'Real-time\nInference', 'serving', 'Sub-100ms predictions via REST/gRPC endpoints. KServe, Seldon, TF Serving.', 22),
+  n(32, 'Batch\nInference', 'serving', 'Score entire datasets periodically. Spark, Ray. High throughput, stale predictions.', 20),
+  n(33, 'LLM\nServing', 'serving', 'Token generation with GPU. vLLM, TGI, TensorRT-LLM. Batched inference, KV cache.', 24),
+  n(34, 'Autoscaling', 'serving', 'Scale replicas based on request rate or GPU utilization. Knative (scale-to-zero) or K8s HPA.', 20),
+
+  n(40, 'Drift\nDetection', 'monitoring', 'Detect when production data or model behavior deviates from training baseline.', 30),
+  n(41, 'Data Drift', 'monitoring', 'Feature distribution shift. Detected via KS test, PSI, JS divergence.', 24),
+  n(42, 'Concept\nDrift', 'monitoring', 'Input-output relationship changes. Requires ground truth labels to detect. Harder.', 24),
+  n(43, 'Prediction\nDrift', 'monitoring', 'Model output distribution shifts. Proxy for concept drift when labels are delayed.', 20),
+  n(44, 'PSI', 'monitoring', 'Population Stability Index. <0.1 = stable, 0.1-0.2 = moderate, >0.2 = significant drift.', 16),
+  n(45, 'Continuous\nTraining (CT)', 'monitoring', 'ML-specific: auto-retrain on schedule, data arrival, or drift detection.', 26),
+
+  n(50, 'Pipeline\nOrchestration', 'orchestration', 'DAGs of containerized steps. Manage execution, retry, caching, artifact passing.', 30),
+  n(51, 'CI/CD for ML', 'orchestration', 'CI tests data + schemas + models. CD deploys training pipelines. CT retrains automatically.', 24),
+  n(52, 'Reproducibility', 'orchestration', 'Any training run can be reproduced: same data, code, environment, hyperparameters.', 20),
+
+  n(60, 'Shadow\nDeployment', 'deployment', 'New model sees live traffic but predictions are only logged, never served. Zero user risk.', 22),
+  n(61, 'Canary\nDeployment', 'deployment', 'Route 5-10% traffic to new model, monitor, gradually increase.', 22),
+  n(62, 'A/B Testing', 'deployment', 'Split traffic between versions. Measure business metrics with statistical significance.', 22),
+  n(63, 'Blue-Green', 'deployment', 'Two identical environments. Switch all traffic at once. Instant rollback.', 20),
+
+  n(70, 'MLflow', 'tool', 'Experiment tracking, model registry, serving. Open-source standard.', 24),
+  n(71, 'Kubeflow', 'tool', 'ML pipeline orchestration on Kubernetes. Pipeline steps as containers.', 24),
+  n(72, 'KServe', 'tool', 'CNCF model serving. Knative autoscaling, scale-to-zero, lighter.', 22),
+  n(73, 'Seldon Core', 'tool', 'Advanced serving: inference graphs, canary, A/B, explainability.', 22),
+  n(74, 'Feast', 'tool', 'Open-source feature store. K8s-native. Online + offline stores.', 20),
+  n(75, 'Evidently', 'tool', 'ML monitoring & drift detection. Reports + programmatic checks.', 20),
+  n(76, 'vLLM', 'tool', 'High-performance LLM serving with PagedAttention and continuous batching.', 20),
+]);
+
+const edges = new vis.DataSet([
+  { from: 1, to: 2, label: 'defines' },
+  { from: 1, to: 3, label: 'matures\nthrough' },
+  { from: 2, to: 10, label: 'tracks' },
+  { from: 2, to: 11 },
+  { from: 2, to: 20 },
+  { from: 2, to: 30, label: 'deploys' },
+  { from: 2, to: 40, label: 'monitors' },
+  { from: 2, to: 50, label: 'orchestrates' },
+  { from: 10, to: 11, label: 'feeds' },
+  { from: 10, to: 12, label: 'includes' },
+  { from: 11, to: 13, label: 'documents' },
+  { from: 11, to: 30, label: 'serves from' },
+  { from: 20, to: 21, label: 'solves' },
+  { from: 20, to: 22 },
+  { from: 20, to: 23 },
+  { from: 20, to: 24, label: 'enables' },
+  { from: 22, to: 31, label: 'feeds' },
+  { from: 30, to: 31 },
+  { from: 30, to: 32 },
+  { from: 30, to: 33 },
+  { from: 30, to: 34, label: 'scales via' },
+  { from: 30, to: 60 },
+  { from: 30, to: 61 },
+  { from: 30, to: 62 },
+  { from: 30, to: 63 },
+  { from: 40, to: 41 },
+  { from: 40, to: 42 },
+  { from: 40, to: 43 },
+  { from: 41, to: 44, label: 'measured by' },
+  { from: 40, to: 45, label: 'triggers' },
+  { from: 50, to: 51, label: 'implements' },
+  { from: 51, to: 52, label: 'ensures' },
+  { from: 45, to: 50, label: 'runs via' },
+  { from: 10, to: 70, label: 'tool' },
+  { from: 11, to: 70, label: 'tool' },
+  { from: 50, to: 71, label: 'tool' },
+  { from: 31, to: 72, label: 'tool' },
+  { from: 31, to: 73, label: 'tool' },
+  { from: 20, to: 74, label: 'tool' },
+  { from: 40, to: 75, label: 'tool' },
+  { from: 33, to: 76, label: 'tool' },
+]);
+
+const container = document.getElementById('network');
+const network = new vis.Network(container, { nodes, edges }, {
+  physics: {
+    solver: 'forceAtlas2Based',
+    forceAtlas2Based: { gravitationalConstant: -80, centralGravity: 0.008, springLength: 140, springConstant: 0.04, damping: 0.4 },
+    stabilization: { iterations: 200 }
+  },
+  edges: {
+    color: { color: '#30363d', highlight: '#58a6ff', hover: '#58a6ff' },
+    font: { color: '#8b949e', size: 10, strokeWidth: 3, strokeColor: '#0f1117' },
+    arrows: { to: { enabled: true, scaleFactor: 0.5 } },
+    smooth: { type: 'continuous', roundness: 0.3 },
+    width: 1.5, hoverWidth: 2.5
+  },
+  nodes: { borderWidth: 2, borderWidthSelected: 3 },
+  interaction: { hover: true, tooltipDelay: 100, zoomView: true, dragView: true, navigationButtons: false }
+});
+
+const tooltip = document.getElementById('tooltip');
+network.on('hoverNode', function(params) {
+  const node = nodes.get(params.node);
+  if (node) {
+    tooltip.querySelector('h4').textContent = node.label.replace(/\n/g, ' ');
+    tooltip.querySelector('p').textContent = node.description;
+    tooltip.style.display = 'block';
+  }
+});
+network.on('blurNode', function() { tooltip.style.display = 'none'; });
+network.on('mousemove', function(e) {
+  if (tooltip.style.display === 'block') {
+    tooltip.style.left = (e.event.pageX + 15) + 'px';
+    tooltip.style.top = (e.event.pageY + 15) + 'px';
+  }
+});
+</script>
+</body>
+</html>

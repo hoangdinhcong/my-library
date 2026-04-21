@@ -1,0 +1,611 @@
+---
+title: "Docker & Containerization"
+domain: "devops"
+tags: [docker, containers, namespaces, cgroups, oci, networking, security, orchestration, gpu, production]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://docs.docker.com/engine/security/seccomp/"
+  - "https://docs.docker.com/engine/network/drivers/bridge/"
+  - "https://docs.docker.com/engine/network/drivers/overlay/"
+  - "https://iximiuz.com/en/posts/oci-containers/"
+  - "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html"
+  - "https://sysdig.com/blog/dockerfile-best-practices/"
+  - "https://github.com/krallin/tini"
+  - "https://blog.nginx.org/blog/what-are-namespaces-cgroups-how-do-they-work"
+  - "https://zeonedge.com/blog/docker-security-best-practices-2026-hardening-containers-build-runtime"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "system-design-ai-systems"
+  - "ci-cd-pipelines"
+  - "mlops-model-deployment-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "observability-sre-practices"
+  - "gitops-argocd-flux"
+  - "platform-engineering-internal-developer-platforms"
+  - "serverless-architecture-lambda-edge"
+status: "draft"
+---
+
+## Overview
+
+Docker is a platform that packages applications and their dependencies into lightweight, portable units called containers. Unlike virtual machines, containers share the host kernel and use Linux kernel primitives -- namespaces for isolation and cgroups for resource control -- to create process-level sandboxes. This makes containers start in milliseconds, consume minimal overhead, and run identically across development, staging, and production environments.
+
+For an AI engineer, Docker is not just a deployment convenience -- it is the standard packaging format for ML pipelines, model serving infrastructure, and reproducible experiment environments. Every major ML framework (PyTorch, TensorFlow, vLLM, Triton) ships official Docker images. Understanding container internals helps you debug GPU passthrough issues, optimize multi-GB model images, design secure inference endpoints, and reason about the isolation guarantees (and limitations) that containers actually provide.
+
+This note goes beyond `docker run` -- it covers the kernel primitives underneath, image optimization for production, networking models, security hardening, the PID 1 problem, GPU containers for ML workloads, and when to reach for orchestration.
+
+<Quiz question="What makes containers fundamentally different from virtual machines?">
+  <Option>Containers require a hypervisor to manage hardware emulation</Option>
+  <Option>Containers run a full guest OS kernel alongside the host kernel</Option>
+  <Option correct>Containers are regular Linux processes isolated by kernel namespaces and cgroups, sharing the host kernel directly</Option>
+  <Option>Containers are slower to start because they boot a minimal OS</Option>
+</Quiz>
+
+## Core Concepts
+
+### Containers Are Not VMs
+
+A virtual machine runs a full guest OS kernel on emulated hardware via a hypervisor. A container is a regular Linux process (or process tree) whose view of the system is restricted by the kernel. There is no guest kernel, no hypervisor overhead, and no hardware emulation. The container process runs directly on the host kernel with syscalls going straight to the host.
+
+Key implications:
+- **Startup**: Containers start in milliseconds (no OS boot), VMs take seconds to minutes.
+- **Overhead**: Container memory overhead is near-zero; VMs reserve memory for the guest OS.
+- **Isolation**: VMs have stronger isolation (separate kernel); containers share the host kernel, so a kernel exploit can escape the container.
+- **Density**: A single host can run hundreds of containers vs. tens of VMs.
+
+<CompareTable
+  items={["Containers", "Virtual Machines"]}
+  dimensions={["Startup time", "Memory overhead", "Isolation boundary", "Density per host", "Kernel exploit risk"]}
+  data={[
+    ["Milliseconds", "Seconds to minutes"],
+    ["Near-zero", "Full guest OS reserved"],
+    ["Kernel namespaces (shared kernel)", "Separate guest kernel (hypervisor)"],
+    ["Hundreds", "Tens"],
+    ["Can escape to host", "Contained within guest"],
+  ]}
+/>
+
+### Linux Namespaces (Isolation)
+
+Namespaces partition kernel resources so that each container sees its own isolated instance:
+
+| Namespace | Isolates | What It Means |
+|-----------|----------|---------------|
+| **PID** | Process IDs | Container sees its own PID 1; can't see host processes |
+| **NET** | Network stack | Own IP address, ports, routing tables, iptables rules |
+| **MNT** | Filesystem mounts | Own root filesystem; can't see host mounts |
+| **UTS** | Hostname | Container has its own hostname |
+| **IPC** | IPC resources | Isolated shared memory, semaphores, message queues |
+| **USER** | User/group IDs | UID 0 inside container maps to unprivileged UID on host |
+| **CGROUP** | Cgroup visibility | Container only sees its own cgroup hierarchy |
+
+Under the hood, `runc` (the OCI reference runtime) calls `clone()` with namespace flags, then `exec()`s the container entrypoint inside the new namespace set.
+
+<WhyPrompt
+  question="Why do containers share the host OS kernel instead of running their own?"
+  answer="Sharing the kernel eliminates the overhead of running a full OS per container. This makes containers start in milliseconds (vs minutes for VMs) and use far less memory, since they only include the application and its dependencies. The trade-off is a weaker isolation boundary — a kernel vulnerability can affect all containers on the host."
+/>
+
+### Control Groups (cgroups) -- Resource Limits
+
+Cgroups control how much CPU, memory, I/O, and network bandwidth a container can use. Docker uses cgroups v2 by default on modern kernels (5.8+).
+
+```bash
+# Limit container to 2 CPUs and 1GB memory
+docker run --cpus=2 --memory=1g --memory-swap=1g myapp
+
+# Limit I/O bandwidth
+docker run --device-read-bps /dev/sda:100mb myapp
+```
+
+Key cgroup controllers:
+- **cpu**: CPU shares, quota (CFS bandwidth control), pinning
+- **memory**: Hard limit (OOM kill), soft limit (reclaim priority), swap
+- **blkio**: Disk I/O bandwidth and IOPS limits
+- **pids**: Maximum number of processes (prevents fork bombs)
+
+When a container exceeds its memory limit, the kernel OOM killer terminates it. This is a hard boundary, not a suggestion.
+
+### Union Filesystems and Image Layers
+
+Docker images are built from stacked read-only layers using OverlayFS (the default storage driver). Each Dockerfile instruction creates a new layer:
+
+```
+Layer 4: COPY app.py /app/          (your code)
+Layer 3: RUN pip install -r req.txt (dependencies)
+Layer 2: RUN apt-get install python3 (system packages)
+Layer 1: FROM ubuntu:22.04           (base OS)
+```
+
+When a container runs, Docker adds a thin read-write layer on top (the "container layer"). Writes use copy-on-write: the file is copied from the lower layer to the upper layer before modification.
+
+**OverlayFS mechanics:**
+- `lowerdir`: Read-only image layers (merged in order)
+- `upperdir`: Container's writable layer
+- `workdir`: OverlayFS internal working directory
+- `merged`: The unified view presented to the container
+
+<WhyPrompt
+  question="Why does OverlayFS use a copy-on-write strategy for container writes?"
+  answer="Copy-on-write allows multiple containers to share the same read-only image layers without duplicating data on disk. A file is only copied into the container's writable layer at the moment it is first modified, keeping the shared base layers immutable. This dramatically reduces disk usage and speeds up container startup, since no data needs to be copied upfront."
+/>
+
+### OCI Specification
+
+The Open Container Initiative (OCI) defines three specs:
+1. **Runtime Spec**: How to run a container from a filesystem bundle + `config.json` (namespaces, cgroups, mounts, capabilities)
+2. **Image Spec**: How to package layers + metadata into a distributable image format
+3. **Distribution Spec**: How to push/pull images to/from registries
+
+`runc` is the reference implementation of the OCI Runtime Spec. Nearly every container you have run was started by `runc`, which reads `config.json`, calls `clone()` to enter namespaces, writes cgroup files, sets up mounts, drops capabilities, and `exec()`s your process.
+
+<Quiz question="Which component is responsible for creating Linux namespaces and executing the container entrypoint?">
+  <Option>dockerd (the Docker daemon)</Option>
+  <Option>containerd</Option>
+  <Option correct>runc (the OCI Runtime Spec reference implementation)</Option>
+  <Option>The Docker CLI</Option>
+</Quiz>
+
+## How It Works
+
+### Docker Architecture
+
+```
+docker CLI  -->  Docker Daemon (dockerd)  -->  containerd  -->  runc
+                      |                           |
+                 REST API              OCI Runtime Spec
+                 Image mgmt           Container lifecycle
+                 Networking            Image pull/push
+                 Volumes               Snapshot/storage
+```
+
+1. `docker run` sends a request to `dockerd` via the Docker API
+2. `dockerd` delegates to `containerd` (the container runtime)
+3. `containerd` pulls the image, prepares the filesystem bundle
+4. `containerd` invokes `runc` with the OCI `config.json`
+5. `runc` creates namespaces, sets cgroups, mounts overlayfs, drops privileges, and `exec()`s the entrypoint
+
+<Diagram steps="docker CLI -> dockerd (REST API) -> containerd (OCI bundle) -> runc (clone/exec) -> Container Process" title="Docker Run Request Flow" />
+
+### Dockerfile Best Practices
+
+**Multi-stage builds** -- the single most impactful optimization:
+
+```dockerfile
+# Stage 1: Build
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+COPY . .
+
+# Stage 2: Runtime (minimal image)
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY --from=builder /app .
+USER nobody
+ENTRYPOINT ["python", "main.py"]
+```
+
+**Layer caching strategy** -- order instructions from least to most frequently changing:
+
+```dockerfile
+FROM python:3.12-slim           # Changes rarely
+RUN apt-get update && \         # Changes rarely
+    apt-get install -y libpq-dev && \
+    rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .          # Changes sometimes
+RUN pip install -r requirements.txt
+COPY . .                         # Changes every build
+```
+
+**Base image selection:**
+
+| Base Image | Size | Shell | Use Case |
+|------------|------|-------|----------|
+| `scratch` | 0 MB | No | Static Go/Rust binaries |
+| `distroless` | ~2 MB | No | Apps needing minimal libc runtime |
+| `alpine` | ~5 MB | Yes | When you need a package manager |
+| `*-slim` | ~80 MB | Yes | When you need apt/standard libs |
+| Full distro | ~200+ MB | Yes | Dev/debug only |
+
+**Critical Dockerfile rules:**
+- Pin images by digest for reproducibility: `FROM python:3.12@sha256:abc123...`
+- Never run as root in production: add `USER nobody` or create a dedicated user
+- Use `.dockerignore` to exclude `.git/`, `node_modules/`, `__pycache__/`, `.env`, model weights during build
+- Combine `RUN` commands with `&&` to reduce layers
+- Clean package manager caches in the same layer: `rm -rf /var/lib/apt/lists/*`
+- Use `COPY` not `ADD` (unless you need tar extraction or URL fetch)
+- Set `HEALTHCHECK` in the Dockerfile
+
+### Docker Networking
+
+Docker provides several network drivers:
+
+**Bridge (default):** Each container gets a virtual ethernet interface connected to a Linux bridge (`docker0`). Containers on the default bridge communicate by IP only. Containers on a user-defined bridge network get automatic DNS resolution by container name.
+
+```bash
+# Create a user-defined bridge
+docker network create mynet
+
+# Containers on the same network can resolve each other by name
+docker run --name api --network mynet myapi
+docker run --name db --network mynet postgres
+# Inside api container: ping db  --> resolves to db's IP
+```
+
+**Host:** Container shares the host's network stack directly. No port mapping needed, no network isolation. Best for high-throughput, latency-sensitive workloads.
+
+```bash
+docker run --network host myapp  # Binds directly to host ports
+```
+
+**Overlay:** Multi-host networking using VXLAN tunnels. Required for Docker Swarm services spanning multiple nodes. Uses encrypted tunnels for cross-host container communication.
+
+**None:** No networking. For security-sensitive workloads that should not have network access.
+
+**DNS and service discovery:** Docker's embedded DNS server (at `127.0.0.11`) maps container names to IPs on user-defined networks. In Swarm mode, services get a virtual IP (VIP) with built-in load balancing across replicas.
+
+### Volume Management
+
+```bash
+# Named volume (Docker-managed, persists after container removal)
+docker volume create pgdata
+docker run -v pgdata:/var/lib/postgresql/data postgres
+
+# Bind mount (host path mapped into container)
+docker run -v /host/data:/container/data myapp
+
+# tmpfs mount (in-memory, never written to disk -- good for secrets)
+docker run --tmpfs /run/secrets:rw,noexec,nosuid,size=64m myapp
+```
+
+| Mount Type | Persistence | Performance | Use Case |
+|------------|-------------|-------------|----------|
+| Named volume | Yes | Good | Database data, model weights |
+| Bind mount | Yes (host) | Native | Dev hot-reload, config files |
+| tmpfs | No (memory) | Fastest | Secrets, temp processing |
+
+**Backup strategy for named volumes:**
+```bash
+docker run --rm -v pgdata:/data -v $(pwd):/backup alpine \
+  tar czf /backup/pgdata-backup.tar.gz -C /data .
+```
+
+## Practical Applications
+
+### Docker Compose for Local Development
+
+```yaml
+# docker-compose.yml
+services:
+  api:
+    build: ./api
+    ports: ["8000:8000"]
+    environment:
+      - DATABASE_URL=postgresql://postgres:secret@db:5432/app
+      - REDIS_URL=redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:16-alpine
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: secret
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  cache:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+volumes:
+  pgdata:
+```
+
+```bash
+docker run -d --name web -p 8080:80 nginx
+docker ps
+docker logs web
+docker exec -it web /bin/sh
+docker stop web && docker rm web
+```
+
+### Production Container Pattern
+
+```dockerfile
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM gcr.io/distroless/python3-debian12
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY . .
+
+# Non-root user (distroless provides nonroot user)
+USER nonroot
+
+# Health check (note: distroless has no shell, use exec form)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/usr/local/bin/python", "/app/healthcheck.py"]
+
+ENTRYPOINT ["python", "main.py"]
+```
+
+### The PID 1 Problem and Signal Handling
+
+When your application runs as PID 1 inside a container, it has two critical responsibilities it probably was not designed for:
+
+1. **Signal handling**: PID 1 does not get default signal handlers from the kernel. If your app does not explicitly handle SIGTERM, `docker stop` will wait for the timeout (default 10s) then SIGKILL it -- no graceful shutdown.
+
+2. **Zombie reaping**: PID 1 must call `wait()` on orphaned child processes. If it does not, zombie processes accumulate.
+
+**Solutions:**
+
+```bash
+# Option 1: Docker's built-in init (uses tini)
+docker run --init myapp
+
+# Option 2: Add tini to Dockerfile
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y tini && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["tini", "--"]
+CMD ["python", "main.py"]
+
+# Option 3: Handle signals in your application
+```
+
+```python
+# Graceful shutdown in Python
+import signal
+import sys
+
+def handle_sigterm(signum, frame):
+    print("Received SIGTERM, shutting down gracefully...")
+    # Close DB connections, finish in-flight requests, flush logs
+    server.stop(grace=5)
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, handle_sigterm)
+```
+
+### ML/AI-Specific: GPU Containers
+
+The NVIDIA Container Toolkit is installed on the host (not inside containers) and acts as a bridge between Docker and NVIDIA drivers.
+
+```bash
+# Install NVIDIA Container Toolkit
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | \
+  sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+
+# Run GPU-enabled container
+docker run --gpus all nvidia/cuda:12.4-runtime-ubuntu22.04 nvidia-smi
+
+# Specific GPU selection
+docker run --gpus '"device=0,1"' mymodel-server
+
+# PyTorch with GPU
+docker run --gpus all -v ./models:/models pytorch/pytorch:2.3-cuda12.1-runtime \
+  python serve.py --model /models/llama-7b
+```
+
+**Dockerfile for ML model serving:**
+
+```dockerfile
+FROM nvidia/cuda:12.4-runtime-ubuntu22.04 AS base
+RUN apt-get update && apt-get install -y python3 python3-pip && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . /app
+WORKDIR /app
+
+# Pre-download model weights at build time (bakes them into the image)
+RUN python3 download_model.py --model llama-7b --output /models
+
+USER nobody
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s \
+  CMD ["python3", "healthcheck.py"]
+CMD ["python3", "serve.py", "--model", "/models/llama-7b", "--port", "8080"]
+```
+
+Note: For large models (&gt;10GB), baking weights into the image creates huge images. Alternative: mount model weights via volumes and use an init container or sidecar to download them.
+
+### Docker Compose for ML Development
+
+```yaml
+services:
+  model-server:
+    build: ./serving
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    ports: ["8080:8080"]
+    volumes:
+      - model-cache:/models
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+
+  vector-db:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333"]
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  api:
+    build: ./api
+    ports: ["8000:8000"]
+    depends_on:
+      model-server:
+        condition: service_healthy
+
+volumes:
+  model-cache:
+  qdrant-data:
+```
+
+## Key Trade-offs
+
+### Security Hardening Checklist
+
+**Rootless containers** reduce attack surface by 60-80%:
+```bash
+# Enable rootless Docker
+dockerd-rootless-setuptool.sh install
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+```
+
+**Drop all capabilities, add back only what's needed:**
+```bash
+docker run --cap-drop=ALL --cap-add=NET_BIND_SERVICE myapp
+```
+
+**Read-only filesystem:**
+```bash
+docker run --read-only --tmpfs /tmp:rw,noexec,nosuid myapp
+```
+
+**Seccomp profiles** -- Docker's default profile blocks ~44 dangerous syscalls (out of 300+). For high-security workloads, create a custom profile:
+```bash
+docker run --security-opt seccomp=custom-profile.json myapp
+```
+
+**Image signing with Cosign:**
+```bash
+# Sign an image
+cosign sign --key cosign.key myregistry.io/myapp:v1.0
+
+# Verify before deployment
+cosign verify --key cosign.pub myregistry.io/myapp:v1.0
+```
+
+**Security scanning in CI:**
+```bash
+# Scan with Trivy
+trivy image --severity HIGH,CRITICAL --exit-code 1 myapp:latest
+```
+
+### When to Use What: Swarm vs. Kubernetes
+
+| Factor | Docker Compose/Swarm | Kubernetes |
+|--------|---------------------|------------|
+| Setup complexity | Minutes | Hours to days |
+| Learning curve | Low | Steep |
+| Scale | Tens of nodes | Thousands of nodes |
+| Auto-scaling | Basic | Advanced (HPA, VPA, KEDA) |
+| Service mesh | No | Istio, Linkerd |
+| Ecosystem | Small | Massive |
+| Cost | Free, minimal overhead | Significant ops investment |
+| Best for | Small teams, simple apps, edge | Enterprise, complex microservices |
+
+**Rule of thumb:** Start with Docker Compose for development, graduate to Swarm for simple production, and adopt Kubernetes only when you need its advanced features (auto-scaling, service mesh, multi-cluster, custom operators).
+
+### Common Pitfalls
+
+1. **Secrets in images**: Never use `ENV` or `COPY` for secrets. Use Docker secrets, mount at runtime, or use a secrets manager.
+2. **Build cache invalidation**: Copying `requirements.txt` before the full source tree is essential. Otherwise, every code change rebuilds all dependencies.
+3. **Fat images**: Not using multi-stage builds, not cleaning apt caches, including build tools in runtime images.
+4. **Running as root**: Default Docker containers run as root. Always add `USER` directive.
+5. **No health checks**: Without `HEALTHCHECK`, orchestrators cannot detect unhealthy containers.
+6. **Ignoring .dockerignore**: Without it, `COPY . .` includes `.git/`, `node_modules/`, model weights, `.env` files.
+7. **latest tag**: Never use `:latest` in production. Pin to specific versions or digests.
+8. **Not using --init**: Leads to zombie processes and broken graceful shutdown.
+
+## Further Reading
+
+- [Docker Official Documentation](https://docs.docker.com/) -- Canonical reference
+- [OCI Runtime Specification](https://github.com/opencontainers/runtime-spec) -- What "container" formally means
+- [Ivan Velichko: Learning Containers From the Bottom Up](https://iximiuz.com/en/posts/container-learning-path/) -- Best deep-dive on container internals
+- [OWASP Docker Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html) -- Security hardening reference
+- [Sysdig: Dockerfile Best Practices](https://sysdig.com/blog/dockerfile-best-practices/) -- Top 20 security-focused practices
+- [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) -- GPU container setup
+- [Tini: A tiny but valid init for containers](https://github.com/krallin/tini) -- The PID 1 solution
+- [Docker Security Best Practices 2026](https://zeonedge.com/blog/docker-security-best-practices-2026-hardening-containers-build-runtime) -- Current security landscape
+
+## Cheatsheet
+
+**Container lifecycle:**
+```bash
+docker run -d --name app -p 8080:80 myapp     # Create & start
+docker exec -it app /bin/sh                     # Shell into running container
+docker logs -f app                              # Stream logs
+docker stop app                                 # Graceful stop (SIGTERM -> SIGKILL)
+docker rm app                                   # Remove stopped container
+docker system prune -a                          # Nuclear cleanup
+```
+
+**Image management:**
+```bash
+docker build -t myapp:v1 .                      # Build from Dockerfile
+docker build --no-cache -t myapp:v1 .           # Build without cache
+docker images --format "table {{.Repository}}\t{{.Size}}"  # List with sizes
+docker history myapp:v1                          # Show layer sizes
+docker image prune -a                            # Remove unused images
+```
+
+**Debugging:**
+```bash
+docker inspect <container>                       # Full JSON metadata
+docker stats                                     # Live resource usage
+docker top <container>                           # Running processes
+docker diff <container>                          # Filesystem changes
+docker events                                    # Real-time daemon events
+nsenter -t <pid> -n ip addr                     # Enter container's network namespace
+```
+
+**Compose:**
+```bash
+docker compose up -d                             # Start all services
+docker compose logs -f api                       # Follow one service
+docker compose exec api /bin/sh                  # Shell into service
+docker compose down -v                           # Stop & remove volumes
+docker compose build --no-cache                  # Rebuild all images
+```
+
+**Security quick-wins:**
+```bash
+docker run --read-only --tmpfs /tmp myapp        # Read-only root FS
+docker run --cap-drop=ALL --cap-add=NET_BIND_SERVICE myapp  # Minimal caps
+docker run --init myapp                          # PID 1 init process
+docker run --user 1000:1000 myapp                # Non-root user
+docker run --security-opt=no-new-privileges myapp # Prevent privilege escalation
+trivy image myapp:latest                         # Scan for vulnerabilities
+```
+
+**GPU containers:**
+```bash
+docker run --gpus all nvidia/cuda:12.4-runtime-ubuntu22.04 nvidia-smi
+docker run --gpus '"device=0"' mymodel           # Specific GPU
+```
+
+**Key formulas:**
+- Image size = sum of layer sizes (shared layers counted once on disk)
+- Container memory = working set + cache (cgroup tracks both; OOM uses working set)
+- Overlay I/O penalty: first write to a file copies the entire file (copy-on-write)
+- `docker stop` timeout: SIGTERM -> wait 10s (default) -> SIGKILL

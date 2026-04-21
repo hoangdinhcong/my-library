@@ -1,0 +1,576 @@
+---
+title: "Docker & Containerization"
+domain: "devops"
+tags: [docker, containers, namespaces, cgroups, oci, networking, security, orchestration, gpu, production]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://docs.docker.com/engine/security/seccomp/"
+  - "https://docs.docker.com/engine/network/drivers/bridge/"
+  - "https://docs.docker.com/engine/network/drivers/overlay/"
+  - "https://iximiuz.com/en/posts/oci-containers/"
+  - "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html"
+  - "https://sysdig.com/blog/dockerfile-best-practices/"
+  - "https://github.com/krallin/tini"
+  - "https://blog.nginx.org/blog/what-are-namespaces-cgroups-how-do-they-work"
+  - "https://zeonedge.com/blog/docker-security-best-practices-2026-hardening-containers-build-runtime"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "system-design-ai-systems"
+  - "ci-cd-pipelines"
+  - "mlops-model-deployment-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "observability-sre-practices"
+status: "draft"
+---
+
+## Tổng quan
+
+Docker là nền tảng đóng gói ứng dụng và dependency vào các đơn vị nhẹ, portable gọi là container. Khác với máy ảo, container chia sẻ kernel host và sử dụng các nguyên thủy Linux kernel -- namespace cho cô lập và cgroup cho kiểm soát tài nguyên -- để tạo sandbox cấp process. Điều này giúp container khởi động trong mili giây, tiêu thụ overhead tối thiểu, và chạy giống nhau trên môi trường development, staging và production.
+
+Với kỹ sư AI, Docker không chỉ là tiện ích triển khai -- nó là định dạng đóng gói tiêu chuẩn cho ML pipeline, hạ tầng phục vụ model, và môi trường thí nghiệm tái tạo được. Mọi framework ML lớn (PyTorch, TensorFlow, vLLM, Triton) đều cung cấp Docker image chính thức. Hiểu container internal giúp bạn debug vấn đề GPU passthrough, tối ưu image model nhiều GB, thiết kế endpoint inference bảo mật, và suy luận về đảm bảo cô lập (và hạn chế) mà container thực sự cung cấp.
+
+Ghi chú này vượt xa `docker run` -- nó bao gồm nguyên thủy kernel bên dưới, tối ưu image cho production, mô hình networking, hardening bảo mật, vấn đề PID 1, container GPU cho ML workload, và khi nào cần đến orchestration.
+
+<WhyPrompt
+  question="Tại sao container chia sẻ kernel của host thay vì chạy kernel riêng?"
+  answer="Chia sẻ kernel giúp loại bỏ overhead của việc chạy một hệ điều hành đầy đủ cho mỗi container. Điều này giúp container khởi động trong vài mili giây và sử dụng ít bộ nhớ hơn nhiều -- không cần boot OS, không có hypervisor, không có phần cứng giả lập. Đánh đổi là cô lập yếu hơn VM: một kernel exploit có thể thoát khỏi container."
+/>
+
+## Khái niệm cốt lõi
+
+### Container không phải VM
+
+Máy ảo chạy một kernel guest OS đầy đủ trên phần cứng giả lập qua hypervisor. Container là process Linux thông thường (hoặc cây process) mà tầm nhìn hệ thống bị kernel hạn chế. Không có guest kernel, không có overhead hypervisor, và không có giả lập phần cứng. Process container chạy trực tiếp trên host kernel với syscall đi thẳng đến host.
+
+Hệ quả quan trọng:
+- **Khởi động**: Container khởi động trong mili giây (không boot OS), VM mất giây đến phút.
+- **Overhead**: Overhead bộ nhớ container gần bằng không; VM dành riêng bộ nhớ cho guest OS.
+- **Cô lập**: VM có cô lập mạnh hơn (kernel riêng); container chia sẻ host kernel, nên exploit kernel có thể thoát container.
+- **Mật độ**: Một host có thể chạy hàng trăm container so với hàng chục VM.
+
+### Linux Namespace (Cô lập)
+
+Namespace phân vùng tài nguyên kernel để mỗi container thấy instance cô lập riêng:
+
+| Namespace | Cô lập gì | Ý nghĩa |
+|-----------|-----------|---------|
+| **PID** | Process ID | Container thấy PID 1 riêng; không thấy process host |
+| **NET** | Network stack | Địa chỉ IP riêng, port, bảng routing, quy tắc iptables |
+| **MNT** | Filesystem mount | Root filesystem riêng; không thấy mount host |
+| **UTS** | Hostname | Container có hostname riêng |
+| **IPC** | Tài nguyên IPC | Shared memory cô lập, semaphore, message queue |
+| **USER** | User/group ID | UID 0 trong container map thành UID không đặc quyền trên host |
+| **CGROUP** | Khả năng hiển thị cgroup | Container chỉ thấy cgroup hierarchy riêng |
+
+Bên trong, `runc` (OCI reference runtime) gọi `clone()` với flag namespace, sau đó `exec()` entrypoint container trong namespace set mới.
+
+### Control Group (cgroup) -- Giới hạn tài nguyên
+
+Cgroup kiểm soát lượng CPU, bộ nhớ, I/O, và băng thông mạng mà container có thể sử dụng. Docker sử dụng cgroup v2 mặc định trên kernel hiện đại (5.8+).
+
+```bash
+# Limit container to 2 CPUs and 1GB memory
+docker run --cpus=2 --memory=1g --memory-swap=1g myapp
+
+# Limit I/O bandwidth
+docker run --device-read-bps /dev/sda:100mb myapp
+```
+
+Các cgroup controller chính:
+- **cpu**: CPU share, quota (CFS bandwidth control), pinning
+- **memory**: Hard limit (OOM kill), soft limit (reclaim priority), swap
+- **blkio**: Giới hạn băng thông và IOPS I/O đĩa
+- **pids**: Số process tối đa (ngăn fork bomb)
+
+Khi container vượt memory limit, kernel OOM killer kết thúc nó. Đây là ranh giới cứng, không phải gợi ý.
+
+### Union Filesystem và Image Layer
+
+Docker image được xây từ các layer chỉ đọc xếp chồng sử dụng OverlayFS (storage driver mặc định). Mỗi lệnh Dockerfile tạo một layer mới:
+
+```
+Layer 4: COPY app.py /app/          (your code)
+Layer 3: RUN pip install -r req.txt (dependencies)
+Layer 2: RUN apt-get install python3 (system packages)
+Layer 1: FROM ubuntu:22.04           (base OS)
+```
+
+Khi container chạy, Docker thêm một layer đọc-ghi mỏng lên trên (layer "container"). Ghi sử dụng copy-on-write: file được sao chép từ layer dưới lên layer trên trước khi sửa đổi.
+
+**Cơ chế OverlayFS:**
+- `lowerdir`: Layer image chỉ đọc (gộp theo thứ tự)
+- `upperdir`: Layer ghi được của container
+- `workdir`: Thư mục làm việc nội bộ OverlayFS
+- `merged`: Tầm nhìn hợp nhất hiển thị cho container
+
+### Đặc tả OCI
+
+Open Container Initiative (OCI) định nghĩa ba spec:
+1. **Runtime Spec**: Cách chạy container từ filesystem bundle + `config.json` (namespace, cgroup, mount, capability)
+2. **Image Spec**: Cách đóng gói layer + metadata thành định dạng image phân phối được
+3. **Distribution Spec**: Cách push/pull image đến/từ registry
+
+`runc` là triển khai tham chiếu của OCI Runtime Spec. Gần như mọi container bạn đã chạy đều được khởi động bởi `runc`, nó đọc `config.json`, gọi `clone()` để vào namespace, ghi file cgroup, thiết lập mount, bỏ capability, và `exec()` process của bạn.
+
+<Quiz question="Sự khác biệt chính giữa Docker image và container là gì?">
+  <Option>Image lớn hơn container</Option>
+  <Option correct>Image là template chỉ đọc; container là instance đang chạy của image</Option>
+  <Option>Container có thể tồn tại mà không cần image</Option>
+  <Option>Image chạy trên host, container chạy trong VM</Option>
+</Quiz>
+
+## Cách hoạt động
+
+### Kiến trúc Docker
+
+```
+docker CLI  -->  Docker Daemon (dockerd)  -->  containerd  -->  runc
+                      |                           |
+                 REST API              OCI Runtime Spec
+                 Image mgmt           Container lifecycle
+                 Networking            Image pull/push
+                 Volumes               Snapshot/storage
+```
+
+1. `docker run` gửi request đến `dockerd` qua Docker API
+2. `dockerd` ủy quyền cho `containerd` (container runtime)
+3. `containerd` pull image, chuẩn bị filesystem bundle
+4. `containerd` gọi `runc` với OCI `config.json`
+5. `runc` tạo namespace, thiết lập cgroup, mount overlayfs, bỏ privilege, và `exec()` entrypoint
+
+<Diagram steps="Dockerfile -> docker build -> Image -> docker run -> Container" title="Quy trình Docker Build và Run" />
+
+### Best Practice Dockerfile
+
+**Multi-stage build** -- tối ưu có tác động lớn nhất:
+
+```dockerfile
+# Stage 1: Build
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+COPY . .
+
+# Stage 2: Runtime (minimal image)
+FROM python:3.12-slim
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY --from=builder /app .
+USER nobody
+ENTRYPOINT ["python", "main.py"]
+```
+
+**Chiến lược cache layer** -- sắp xếp lệnh từ ít thay đổi nhất đến thay đổi nhiều nhất:
+
+```dockerfile
+FROM python:3.12-slim           # Changes rarely
+RUN apt-get update && \         # Changes rarely
+    apt-get install -y libpq-dev && \
+    rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .          # Changes sometimes
+RUN pip install -r requirements.txt
+COPY . .                         # Changes every build
+```
+
+**Lựa chọn base image:**
+
+| Base Image | Kích thước | Shell | Trường hợp sử dụng |
+|------------|-----------|-------|---------------------|
+| `scratch` | 0 MB | Không | Binary Go/Rust tĩnh |
+| `distroless` | ~2 MB | Không | App cần runtime libc tối thiểu |
+| `alpine` | ~5 MB | Có | Khi cần package manager |
+| `*-slim` | ~80 MB | Có | Khi cần apt/thư viện chuẩn |
+| Full distro | ~200+ MB | Có | Chỉ dev/debug |
+
+**Quy tắc Dockerfile quan trọng:**
+- Pin image bằng digest cho tính tái tạo: `FROM python:3.12@sha256:abc123...`
+- Không bao giờ chạy root trong production: thêm `USER nobody` hoặc tạo user riêng
+- Dùng `.dockerignore` để loại trừ `.git/`, `node_modules/`, `__pycache__/`, `.env`, model weight khi build
+- Kết hợp lệnh `RUN` với `&&` để giảm layer
+- Xóa cache package manager trong cùng layer: `rm -rf /var/lib/apt/lists/*`
+- Dùng `COPY` không phải `ADD` (trừ khi cần giải nén tar hoặc fetch URL)
+- Đặt `HEALTHCHECK` trong Dockerfile
+
+### Docker Networking
+
+Docker cung cấp nhiều network driver:
+
+**Bridge (mặc định):** Mỗi container nhận virtual ethernet interface kết nối vào Linux bridge (`docker0`). Container trên bridge mặc định giao tiếp chỉ bằng IP. Container trên user-defined bridge network có DNS resolution tự động theo tên container.
+
+```bash
+# Create a user-defined bridge
+docker network create mynet
+
+# Containers on the same network can resolve each other by name
+docker run --name api --network mynet myapi
+docker run --name db --network mynet postgres
+# Inside api container: ping db  --> resolves to db's IP
+```
+
+**Host:** Container chia sẻ network stack của host trực tiếp. Không cần port mapping, không cô lập mạng. Tốt nhất cho workload throughput cao, nhạy latency.
+
+```bash
+docker run --network host myapp  # Binds directly to host ports
+```
+
+**Overlay:** Networking multi-host sử dụng VXLAN tunnel. Cần cho Docker Swarm service trải trên nhiều node. Dùng encrypted tunnel cho giao tiếp container cross-host.
+
+**None:** Không networking. Cho workload nhạy bảo mật không nên có truy cập mạng.
+
+**DNS và service discovery:** DNS server nhúng của Docker (tại `127.0.0.11`) map tên container thành IP trên user-defined network. Trong Swarm mode, service nhận virtual IP (VIP) với load balancing tích hợp trên các replica.
+
+### Quản lý Volume
+
+```bash
+# Named volume (Docker-managed, persists after container removal)
+docker volume create pgdata
+docker run -v pgdata:/var/lib/postgresql/data postgres
+
+# Bind mount (host path mapped into container)
+docker run -v /host/data:/container/data myapp
+
+# tmpfs mount (in-memory, never written to disk -- good for secrets)
+docker run --tmpfs /run/secrets:rw,noexec,nosuid,size=64m myapp
+```
+
+| Loại Mount | Tồn tại lâu dài | Hiệu năng | Trường hợp sử dụng |
+|------------|-----------------|-----------|---------------------|
+| Named volume | Có | Tốt | Dữ liệu database, model weight |
+| Bind mount | Có (host) | Native | Dev hot-reload, file config |
+| tmpfs | Không (bộ nhớ) | Nhanh nhất | Secret, xử lý tạm |
+
+**Chiến lược backup cho named volume:**
+```bash
+docker run --rm -v pgdata:/data -v $(pwd):/backup alpine \
+  tar czf /backup/pgdata-backup.tar.gz -C /data .
+```
+
+## Ứng dụng thực tế
+
+### Docker Compose cho phát triển local
+
+```yaml
+# docker-compose.yml
+services:
+  api:
+    build: ./api
+    ports: ["8000:8000"]
+    environment:
+      - DATABASE_URL=postgresql://postgres:secret@db:5432/app
+      - REDIS_URL=redis://cache:6379
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:16-alpine
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: secret
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  cache:
+    image: redis:7-alpine
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+volumes:
+  pgdata:
+```
+
+### Mẫu container Production
+
+```dockerfile
+FROM python:3.12-slim AS builder
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM gcr.io/distroless/python3-debian12
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY . .
+
+# Non-root user (distroless provides nonroot user)
+USER nonroot
+
+# Health check (note: distroless has no shell, use exec form)
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/usr/local/bin/python", "/app/healthcheck.py"]
+
+ENTRYPOINT ["python", "main.py"]
+```
+
+### Vấn đề PID 1 và xử lý Signal
+
+Khi ứng dụng chạy với PID 1 bên trong container, nó có hai trách nhiệm quan trọng mà nó có thể không được thiết kế cho:
+
+1. **Xử lý signal**: PID 1 không nhận signal handler mặc định từ kernel. Nếu ứng dụng không xử lý SIGTERM rõ ràng, `docker stop` sẽ chờ timeout (mặc định 10 giây) rồi SIGKILL -- không có graceful shutdown.
+
+2. **Thu dọn zombie**: PID 1 phải gọi `wait()` trên các child process mồ côi. Nếu không, zombie process tích lũy.
+
+**Giải pháp:**
+
+```bash
+# Option 1: Docker's built-in init (uses tini)
+docker run --init myapp
+
+# Option 2: Add tini to Dockerfile
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y tini && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["tini", "--"]
+CMD ["python", "main.py"]
+
+# Option 3: Handle signals in your application
+```
+
+```python
+# Graceful shutdown in Python
+import signal
+import sys
+
+def handle_sigterm(signum, frame):
+    print("Received SIGTERM, shutting down gracefully...")
+    # Close DB connections, finish in-flight requests, flush logs
+    server.stop(grace=5)
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, handle_sigterm)
+```
+
+### Đặc thù ML/AI: Container GPU
+
+NVIDIA Container Toolkit được cài trên host (không phải bên trong container) và hoạt động như cầu nối giữa Docker và NVIDIA driver.
+
+```bash
+# Install NVIDIA Container Toolkit
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | \
+  sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+sudo apt-get update && sudo apt-get install -y nvidia-container-toolkit
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+
+# Run GPU-enabled container
+docker run --gpus all nvidia/cuda:12.4-runtime-ubuntu22.04 nvidia-smi
+
+# Specific GPU selection
+docker run --gpus '"device=0,1"' mymodel-server
+
+# PyTorch with GPU
+docker run --gpus all -v ./models:/models pytorch/pytorch:2.3-cuda12.1-runtime \
+  python serve.py --model /models/llama-7b
+```
+
+**Dockerfile cho phục vụ model ML:**
+
+```dockerfile
+FROM nvidia/cuda:12.4-runtime-ubuntu22.04 AS base
+RUN apt-get update && apt-get install -y python3 python3-pip && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . /app
+WORKDIR /app
+
+# Pre-download model weights at build time (bakes them into the image)
+RUN python3 download_model.py --model llama-7b --output /models
+
+USER nobody
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s \
+  CMD ["python3", "healthcheck.py"]
+CMD ["python3", "serve.py", "--model", "/models/llama-7b", "--port", "8080"]
+```
+
+Lưu ý: Với model lớn (&gt;10GB), đưa weight vào image tạo image rất lớn. Thay thế: mount model weight qua volume và dùng init container hoặc sidecar để tải.
+
+### Docker Compose cho phát triển ML
+
+```yaml
+services:
+  model-server:
+    build: ./serving
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    ports: ["8080:8080"]
+    volumes:
+      - model-cache:/models
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+
+  vector-db:
+    image: qdrant/qdrant:latest
+    ports: ["6333:6333"]
+    volumes:
+      - qdrant-data:/qdrant/storage
+
+  api:
+    build: ./api
+    ports: ["8000:8000"]
+    depends_on:
+      model-server:
+        condition: service_healthy
+
+volumes:
+  model-cache:
+  qdrant-data:
+```
+
+## Đánh đổi quan trọng
+
+### Checklist hardening bảo mật
+
+**Rootless container** giảm bề mặt tấn công 60-80%:
+```bash
+# Enable rootless Docker
+dockerd-rootless-setuptool.sh install
+export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/docker.sock
+```
+
+**Bỏ tất cả capability, chỉ thêm lại những gì cần:**
+```bash
+docker run --cap-drop=ALL --cap-add=NET_BIND_SERVICE myapp
+```
+
+**Filesystem chỉ đọc:**
+```bash
+docker run --read-only --tmpfs /tmp:rw,noexec,nosuid myapp
+```
+
+**Seccomp profile** -- profile mặc định của Docker chặn ~44 syscall nguy hiểm (trong hơn 300+). Cho workload bảo mật cao, tạo profile tùy chỉnh:
+```bash
+docker run --security-opt seccomp=custom-profile.json myapp
+```
+
+**Ký image với Cosign:**
+```bash
+# Sign an image
+cosign sign --key cosign.key myregistry.io/myapp:v1.0
+
+# Verify before deployment
+cosign verify --key cosign.pub myregistry.io/myapp:v1.0
+```
+
+**Quét bảo mật trong CI:**
+```bash
+# Scan with Trivy
+trivy image --severity HIGH,CRITICAL --exit-code 1 myapp:latest
+```
+
+### Khi nào dùng gì: Swarm vs. Kubernetes
+
+| Yếu tố | Docker Compose/Swarm | Kubernetes |
+|--------|---------------------|------------|
+| Độ phức tạp setup | Phút | Giờ đến ngày |
+| Đường cong học tập | Thấp | Dốc |
+| Quy mô | Hàng chục node | Hàng nghìn node |
+| Auto-scaling | Cơ bản | Nâng cao (HPA, VPA, KEDA) |
+| Service mesh | Không | Istio, Linkerd |
+| Hệ sinh thái | Nhỏ | Khổng lồ |
+| Chi phí | Miễn phí, overhead tối thiểu | Đầu tư vận hành đáng kể |
+| Phù hợp nhất | Nhóm nhỏ, app đơn giản, edge | Enterprise, microservice phức tạp |
+
+**Quy tắc chung:** Bắt đầu với Docker Compose cho development, nâng lên Swarm cho production đơn giản, và chỉ dùng Kubernetes khi bạn cần tính năng nâng cao (auto-scaling, service mesh, multi-cluster, custom operator).
+
+### Lỗi thường gặp
+
+1. **Secret trong image**: Không bao giờ dùng `ENV` hoặc `COPY` cho secret. Dùng Docker secret, mount lúc runtime, hoặc dùng secrets manager.
+2. **Hủy build cache**: Sao chép `requirements.txt` trước toàn bộ source tree là thiết yếu. Nếu không, mỗi thay đổi code rebuild tất cả dependency.
+3. **Image phình to**: Không dùng multi-stage build, không xóa apt cache, để build tool trong runtime image.
+4. **Chạy root**: Container Docker mặc định chạy root. Luôn thêm directive `USER`.
+5. **Không health check**: Không có `HEALTHCHECK`, orchestrator không thể phát hiện container không khỏe mạnh.
+6. **Bỏ qua .dockerignore**: Không có nó, `COPY . .` bao gồm `.git/`, `node_modules/`, model weight, file `.env`.
+7. **Tag latest**: Không bao giờ dùng `:latest` trong production. Pin phiên bản cụ thể hoặc digest.
+8. **Không dùng --init**: Dẫn đến zombie process và graceful shutdown hỏng.
+
+## Đọc thêm
+
+- [Docker Official Documentation](https://docs.docker.com/) -- Tài liệu tham khảo chính thức
+- [OCI Runtime Specification](https://github.com/opencontainers/runtime-spec) -- "Container" chính thức nghĩa là gì
+- [Ivan Velichko: Learning Containers From the Bottom Up](https://iximiuz.com/en/posts/container-learning-path/) -- Đi sâu tốt nhất về container internal
+- [OWASP Docker Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Docker_Security_Cheat_Sheet.html) -- Tham khảo hardening bảo mật
+- [Sysdig: Dockerfile Best Practices](https://sysdig.com/blog/dockerfile-best-practices/) -- Top 20 practice tập trung bảo mật
+- [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) -- Setup container GPU
+- [Tini: A tiny but valid init for containers](https://github.com/krallin/tini) -- Giải pháp PID 1
+- [Docker Security Best Practices 2026](https://zeonedge.com/blog/docker-security-best-practices-2026-hardening-containers-build-runtime) -- Bối cảnh bảo mật hiện tại
+
+## Bảng tóm tắt nhanh
+
+**Vòng đời container:**
+```bash
+docker run -d --name app -p 8080:80 myapp     # Create & start
+docker exec -it app /bin/sh                     # Shell into running container
+docker logs -f app                              # Stream logs
+docker stop app                                 # Graceful stop (SIGTERM -> SIGKILL)
+docker rm app                                   # Remove stopped container
+docker system prune -a                          # Nuclear cleanup
+```
+
+**Quản lý image:**
+```bash
+docker build -t myapp:v1 .                      # Build from Dockerfile
+docker build --no-cache -t myapp:v1 .           # Build without cache
+docker images --format "table {{.Repository}}\t{{.Size}}"  # List with sizes
+docker history myapp:v1                          # Show layer sizes
+docker image prune -a                            # Remove unused images
+```
+
+**Debug:**
+```bash
+docker inspect <container>                       # Full JSON metadata
+docker stats                                     # Live resource usage
+docker top <container>                           # Running processes
+docker diff <container>                          # Filesystem changes
+docker events                                    # Real-time daemon events
+nsenter -t <pid> -n ip addr                     # Enter container's network namespace
+```
+
+**Compose:**
+```bash
+docker compose up -d                             # Start all services
+docker compose logs -f api                       # Follow one service
+docker compose exec api /bin/sh                  # Shell into service
+docker compose down -v                           # Stop & remove volumes
+docker compose build --no-cache                  # Rebuild all images
+```
+
+**Thắng nhanh bảo mật:**
+```bash
+docker run --read-only --tmpfs /tmp myapp        # Read-only root FS
+docker run --cap-drop=ALL --cap-add=NET_BIND_SERVICE myapp  # Minimal caps
+docker run --init myapp                          # PID 1 init process
+docker run --user 1000:1000 myapp                # Non-root user
+docker run --security-opt=no-new-privileges myapp # Prevent privilege escalation
+trivy image myapp:latest                         # Scan for vulnerabilities
+```
+
+**Container GPU:**
+```bash
+docker run --gpus all nvidia/cuda:12.4-runtime-ubuntu22.04 nvidia-smi
+docker run --gpus '"device=0"' mymodel           # Specific GPU
+```
+
+**Công thức chính:**
+- Kích thước image = tổng kích thước layer (layer chia sẻ chỉ tính một lần trên đĩa)
+- Bộ nhớ container = working set + cache (cgroup theo dõi cả hai; OOM dùng working set)
+- Phạt I/O overlay: ghi đầu tiên vào file sao chép toàn bộ file (copy-on-write)
+- Timeout `docker stop`: SIGTERM -> chờ 10 giây (mặc định) -> SIGKILL

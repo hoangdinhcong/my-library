@@ -1,0 +1,93 @@
+{
+  "nodes": [
+    { "id": "caching-strategies", "label": "Caching Strategies", "group": "core" },
+
+    { "id": "cache-aside", "label": "Cache-Aside (Lazy Load)", "group": "patterns" },
+    { "id": "read-through", "label": "Read-Through", "group": "patterns" },
+    { "id": "write-through", "label": "Write-Through", "group": "patterns" },
+    { "id": "write-behind", "label": "Write-Behind (Write-Back)", "group": "patterns" },
+    { "id": "refresh-ahead", "label": "Refresh-Ahead", "group": "patterns" },
+
+    { "id": "redis", "label": "Redis", "group": "redis" },
+    { "id": "data-structures", "label": "Data Structures", "group": "redis" },
+    { "id": "eviction-policies", "label": "Eviction Policies", "group": "redis" },
+    { "id": "sentinel", "label": "Sentinel (HA)", "group": "redis" },
+    { "id": "cluster", "label": "Cluster Mode", "group": "redis" },
+    { "id": "pubsub", "label": "Pub/Sub", "group": "redis" },
+    { "id": "lua-scripting", "label": "Lua Scripting", "group": "redis" },
+
+    { "id": "cdn-caching", "label": "CDN Caching", "group": "cdn" },
+    { "id": "cache-control-headers", "label": "Cache-Control Headers", "group": "cdn" },
+    { "id": "cloudflare", "label": "Cloudflare", "group": "cdn" },
+    { "id": "cloudfront", "label": "CloudFront", "group": "cdn" },
+    { "id": "versioned-filenames", "label": "Versioned Filenames", "group": "cdn" },
+    { "id": "stale-while-revalidate", "label": "stale-while-revalidate", "group": "cdn" },
+
+    { "id": "cache-invalidation", "label": "Cache Invalidation", "group": "invalidation" },
+    { "id": "ttl-based", "label": "TTL-Based", "group": "invalidation" },
+    { "id": "event-driven", "label": "Event-Driven", "group": "invalidation" },
+    { "id": "version-based", "label": "Version-Based", "group": "invalidation" },
+    { "id": "tag-based", "label": "Tag-Based", "group": "invalidation" },
+
+    { "id": "cache-stampede", "label": "Cache Stampede", "group": "failure" },
+    { "id": "distributed-locking", "label": "Distributed Locking", "group": "failure" },
+    { "id": "probabilistic-early-recomp", "label": "Probabilistic Early Recomp", "group": "failure" },
+    { "id": "singleflight", "label": "Singleflight", "group": "failure" },
+    { "id": "cold-start", "label": "Cold Start", "group": "failure" },
+    { "id": "graceful-degradation", "label": "Graceful Degradation", "group": "failure" },
+
+    { "id": "hit-ratio", "label": "Hit Ratio", "group": "ops" },
+    { "id": "ttl-design", "label": "TTL Design", "group": "ops" },
+    { "id": "multi-layer-caching", "label": "Multi-Layer Caching", "group": "ops" },
+    { "id": "serialization", "label": "Serialization", "group": "ops" }
+  ],
+  "edges": [
+    { "source": "caching-strategies", "target": "cache-aside" },
+    { "source": "caching-strategies", "target": "read-through" },
+    { "source": "caching-strategies", "target": "write-through" },
+    { "source": "caching-strategies", "target": "write-behind" },
+    { "source": "caching-strategies", "target": "refresh-ahead" },
+    { "source": "caching-strategies", "target": "redis" },
+    { "source": "caching-strategies", "target": "cdn-caching" },
+    { "source": "caching-strategies", "target": "cache-invalidation" },
+    { "source": "caching-strategies", "target": "cache-stampede" },
+    { "source": "caching-strategies", "target": "multi-layer-caching" },
+
+    { "source": "redis", "target": "data-structures" },
+    { "source": "redis", "target": "eviction-policies" },
+    { "source": "redis", "target": "sentinel" },
+    { "source": "redis", "target": "cluster" },
+    { "source": "redis", "target": "pubsub" },
+    { "source": "redis", "target": "lua-scripting" },
+
+    { "source": "cdn-caching", "target": "cache-control-headers" },
+    { "source": "cdn-caching", "target": "cloudflare" },
+    { "source": "cdn-caching", "target": "cloudfront" },
+    { "source": "cdn-caching", "target": "versioned-filenames" },
+    { "source": "cache-control-headers", "target": "stale-while-revalidate" },
+
+    { "source": "cache-invalidation", "target": "ttl-based" },
+    { "source": "cache-invalidation", "target": "event-driven" },
+    { "source": "cache-invalidation", "target": "version-based" },
+    { "source": "cache-invalidation", "target": "tag-based" },
+
+    { "source": "cache-stampede", "target": "distributed-locking" },
+    { "source": "cache-stampede", "target": "probabilistic-early-recomp" },
+    { "source": "cache-stampede", "target": "singleflight" },
+    { "source": "cache-stampede", "target": "cold-start" },
+
+    { "source": "cache-aside", "target": "redis" },
+    { "source": "write-through", "target": "cache-invalidation" },
+    { "source": "write-behind", "target": "cache-stampede" },
+    { "source": "pubsub", "target": "event-driven" },
+    { "source": "refresh-ahead", "target": "probabilistic-early-recomp" },
+    { "source": "ttl-based", "target": "ttl-design" },
+    { "source": "distributed-locking", "target": "redis" },
+    { "source": "versioned-filenames", "target": "cache-invalidation" },
+    { "source": "graceful-degradation", "target": "hit-ratio" },
+    { "source": "multi-layer-caching", "target": "redis" },
+    { "source": "multi-layer-caching", "target": "cdn-caching" },
+    { "source": "eviction-policies", "target": "hit-ratio" },
+    { "source": "serialization", "target": "redis" }
+  ]
+}

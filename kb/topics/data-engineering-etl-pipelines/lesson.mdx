@@ -1,0 +1,85 @@
+---
+title: "Data Engineering — ETL/ELT Pipelines: Interactive Lesson"
+topic: "data-engineering-etl-pipelines"
+domain: "devops"
+---
+
+## Exercise 1: ETL vs ELT Fundamentals
+
+<Quiz question="Your company must mask PII before any data enters the warehouse due to GDPR. Which approach is correct?">
+  <Option>ELT — load raw data first, then mask via dbt transformations in the warehouse</Option>
+  <Option correct>ETL — transform and mask PII during the extract/transform step before loading</Option>
+  <Option>Either works — both patterns provide the same PII guarantees</Option>
+  <Option>CDC — change data capture automatically strips PII at the source</Option>
+</Quiz>
+
+## Exercise 2: Modern Data Stack Layers
+
+<Quiz question="In a modern ELT pipeline, which tool handles the Transform step after data has been loaded into the warehouse?">
+  <Option>Airbyte — open-source connector platform</Option>
+  <Option>Airflow — orchestration DAG scheduler</Option>
+  <Option correct>dbt — SQL-based transformation tool that runs inside the warehouse</Option>
+  <Option>Kafka — distributed event streaming platform</Option>
+</Quiz>
+
+## Exercise 3: Orchestrator Selection
+
+<Scenario
+  title="Choosing an Orchestrator"
+  context="You are a data engineer joining a startup that is building its first data platform from scratch. The team is Python-heavy, all transformations are in dbt, and you need full data asset lineage to debug pipeline failures quickly. The team has no prior orchestration experience."
+>
+  <Decision option="Choose Apache Airflow">
+    <Outcome type="partial">
+      Airflow is battle-tested with a huge ecosystem and is widely used with dbt via the Cosmos integration. However, it has a heavier operational setup and its task-centric model means you will not get native data asset lineage out of the box. For a greenfield project this is more setup than needed.
+    </Outcome>
+  </Decision>
+  <Decision option="Choose Dagster">
+    <Outcome type="success">
+      Dagster is the right choice here. Its software-defined assets model provides built-in data lineage, integrated testing, and the best local development experience. For a new platform where the team wants to understand what data each pipeline produces and how assets depend on each other, Dagster's asset-centric model is a natural fit.
+    </Outcome>
+  </Decision>
+  <Decision option="Choose Prefect">
+    <Outcome type="partial">
+      Prefect has the simplest API and is great for Python-heavy teams. It is fast to prototype but its decorator-based model is task-centric rather than asset-centric, so you will not get native data lineage. For dynamic workflows it excels, but this team prioritizes lineage over simplicity.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Data Quality Pillars
+
+<Quiz question="A downstream dashboard starts showing unexpectedly low row counts two hours after a pipeline run. Which of the five data quality pillars is most likely violated?">
+  <Option>Schema — column names or types have changed</Option>
+  <Option>Distribution — values are outside expected ranges</Option>
+  <Option correct>Volume — expected row counts are not being met</Option>
+  <Option>Lineage — data provenance cannot be traced</Option>
+</Quiz>
+
+## Exercise 5: Streaming Architecture
+
+<Scenario
+  title="Real-Time Feature Pipeline Design"
+  context="Your ML team needs real-time user purchase features (e.g., rolling 1-hour purchase count) available in under 50ms for a fraud detection model serving live traffic. The features also need to be available historically for model retraining."
+>
+  <Decision option="Store everything in Snowflake and query at inference time">
+    <Outcome type="failure">
+      Snowflake is an analytical warehouse optimized for batch queries, not sub-50ms lookups. Querying it at inference time will add hundreds of milliseconds of latency, breaking the SLA. This approach also couples the serving path to your warehouse, creating a reliability risk.
+    </Outcome>
+  </Decision>
+  <Decision option="Use a Feature Store with dual online/offline storage">
+    <Outcome type="success">
+      A feature store (Feast, Tecton, or Hopsworks) is designed exactly for this. Kafka + Flink compute the rolling features in real-time and write to two stores: an online store (Redis/DynamoDB) for sub-50ms inference lookups, and an offline store (S3/Snowflake) for training data. This eliminates training-serving skew and meets both latency and historical requirements.
+    </Outcome>
+  </Decision>
+  <Decision option="Write features directly to Kafka topics for the model to consume">
+    <Outcome type="partial">
+      Kafka can provide low-latency access but it is not designed as a queryable key-value store for point lookups. You would need to build consumer logic for the model, manage offset state, and there is no native offline store for historical training data. This adds complexity that a feature store solves out of the box.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Teach It Back
+
+<TeachBack
+  concept="dbt Materializations"
+  referenceAnswer="dbt offers four materializations. 'view' is the default — it runs a SELECT but does not store data, keeping things lightweight. 'table' drops and recreates the full table on every run — good for marts where full accuracy matters. 'incremental' appends or merges only new/changed rows using a unique_key, making it efficient for large fact tables. 'ephemeral' compiles to a CTE inlined into downstream models, never materializing to the database. Choose incremental for large append-only tables, table for smaller marts, view for staging, and ephemeral for reusable intermediate logic."
+/>

@@ -1,0 +1,95 @@
+---
+title: "GitOps with ArgoCD & Flux — Interactive Lesson"
+topic: "gitops-argocd-flux"
+domain: "devops"
+---
+
+## Exercise 1: Push vs Pull — The Core Shift
+
+In traditional CI/CD, a pipeline holds cluster credentials and runs `kubectl apply` as the final step. GitOps flips this: an in-cluster agent continuously pulls from Git and reconciles.
+
+<Quiz question="What is the primary reason GitOps is considered more secure than push-based CI/CD deployments?">
+  <Option>GitOps uses encrypted Git repositories by default</Option>
+  <Option correct>CI pipelines no longer need cluster credentials — only the in-cluster agent does</Option>
+  <Option>GitOps automatically configures Kubernetes RBAC policies</Option>
+  <Option>Deployments are faster because they bypass the CI pipeline</Option>
+</Quiz>
+
+## Exercise 2: The Four GitOps Principles
+
+The OpenGitOps specification defines four principles that every GitOps implementation must satisfy.
+
+<Quiz question="Which GitOps principle ensures that unauthorized manual changes to a cluster are automatically corrected?">
+  <Option>Declarative — desired state is expressed as config files</Option>
+  <Option>Versioned and Immutable — state is stored in Git</Option>
+  <Option>Pulled Automatically — agents pull state from Git</Option>
+  <Option correct>Continuously Reconciled — agents observe and correct drift</Option>
+</Quiz>
+
+## Exercise 3: Flux Controller Responsibilities
+
+Flux is built as composable controllers, each responsible for a specific concern.
+
+<Quiz question="Which Flux controller is responsible for fetching code and manifests from Git repositories?">
+  <Option>Kustomize Controller</Option>
+  <Option correct>Source Controller</Option>
+  <Option>Helm Controller</Option>
+  <Option>Notification Controller</Option>
+</Quiz>
+
+## Exercise 4: Drift Detection Scenario
+
+You manage a production cluster with ArgoCD and `selfHeal: true` configured on all applications.
+
+<Scenario
+  title="Unauthorized Scale Operation"
+  context="An on-call engineer panics during an incident and runs: kubectl scale deployment api-server --replicas=10 -n production. The ArgoCD Application for api-server declares replicas: 3 in Git. The incident resolves and the engineer forgets to undo the change."
+>
+  <Decision text="Do nothing — trust the engineer to revert it later">
+    <Outcome type="bad">
+      Without action, the discrepancy remains indefinitely in a push-based system. But with ArgoCD selfHeal: true, this is actually a non-issue — ArgoCD will automatically detect the drift at the next reconciliation cycle (within the configured interval) and revert the replicas back to 3. The unauthorized change is undone automatically without any human follow-up needed.
+    </Outcome>
+  </Decision>
+  <Decision text="Wait for ArgoCD to detect and heal the drift automatically">
+    <Outcome type="good">
+      Correct. ArgoCD's selfHeal feature continuously compares live state to desired state. Within the reconciliation interval, it detects that replicas=10 does not match the Git-declared replicas=3 and applies a corrective sync. This is exactly the self-healing property of continuous reconciliation. The Git history provides a permanent record that the declared state was never changed — no audit trail cleanup needed.
+    </Outcome>
+  </Decision>
+  <Decision text="Manually run argocd app sync to force immediate reconciliation">
+    <Outcome type="neutral">
+      This works but is unnecessary if you trust the automatic reconciliation. It will sync immediately rather than waiting for the next poll interval. Use this pattern when you need instant correction — for example, if the reconciliation interval is long (e.g., 10 minutes) and you need the revert right now.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5: Secrets Management Strategy
+
+Your team is adopting GitOps for a new microservices platform. You need to decide how to handle Kubernetes Secrets — you cannot store plain Secret YAML in Git.
+
+<Scenario
+  title="Choosing a Secrets Strategy"
+  context="You are setting up Flux for a new platform. You have three database passwords, two API keys, and one TLS certificate to manage. The team is small (5 engineers), all comfortable with CLI tools, and you want minimal external dependencies for now."
+>
+  <Decision text="Use External Secrets Operator (ESO) pulling from AWS Secrets Manager">
+    <Outcome type="neutral">
+      ESO is a powerful enterprise-grade solution, but it adds an external dependency (AWS Secrets Manager billing, IAM policies, network calls) that may be overkill for a small team starting out. It is the right choice when you already have a secret store like Vault or AWS SM and want a single source of truth for secrets across multiple clusters.
+    </Outcome>
+  </Decision>
+  <Decision text="Use SOPS with age keys, configured with Flux's native decryption support">
+    <Outcome type="good">
+      Excellent choice for this scenario. SOPS encrypts secret values in-place in your YAML files — you can still see the structure, just not the values. The encrypted files are safe to commit to Git. Flux has native SOPS decryption support via the Kustomization decryption field. The age private key lives as a single Kubernetes Secret (bootstrapped once), and no external service is needed. For a small team with CLI comfort, this is the recommended starting point.
+    </Outcome>
+  </Decision>
+  <Decision text="Use Sealed Secrets with kubeseal">
+    <Outcome type="neutral">
+      Sealed Secrets is a valid choice, especially if you use ArgoCD or need a simple mental model. However, it has a limitation: SealedSecret objects are cluster-specific (encrypted with that cluster's public key). If you need to replicate across clusters or rotate the controller key, management becomes complex. SOPS with age is generally more flexible for multi-cluster setups.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Feynman Check — Explain the Reconciliation Loop
+
+<TeachBack
+  concept="GitOps Reconciliation Loop"
+  referenceAnswer="The reconciliation loop is the core mechanism of GitOps. The controller periodically fetches the latest state from the Git repository (or receives a webhook trigger). It renders the final Kubernetes manifests (running helm template, kustomize build, or reading plain YAML). It then queries the Kubernetes API to get the live state of all managed resources. If the desired state (from Git) matches the live state, the app is Synced and the controller waits for the next interval. If they differ (OutOfSync), the controller applies the manifests to the cluster, optionally pruning resources removed from Git and reverting manual changes. Finally, it checks resource health (are Deployments available? are Pods running?) and reports status or triggers alerts if degraded."
+/>

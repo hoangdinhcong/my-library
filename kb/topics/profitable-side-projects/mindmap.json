@@ -1,0 +1,116 @@
+{
+  "nodes": [
+    { "id": "profitable-side-projects", "label": "Profitable Side Projects", "group": "core" },
+
+    { "id": "business-models", "label": "Business Models", "group": "models" },
+    { "id": "micro-saas", "label": "Micro-SaaS", "group": "models" },
+    { "id": "ai-agency", "label": "AI Agency", "group": "models" },
+    { "id": "digital-products", "label": "Digital Products", "group": "models" },
+    { "id": "api-as-a-service", "label": "API-as-a-Service", "group": "models" },
+    { "id": "chrome-extensions", "label": "Chrome Extensions", "group": "models" },
+    { "id": "open-source-paid", "label": "Open Source + Paid Tier", "group": "models" },
+    { "id": "marketplace", "label": "Marketplace", "group": "models" },
+
+    { "id": "tech-stack", "label": "Tech Stack", "group": "tech" },
+    { "id": "nextjs-supabase", "label": "Next.js + Supabase", "group": "tech" },
+    { "id": "stripe", "label": "Stripe", "group": "tech" },
+    { "id": "vercel", "label": "Vercel", "group": "tech" },
+    { "id": "ai-coding-tools", "label": "AI Coding Tools", "group": "tech" },
+    { "id": "resend-posthog", "label": "Resend + PostHog", "group": "tech" },
+
+    { "id": "pricing-strategy", "label": "Pricing Strategy", "group": "pricing" },
+    { "id": "value-based-pricing", "label": "Value-Based Pricing", "group": "pricing" },
+    { "id": "three-tier-ladder", "label": "$29/$49/$99 Ladder", "group": "pricing" },
+    { "id": "free-trial-vs-freemium", "label": "Free Trial vs Freemium", "group": "pricing" },
+    { "id": "annual-discounts", "label": "Annual Discounts", "group": "pricing" },
+    { "id": "grandfather-pricing", "label": "Grandfather Pricing", "group": "pricing" },
+
+    { "id": "distribution-growth", "label": "Distribution & Growth", "group": "distribution" },
+    { "id": "seo-programmatic", "label": "SEO & Programmatic SEO", "group": "distribution" },
+    { "id": "building-in-public", "label": "Building in Public", "group": "distribution" },
+    { "id": "product-hunt", "label": "Product Hunt Launch", "group": "distribution" },
+    { "id": "content-marketing", "label": "Content Marketing", "group": "distribution" },
+    { "id": "cold-outreach", "label": "Cold Outreach", "group": "distribution" },
+    { "id": "directory-listings", "label": "Directory Listings", "group": "distribution" },
+
+    { "id": "ai-opportunities", "label": "AI Product Opportunities", "group": "ai" },
+    { "id": "vertical-ai-tools", "label": "Vertical AI Tools", "group": "ai" },
+    { "id": "ai-workflow-automation", "label": "AI Workflow Automation", "group": "ai" },
+    { "id": "data-flywheel", "label": "Data Flywheel", "group": "ai" },
+    { "id": "fine-tuned-models", "label": "Fine-Tuned Model Products", "group": "ai" },
+
+    { "id": "operations", "label": "Operations", "group": "ops" },
+    { "id": "llc-taxes", "label": "LLC + Taxes", "group": "ops" },
+    { "id": "time-management", "label": "Time Management", "group": "ops" },
+    { "id": "scope-hammer", "label": "Scope Hammer", "group": "ops" },
+    { "id": "merchant-of-record", "label": "Merchant of Record", "group": "ops" },
+
+    { "id": "success-stories", "label": "Success Stories", "group": "stories" },
+    { "id": "pieter-levels", "label": "Pieter Levels $3M+/yr", "group": "stories" },
+    { "id": "danny-postma", "label": "Danny Postma $300K MRR", "group": "stories" },
+    { "id": "marc-lou", "label": "Marc Lou $1M+ in 2025", "group": "stories" }
+  ],
+  "edges": [
+    { "source": "profitable-side-projects", "target": "business-models" },
+    { "source": "profitable-side-projects", "target": "tech-stack" },
+    { "source": "profitable-side-projects", "target": "pricing-strategy" },
+    { "source": "profitable-side-projects", "target": "distribution-growth" },
+    { "source": "profitable-side-projects", "target": "ai-opportunities" },
+    { "source": "profitable-side-projects", "target": "operations" },
+    { "source": "profitable-side-projects", "target": "success-stories" },
+
+    { "source": "business-models", "target": "micro-saas" },
+    { "source": "business-models", "target": "ai-agency" },
+    { "source": "business-models", "target": "digital-products" },
+    { "source": "business-models", "target": "api-as-a-service" },
+    { "source": "business-models", "target": "chrome-extensions" },
+    { "source": "business-models", "target": "open-source-paid" },
+    { "source": "business-models", "target": "marketplace" },
+
+    { "source": "tech-stack", "target": "nextjs-supabase" },
+    { "source": "tech-stack", "target": "stripe" },
+    { "source": "tech-stack", "target": "vercel" },
+    { "source": "tech-stack", "target": "ai-coding-tools" },
+    { "source": "tech-stack", "target": "resend-posthog" },
+
+    { "source": "pricing-strategy", "target": "value-based-pricing" },
+    { "source": "pricing-strategy", "target": "three-tier-ladder" },
+    { "source": "pricing-strategy", "target": "free-trial-vs-freemium" },
+    { "source": "pricing-strategy", "target": "annual-discounts" },
+    { "source": "pricing-strategy", "target": "grandfather-pricing" },
+
+    { "source": "distribution-growth", "target": "seo-programmatic" },
+    { "source": "distribution-growth", "target": "building-in-public" },
+    { "source": "distribution-growth", "target": "product-hunt" },
+    { "source": "distribution-growth", "target": "content-marketing" },
+    { "source": "distribution-growth", "target": "cold-outreach" },
+    { "source": "distribution-growth", "target": "directory-listings" },
+
+    { "source": "ai-opportunities", "target": "vertical-ai-tools" },
+    { "source": "ai-opportunities", "target": "ai-workflow-automation" },
+    { "source": "ai-opportunities", "target": "data-flywheel" },
+    { "source": "ai-opportunities", "target": "fine-tuned-models" },
+
+    { "source": "operations", "target": "llc-taxes" },
+    { "source": "operations", "target": "time-management" },
+    { "source": "operations", "target": "scope-hammer" },
+    { "source": "operations", "target": "merchant-of-record" },
+
+    { "source": "success-stories", "target": "pieter-levels" },
+    { "source": "success-stories", "target": "danny-postma" },
+    { "source": "success-stories", "target": "marc-lou" },
+
+    { "source": "micro-saas", "target": "nextjs-supabase" },
+    { "source": "micro-saas", "target": "three-tier-ladder" },
+    { "source": "ai-agency", "target": "ai-opportunities" },
+    { "source": "digital-products", "target": "marc-lou" },
+    { "source": "seo-programmatic", "target": "danny-postma" },
+    { "source": "building-in-public", "target": "pieter-levels" },
+    { "source": "vertical-ai-tools", "target": "danny-postma" },
+    { "source": "data-flywheel", "target": "vertical-ai-tools" },
+    { "source": "time-management", "target": "scope-hammer" },
+    { "source": "value-based-pricing", "target": "three-tier-ladder" },
+    { "source": "stripe", "target": "merchant-of-record" },
+    { "source": "ai-coding-tools", "target": "time-management" }
+  ]
+}

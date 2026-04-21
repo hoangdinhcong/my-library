@@ -1,0 +1,1153 @@
+{
+  "last_session": "2026-04-10",
+  "sessions": [
+    {
+      "date": "2026-04-10",
+      "type": "research",
+      "topic": "stock-options-equity-compensation-strategy",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/stock-options-equity-compensation-strategy/note.md",
+        "topics/stock-options-equity-compensation-strategy/flashcards.md",
+        "topics/stock-options-equity-compensation-strategy/lesson.html",
+        "topics/stock-options-equity-compensation-strategy/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "index-fund-investing-portfolio-strategy",
+        "personal-budgeting-cash-flow",
+        "financial-independence-wealth-building",
+        "negotiation-salary-strategy"
+      ]
+    },
+    {
+      "date": "2026-04-10",
+      "type": "research",
+      "topic": "rate-limiting-api-throttling-patterns",
+      "domain": "system-design",
+      "artifacts": [
+        "topics/rate-limiting-api-throttling-patterns/note.md",
+        "topics/rate-limiting-api-throttling-patterns/flashcards.md",
+        "topics/rate-limiting-api-throttling-patterns/lesson.html",
+        "topics/rate-limiting-api-throttling-patterns/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "api-design-developer-experience",
+        "caching-strategies-redis-cdn",
+        "microservices-vs-monolith-architecture",
+        "event-driven-architecture-message-queues"
+      ]
+    },
+    {
+      "date": "2026-04-10",
+      "type": "research",
+      "topic": "data-engineering-etl-pipelines",
+      "domain": "devops",
+      "artifacts": [
+        "topics/data-engineering-etl-pipelines/note.md",
+        "topics/data-engineering-etl-pipelines/flashcards.md",
+        "topics/data-engineering-etl-pipelines/lesson.html",
+        "topics/data-engineering-etl-pipelines/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "event-driven-architecture-message-queues",
+        "database-scaling-sharding-replication",
+        "kubernetes-essentials",
+        "docker-containerization",
+        "ai-agents-agentic-workflows"
+      ]
+    },
+    {
+      "date": "2026-04-10",
+      "type": "research",
+      "topic": "public-speaking-technical-presentations",
+      "domain": "career",
+      "artifacts": [
+        "topics/public-speaking-technical-presentations/note.md",
+        "topics/public-speaking-technical-presentations/flashcards.md",
+        "topics/public-speaking-technical-presentations/lesson.html",
+        "topics/public-speaking-technical-presentations/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "emotional-intelligence-leadership",
+        "deep-work-productivity-systems",
+        "product-owner-mindset",
+        "negotiation-salary-strategy"
+      ]
+    },
+    {
+      "date": "2026-04-10",
+      "type": "research",
+      "topic": "ai-image-generation-diffusion-models",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/ai-image-generation-diffusion-models/note.md",
+        "topics/ai-image-generation-diffusion-models/flashcards.md",
+        "topics/ai-image-generation-diffusion-models/lesson.html",
+        "topics/ai-image-generation-diffusion-models/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "transformer-architecture-attention-mechanisms",
+        "prompt-engineering-llm-optimization",
+        "llm-fine-tuning-model-customization",
+        "rag-retrieval-augmented-generation"
+      ]
+    },
+    {
+      "date": "2026-04-10",
+      "type": "research",
+      "topic": "oauth2-authentication-authorization",
+      "domain": "system-design",
+      "artifacts": [
+        "topics/oauth2-authentication-authorization/note.md",
+        "topics/oauth2-authentication-authorization/flashcards.md",
+        "topics/oauth2-authentication-authorization/lesson.html",
+        "topics/oauth2-authentication-authorization/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "api-design-developer-experience",
+        "microservices-communication-patterns"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "transformer-architecture-attention-mechanisms",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/transformer-architecture-attention-mechanisms/note.md",
+        "topics/transformer-architecture-attention-mechanisms/flashcards.md",
+        "topics/transformer-architecture-attention-mechanisms/lesson.html",
+        "topics/transformer-architecture-attention-mechanisms/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "rag-retrieval-augmented-generation",
+        "llm-fine-tuning-model-customization",
+        "prompt-engineering-llm-optimization",
+        "ai-agents-agentic-workflows",
+        "model-context-protocol-mcp"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "microservices-vs-monolith-architecture",
+      "domain": "system-design",
+      "artifacts": [
+        "topics/microservices-vs-monolith-architecture/note.md",
+        "topics/microservices-vs-monolith-architecture/flashcards.md",
+        "topics/microservices-vs-monolith-architecture/lesson.html",
+        "topics/microservices-vs-monolith-architecture/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "event-driven-architecture-message-queues",
+        "kubernetes-essentials",
+        "docker-containerization",
+        "api-design-developer-experience",
+        "observability-sre-practices"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "second-brain-personal-knowledge-management",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/second-brain-personal-knowledge-management/note.md",
+        "topics/second-brain-personal-knowledge-management/flashcards.md",
+        "topics/second-brain-personal-knowledge-management/lesson.html",
+        "topics/second-brain-personal-knowledge-management/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "deep-work-productivity-systems",
+        "habit-formation-behavior-design",
+        "stoicism-mental-models",
+        "time-management-energy-management"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "caching-strategies-redis-cdn",
+      "domain": "system-design",
+      "artifacts": [
+        "topics/caching-strategies-redis-cdn/note.md",
+        "topics/caching-strategies-redis-cdn/flashcards.md",
+        "topics/caching-strategies-redis-cdn/lesson.html",
+        "topics/caching-strategies-redis-cdn/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "api-design-developer-experience",
+        "event-driven-architecture-message-queues",
+        "observability-sre-practices"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "compound-interest-wealth-psychology",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/compound-interest-wealth-psychology/note.md",
+        "topics/compound-interest-wealth-psychology/flashcards.md",
+        "topics/compound-interest-wealth-psychology/lesson.html",
+        "topics/compound-interest-wealth-psychology/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "index-fund-investing-portfolio-strategy",
+        "personal-budgeting-cash-flow",
+        "financial-independence-wealth-building",
+        "stoicism-mental-models"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "product-analytics-metrics-that-matter",
+      "domain": "product-management",
+      "artifacts": [
+        "topics/product-analytics-metrics-that-matter/note.md",
+        "topics/product-analytics-metrics-that-matter/flashcards.md",
+        "topics/product-analytics-metrics-that-matter/lesson.html",
+        "topics/product-analytics-metrics-that-matter/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "product-owner-mindset",
+        "product-led-growth-engineering",
+        "ai-powered-saas-products",
+        "side-project-ideation-validation"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "dollar-cost-averaging-market-timing",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/dollar-cost-averaging-market-timing/note.md",
+        "topics/dollar-cost-averaging-market-timing/flashcards.md",
+        "topics/dollar-cost-averaging-market-timing/lesson.html",
+        "topics/dollar-cost-averaging-market-timing/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "index-fund-investing-portfolio-strategy",
+        "personal-budgeting-cash-flow",
+        "financial-independence-wealth-building",
+        "stoicism-mental-models"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "synthetic-data-generation-llm-training",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/synthetic-data-generation-llm-training/note.md",
+        "topics/synthetic-data-generation-llm-training/flashcards.md",
+        "topics/synthetic-data-generation-llm-training/lesson.html",
+        "topics/synthetic-data-generation-llm-training/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "llm-fine-tuning-model-customization",
+        "rag-retrieval-augmented-generation",
+        "prompt-engineering-llm-optimization",
+        "llm-evaluation-testing-strategies"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "ai-coding-assistants-copilot-cursor",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/ai-coding-assistants-copilot-cursor/note.md",
+        "topics/ai-coding-assistants-copilot-cursor/flashcards.md",
+        "topics/ai-coding-assistants-copilot-cursor/lesson.html",
+        "topics/ai-coding-assistants-copilot-cursor/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "prompt-engineering-llm-optimization",
+        "ai-agents-agentic-workflows",
+        "model-context-protocol-mcp",
+        "llm-evaluation-testing-strategies"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "time-management-energy-management",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/time-management-energy-management/note.md",
+        "topics/time-management-energy-management/flashcards.md",
+        "topics/time-management-energy-management/lesson.html",
+        "topics/time-management-energy-management/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "deep-work-productivity-systems",
+        "sleep-science-recovery-optimization",
+        "habit-formation-behavior-design",
+        "stoicism-mental-models",
+        "fitness-nutrition-longevity"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "serverless-architecture-lambda-edge",
+      "domain": "devops",
+      "artifacts": [
+        "topics/serverless-architecture-lambda-edge/note.md",
+        "topics/serverless-architecture-lambda-edge/flashcards.md",
+        "topics/serverless-architecture-lambda-edge/lesson.html",
+        "topics/serverless-architecture-lambda-edge/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "docker-containerization",
+        "kubernetes-essentials",
+        "ci-cd-pipelines",
+        "event-driven-architecture-message-queues",
+        "terraform-infrastructure-as-code",
+        "observability-sre-practices",
+        "api-design-developer-experience"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "cognitive-biases-decision-making",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/cognitive-biases-decision-making/note.md",
+        "topics/cognitive-biases-decision-making/flashcards.md",
+        "topics/cognitive-biases-decision-making/lesson.html",
+        "topics/cognitive-biases-decision-making/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "stoicism-mental-models",
+        "product-owner-mindset",
+        "index-fund-investing-portfolio-strategy",
+        "negotiation-salary-strategy",
+        "habit-formation-behavior-design",
+        "deep-work-productivity-systems",
+        "side-project-ideation-validation"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "structured-output-function-calling-llm",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/structured-output-function-calling-llm/note.md",
+        "topics/structured-output-function-calling-llm/flashcards.md",
+        "topics/structured-output-function-calling-llm/lesson.html",
+        "topics/structured-output-function-calling-llm/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "prompt-engineering-llm-optimization",
+        "ai-agents-agentic-workflows",
+        "rag-retrieval-augmented-generation",
+        "llm-agents-frameworks-langgraph-crewai",
+        "model-context-protocol-mcp",
+        "api-design-developer-experience",
+        "llm-evaluation-testing-strategies"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "zero-trust-security-architecture",
+      "domain": "devops",
+      "artifacts": [
+        "topics/zero-trust-security-architecture/note.md",
+        "topics/zero-trust-security-architecture/flashcards.md",
+        "topics/zero-trust-security-architecture/lesson.html",
+        "topics/zero-trust-security-architecture/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "kubernetes-essentials",
+        "ci-cd-pipelines",
+        "terraform-infrastructure-as-code",
+        "observability-sre-practices",
+        "gitops-argocd-flux",
+        "platform-engineering-internal-developer-platforms"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "service-mesh-istio-linkerd",
+      "domain": "devops",
+      "artifacts": [
+        "topics/service-mesh-istio-linkerd/note.md",
+        "topics/service-mesh-istio-linkerd/flashcards.md",
+        "topics/service-mesh-istio-linkerd/lesson.html",
+        "topics/service-mesh-istio-linkerd/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "kubernetes-essentials",
+        "kubernetes-orchestration",
+        "docker-containerization",
+        "ci-cd-pipelines",
+        "observability-sre-practices",
+        "gitops-argocd-flux",
+        "terraform-infrastructure-as-code"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "tax-optimization-strategies-engineers",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/tax-optimization-strategies-engineers/note.md",
+        "topics/tax-optimization-strategies-engineers/flashcards.md",
+        "topics/tax-optimization-strategies-engineers/lesson.html",
+        "topics/tax-optimization-strategies-engineers/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "index-fund-investing-portfolio-strategy",
+        "personal-budgeting-cash-flow",
+        "financial-independence-wealth-building",
+        "negotiation-salary-strategy"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "ai-safety-alignment-fundamentals",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/ai-safety-alignment-fundamentals/note.md",
+        "topics/ai-safety-alignment-fundamentals/flashcards.md",
+        "topics/ai-safety-alignment-fundamentals/lesson.html",
+        "topics/ai-safety-alignment-fundamentals/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "prompt-engineering-llm-optimization",
+        "llm-fine-tuning-model-customization",
+        "llm-evaluation-testing-strategies",
+        "ai-agents-agentic-workflows",
+        "rag-retrieval-augmented-generation"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "chaos-engineering-resilience-testing",
+      "domain": "devops",
+      "artifacts": [
+        "topics/chaos-engineering-resilience-testing/note.md",
+        "topics/chaos-engineering-resilience-testing/flashcards.md",
+        "topics/chaos-engineering-resilience-testing/lesson.html",
+        "topics/chaos-engineering-resilience-testing/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "kubernetes-essentials",
+        "ci-cd-pipelines",
+        "observability-sre-practices",
+        "docker-containerization",
+        "gitops-argocd-flux"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "passive-income-digital-products",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/passive-income-digital-products/note.md",
+        "topics/passive-income-digital-products/flashcards.md",
+        "topics/passive-income-digital-products/lesson.html",
+        "topics/passive-income-digital-products/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "profitable-side-projects",
+        "side-project-ideation-validation",
+        "personal-budgeting-cash-flow",
+        "index-fund-investing-portfolio-strategy",
+        "financial-independence-wealth-building",
+        "ai-powered-saas-products",
+        "product-owner-mindset"
+      ]
+    },
+    {
+      "date": "2026-04-09",
+      "type": "research",
+      "topic": "llm-agents-frameworks-langgraph-crewai",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/llm-agents-frameworks-langgraph-crewai/note.md",
+        "topics/llm-agents-frameworks-langgraph-crewai/flashcards.md",
+        "topics/llm-agents-frameworks-langgraph-crewai/lesson.html",
+        "topics/llm-agents-frameworks-langgraph-crewai/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "ai-agents-agentic-workflows",
+        "rag-retrieval-augmented-generation",
+        "prompt-engineering-llm-optimization",
+        "model-context-protocol-mcp"
+      ]
+    },
+    {
+      "date": "2026-04-02",
+      "type": "research",
+      "topic": "gitops-argocd-flux",
+      "domain": "devops",
+      "artifacts": [
+        "topics/gitops-argocd-flux/note.md",
+        "topics/gitops-argocd-flux/flashcards.md",
+        "topics/gitops-argocd-flux/lesson.html",
+        "topics/gitops-argocd-flux/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "kubernetes-essentials",
+        "ci-cd-pipelines",
+        "terraform-infrastructure-as-code",
+        "docker-containerization",
+        "observability-sre-practices",
+        "platform-engineering-internal-developer-platforms"
+      ]
+    },
+    {
+      "date": "2026-03-27",
+      "type": "research",
+      "topic": "habit-formation-behavior-design",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/habit-formation-behavior-design/note.md",
+        "topics/habit-formation-behavior-design/flashcards.md",
+        "topics/habit-formation-behavior-design/lesson.html",
+        "topics/habit-formation-behavior-design/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "deep-work-productivity-systems",
+        "stoicism-mental-models",
+        "sleep-science-recovery-optimization",
+        "fitness-nutrition-longevity",
+        "personal-budgeting-cash-flow"
+      ]
+    },
+    {
+      "date": "2026-03-27",
+      "type": "research",
+      "topic": "graphrag-knowledge-graphs-ai",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/graphrag-knowledge-graphs-ai/note.md",
+        "topics/graphrag-knowledge-graphs-ai/flashcards.md",
+        "topics/graphrag-knowledge-graphs-ai/lesson.html",
+        "topics/graphrag-knowledge-graphs-ai/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "rag-retrieval-augmented-generation",
+        "vector-databases-embeddings",
+        "prompt-engineering-llm-optimization",
+        "llm-evaluation-testing-strategies",
+        "ai-agents-agentic-workflows",
+        "system-design-ai-systems"
+      ]
+    },
+    {
+      "date": "2026-03-26",
+      "type": "research",
+      "topic": "event-driven-architecture-message-queues",
+      "domain": "system-design",
+      "artifacts": [
+        "topics/event-driven-architecture-message-queues/note.md",
+        "topics/event-driven-architecture-message-queues/flashcards.md",
+        "topics/event-driven-architecture-message-queues/lesson.html",
+        "topics/event-driven-architecture-message-queues/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "system-design-ai-systems",
+        "api-design-developer-experience",
+        "kubernetes-essentials",
+        "observability-sre-practices",
+        "mlops-model-deployment-pipelines",
+        "rag-retrieval-augmented-generation"
+      ]
+    },
+    {
+      "date": "2026-03-26",
+      "type": "research",
+      "topic": "platform-engineering-internal-developer-platforms",
+      "domain": "devops",
+      "artifacts": [
+        "topics/platform-engineering-internal-developer-platforms/note.md",
+        "topics/platform-engineering-internal-developer-platforms/flashcards.md",
+        "topics/platform-engineering-internal-developer-platforms/lesson.html",
+        "topics/platform-engineering-internal-developer-platforms/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "connections_found": [
+        "kubernetes-essentials",
+        "docker-containerization",
+        "terraform-infrastructure-as-code",
+        "ci-cd-pipelines",
+        "observability-sre-practices",
+        "product-owner-mindset",
+        "api-design-developer-experience"
+      ]
+    },
+    {
+      "date": "2026-03-26",
+      "type": "research",
+      "topic": "llm-evaluation-testing-strategies",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/llm-evaluation-testing-strategies/note.md",
+        "topics/llm-evaluation-testing-strategies/flashcards.md",
+        "topics/llm-evaluation-testing-strategies/lesson.html",
+        "topics/llm-evaluation-testing-strategies/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "sources_consulted": 10,
+      "notes": "LLM evaluation and testing strategies for production AI applications. Covers: three-layer eval stack (automated metrics + LLM-as-Judge + human review), evaluation metrics deep-dive (BLEU, ROUGE, BERTScore, G-Eval, QAG score), RAG-specific metrics (faithfulness, answer relevancy, context precision/recall), agent metrics (task completion, tool correctness), testing frameworks (promptfoo with YAML configs and CI/CD integration, DeepEval with pytest, RAGAS for RAG pipelines, LangSmith for observability), red teaming and safety evaluation (prompt injection, jailbreaking, PII leakage, excessive agency, 67+ automated attack plugins), standard benchmarks (MMLU, HumanEval, MT-Bench, SWE-bench), building custom eval pipelines (4-stage: dataset -> execute -> score -> analyze), production monitoring (drift detection for model/data/context/prompt drift, feedback loops), cost-quality tradeoffs (5 Metric Rule, LLM-as-Judge biases). Practical code examples with promptfoo YAML configs and DeepEval Python tests. Connected to RAG, prompt engineering, fine-tuning, agents, MLOps, observability."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "fitness-nutrition-longevity",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/fitness-nutrition-longevity/note.md",
+        "topics/fitness-nutrition-longevity/flashcards.md",
+        "topics/fitness-nutrition-longevity/lesson.html",
+        "topics/fitness-nutrition-longevity/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "Comprehensive fitness, nutrition, and longevity guide tailored for desk-bound AI engineer (8-12+ hrs/day cognitive work). Covers: exercise as cognitive enhancer (BDNF +20-30%, neurogenesis, executive function, minimum effective dose 3x30-40min/week), Peter Attia's Medicine 3.0 framework (Four Horsemen, Centenarian Decathlon, marginal decade concept), four training pillars (Zone 2 at 80% cardio volume, VO2 max at 20%, strength 2-3x/week compounds, stability 10min/day), minimum viable strength routine (5 movement patterns: hinge/squat/push/pull/carry, beginner A/B template, progressive overload protocol), desk worker countermeasures (sedentary damage patterns, movement snacks every 30-45min, standing desk protocol), nutrition fundamentals (protein 1.6-2.2g/kg, blood sugar management, meal timing), cognitive nutrition (omega-3 2g, creatine 5g, vitamin D, magnesium with evidence levels), caffeine optimization (delay 90min, stop 2PM, L-theanine pairing), metabolic health (insulin sensitivity, CGM insights, fasting insulin as early marker), longevity biomarkers (VO2 max, fasting insulin, HbA1c, ApoB, grip strength targets), recovery (HRV monitoring, sauna, cold exposure timing, breathwork, overtraining signs), habit systems (never miss twice, minimum viable fitness identity). Interactive lesson includes protein/calorie calculator, workout program builder (equipment/time/experience-based), weekly schedule planner with priority slider, biomarker tracker with longevity scoring, Centenarian Decathlon goal setter, and 10-question knowledge quiz. Connected to sleep-science-recovery-optimization, stoicism-mental-models, deep-work-productivity-systems."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "api-design-developer-experience",
+      "domain": "programming",
+      "artifacts": [
+        "topics/api-design-developer-experience/note.md",
+        "topics/api-design-developer-experience/flashcards.md",
+        "topics/api-design-developer-experience/lesson.html",
+        "topics/api-design-developer-experience/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Comprehensive API design and DX guide tailored for AI engineer building AI platform APIs. Covers: API design principles (least surprise, consistency, progressive disclosure, resource-oriented design, Richardson maturity model), REST best practices (HTTP method semantics, status code decision tree, cursor vs offset pagination, filtering/sorting, versioning strategies with Anthropic/Stripe examples, idempotency keys), protocol comparison (REST vs GraphQL vs gRPC vs WebSocket vs SSE with when-to-use matrix), AI-specific patterns (SSE streaming for LLM output with typed events, async operations with 202+webhooks for agent tasks, tool/function calling API design, dual-dimension token rate limiting, conversation management), auth (API keys with Stripe-style prefixes vs OAuth2 vs JWT, scoping), error handling (RFC 9457 problem details, error taxonomy for AI APIs, actionable messages), DX (first 5 minutes, three-layer docs, OpenAPI/SDK generation, sandbox mode, doc-driven development), performance (ETags, circuit breaker per LLM provider, exponential backoff with jitter), API lifecycle (breaking vs non-breaking changes, deprecation with Sunset header, API analytics). Real examples from Stripe, OpenAI, Anthropic, GitHub throughout. Interactive lesson includes endpoint naming validator, status code quiz, error response builder, protocol selector quiz, API design review checklist (22 items), and DX scorecard with radar chart. Connected to system-design-ai-systems, ai-powered-saas-products, ai-agents-agentic-workflows, model-context-protocol-mcp, observability-sre-practices, ci-cd-pipelines."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "real-estate-investing-rental-strategy",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/real-estate-investing-rental-strategy/note.md",
+        "topics/real-estate-investing-rental-strategy/flashcards.md",
+        "topics/real-estate-investing-rental-strategy/lesson.html",
+        "topics/real-estate-investing-rental-strategy/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "Comprehensive real estate investing guide tailored for a tech professional (AI engineer) exploring RE as a wealth-building pillar alongside index funds and FIRE. Covers: 4 wealth generators (cash flow, appreciation, paydown, tax benefits) with leveraged return math, property types and strategies (SFR, multi-family, house hacking, BRRRR, STR, REITs, syndications), complete deal analysis math with real numbers (cap rate, CoC, NOI, GRM, 1%/50%/70% rules), financing deep dive (conventional, FHA, VA, DSCR, hard money with comparison table), market selection framework with scoring rubric, neighborhood class system (A/B/C/D), property management decision framework, tax advantages (depreciation 27.5yr, cost segregation with 100% bonus depreciation restored 2025, 1031 exchanges, passive loss rules and MAGI phaseout for tech workers), tech worker advantages (high income, remote work, analytical skills), risks and mitigation. Interactive lesson includes: 4-wealth-generator visualizer with stacked bar chart, full deal analyzer with buy/pass recommendation, house hack vs rent 5-year comparison, BRRRR calculator with capital recovery analysis, market scoring worksheet, and 8-question knowledge quiz. Connected to financial-independence-wealth-building, index-fund-investing-portfolio-strategy, personal-budgeting-cash-flow, negotiation-salary-strategy."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "ai-code-generation-vibe-coding",
+      "domain": "trending-tech",
+      "artifacts": [
+        "topics/ai-code-generation-vibe-coding/note.md",
+        "topics/ai-code-generation-vibe-coding/flashcards.md",
+        "topics/ai-code-generation-vibe-coding/lesson.html",
+        "topics/ai-code-generation-vibe-coding/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 18,
+      "notes": "Comprehensive deep-dive into AI code generation and vibe coding for an AI engineer power user. Covers: vibe coding movement (Karpathy Feb 2025) to agentic engineering (Feb 2026), full tool landscape comparison (Claude Code, Cursor, Copilot, Windsurf, Devin, Aider, Codex CLI, Gemini Code Assist) with pricing/benchmarks, how AI code generation works (FIM, Code RAG, agentic loops, context management, tool use), prompting techniques (spec-driven dev, test-first, CLAUDE.md rules, decomposition), evaluation benchmarks (SWE-bench Verified 80.9%, SWE-bench Pro 57%, METR study 19% slower), limitations (45% security flaws, hallucinated APIs, context amnesia, tech debt), best practices (review tax, incremental generation, maintaining understanding), impact (productivity paradox, junior vs senior, new skills), product opportunities ($12.8B market, vertical codegen, compliance layer, formal verification), future trajectory (multi-agent teams, vericoding, convergence of coding and prompting). Interactive lesson includes tool comparison matrix with filters, vibe coding readiness assessment, prompt technique selector with templates, AI code review checklist builder, productivity impact calculator, and 8-question knowledge quiz. Connected to prompt-engineering-llm-optimization, ai-agents-agentic-workflows, model-context-protocol-mcp, ai-powered-saas-products, system-design-ai-systems, deep-work-productivity-systems."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "observability-sre-practices",
+      "domain": "devops",
+      "artifacts": [
+        "topics/observability-sre-practices/note.md",
+        "topics/observability-sre-practices/flashcards.md",
+        "topics/observability-sre-practices/lesson.html",
+        "topics/observability-sre-practices/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 15,
+      "notes": "Comprehensive observability and SRE practices guide for AI engineers running production LLM services on K8s. Covers 10 key areas: three pillars of observability (logs/metrics/traces with correlation), OpenTelemetry instrumentation (Python/Go code, OTel Collector config, GenAI semantic conventions), metrics and monitoring (RED/USE methods, AI-specific metrics table), distributed tracing (agent workflow traces, sampling strategies), SLIs/SLOs/SLAs (error budgets, Prometheus recording rules, AI-specific SLO examples), alerting strategy (multi-window burn rate alerting, Alertmanager config, AI cost/loop alerts), SRE principles (toil reduction, error budgets driving velocity, progressive rollouts), incident management (severity classification, IC role, blameless postmortem template), AI-specific observability (Langfuse, OpenLLMetry, model drift, agent loop debugging, MCP health), practical LGTM stack deployment (Helm commands, Grafana datasource config, dashboard JSON). Interactive lesson includes SLO calculator with burn rate simulator, alert rule builder generating Prometheus YAML, trace visualizer with 4 scenarios (normal/slow-llm/loop/tool-fail), incident severity classifier, observability stack decision tree, and 6 quiz questions. Connected to kubernetes-essentials, ci-cd-pipelines, docker-containerization, mlops-model-deployment-pipelines, system-design-ai-systems, ai-agents-agentic-workflows, terraform-infrastructure-as-code."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "deep-work-productivity-systems",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/deep-work-productivity-systems/note.md",
+        "topics/deep-work-productivity-systems/flashcards.md",
+        "topics/deep-work-productivity-systems/lesson.html",
+        "topics/deep-work-productivity-systems/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "Comprehensive deep work and productivity systems guide for AI engineers. Covers 10 key areas: Cal Newport's deep work theory (4 philosophies, attention residue), time blocking and scheduling (weekly template with block durations), energy management (ultradian rhythms, chronotypes), focus systems (Flowtime > Pomodoro for coding, attention stack), task management (GTD, PARA, Eisenhower, MITs), context switching costs (Gloria Mark research, batching strategies), AI-augmented productivity (80/20 rule for AI delegation), knowledge work metrics (lead vs lag measures), habit building (Atomic Habits 4 laws applied to deep work, identity-based approach), and burnout prevention (deliberate rest, recovery cycles, sustainable pace). Interactive lesson includes Flowtime focus timer with session tracking, energy mapping exercise with chronotype analysis, context switching cost calculator, schedule builder, weekly review generator, and 6 scenario-based quiz questions. Connected to sleep-science, stoicism, product-owner-mindset, and ai-powered-saas-products."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "financial-independence-wealth-building",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/financial-independence-wealth-building/note.md",
+        "topics/financial-independence-wealth-building/flashcards.md",
+        "topics/financial-independence-wealth-building/lesson.html",
+        "topics/financial-independence-wealth-building/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Comprehensive FIRE strategy for tech professionals. Covers 10 key areas: FI number calculation (with SWR variants 3.0-4.5%), saving rate math (shockingly simple tables), tax-advantaged account hierarchy (2026 limits: $78-93K/yr capacity), bond tent/sequence risk management, RSU/ISO/ESPP tax optimization, Roth conversion ladder mechanics, withdrawal strategies (4% rule, VPW, bucket), geographic arbitrage ($50K+/yr savings), milestone framework (6 stages), and behavioral finance (lifestyle inflation, one-more-year syndrome). Interactive lesson includes FI calculator, time-to-FI simulator, tax account decision tree, allocation visualizer, RSU tax calculator, and full plan builder. 20 flashcards with mix of definition, comparison, scenario, application, and gotcha types."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "ai-powered-saas-products",
+      "domain": "product-management",
+      "artifacts": [
+        "topics/ai-powered-saas-products/note.md",
+        "topics/ai-powered-saas-products/flashcards.md",
+        "topics/ai-powered-saas-products/lesson.html",
+        "topics/ai-powered-saas-products/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "Comprehensive guide to building AI SaaS products. Covers 10 dimensions: business models (5 pricing architectures), unit economics (margin math, 5/80 rule, cost optimization), pricing strategies (Bessemer framework, value metrics), PLG (time-to-wow, viral loops), architecture decisions (API vs self-host, multi-model routing, caching), AI-specific challenges (hallucination management, latency, trust), GTM strategy (AI-native vs enhanced, dev-first vs end-user), compliance (SOC2 for AI, PII redaction, EU AI Act), AI-specific metrics (completion rate, regeneration rate), and case studies (Cursor $2B ARR, Jasper decline, Notion AI bundling, Intercom Fin outcome pricing, v0 credits). Tailored for AI engineer transitioning from prototype to revenue."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "system-design-ai-systems",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/system-design-ai-systems/note.md",
+        "topics/system-design-ai-systems/flashcards.md",
+        "topics/system-design-ai-systems/lesson.html",
+        "topics/system-design-ai-systems/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 9,
+      "notes": "Deep system design patterns for AI agent platforms. Covers multi-tenancy (tenant resolver, per-tenant LLM/tool/MCP config, data isolation), agent sandbox architecture (container-per-agent with gVisor/Kata, lifecycle states Active/Paused/Archived, warm pools), lane scheduling (4 lanes with independent capacity, DM serial vs Group parallel, adaptive throttle at 60% context), model steering pipeline (Track/Guard/Hint), hint system (8 types at 3 injection phases), data model (tenants, agents, sessions, api_keys, mcp_server_configs), and cost optimization (lifecycle management, semantic caching, model routing, budget enforcement). Based on real production architecture patterns including multi-tenant platform, EKS sandbox, lane scheduler, and hint system designs."
+    },
+    {
+      "date": "2026-03-24",
+      "type": "research",
+      "topic": "mlops-model-deployment-pipelines",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/mlops-model-deployment-pipelines/note.md",
+        "topics/mlops-model-deployment-pipelines/flashcards.md",
+        "topics/mlops-model-deployment-pipelines/lesson.html",
+        "topics/mlops-model-deployment-pipelines/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "sources_consulted": 8,
+      "notes": "Deep MLOps coverage for AI engineer with Docker/K8s/CI-CD background. Google maturity levels (0-2), experiment tracking (MLflow), model registry, feature stores (Feast), model serving (KServe vs Seldon), deployment strategies (shadow/canary/A/B/blue-green), drift detection (data/concept/prediction drift, PSI thresholds), pipeline orchestration (Kubeflow), CT triggers, LLM and RAG deployment patterns. Tool comparisons throughout."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "terraform-infrastructure-as-code",
+      "domain": "devops",
+      "artifacts": [
+        "topics/terraform-infrastructure-as-code/note.md",
+        "topics/terraform-infrastructure-as-code/flashcards.md",
+        "topics/terraform-infrastructure-as-code/lesson.html",
+        "topics/terraform-infrastructure-as-code/mindmap.html"
+      ],
+      "flashcards_created": 24,
+      "sources_consulted": 12,
+      "notes": "Intermediate-to-advanced Terraform coverage tailored for AI engineer. HCL syntax, state management (S3 native locking for TF 1.10+), modules, for_each vs count, dynamic blocks, testing pyramid (validate/tflint/checkov/OPA/terratest), CI/CD integration (Atlantis, GitHub Actions), AI/ML infrastructure provisioning (GPU instances, SageMaker), Terraform vs Pulumi/OpenTofu/CloudFormation comparison, common pitfalls."
+    },
+    {
+      "date": "2026-03-19",
+      "type": "research",
+      "topic": "product-owner-mindset",
+      "domain": "career",
+      "artifacts": [
+        "topics/product-owner-mindset/note.md",
+        "topics/product-owner-mindset/flashcards.md",
+        "topics/product-owner-mindset/lesson.html",
+        "topics/product-owner-mindset/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 14,
+      "notes": "Complete rewrite. Restructured for developer audience with progressive depth (working knowledge -> frameworks -> deep mastery). Added WSJF, DACI, Eisenhower, ICE, product-minded engineer traits. Added mindmap."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "rag-retrieval-augmented-generation",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/rag-retrieval-augmented-generation/note.md",
+        "topics/rag-retrieval-augmented-generation/flashcards.md",
+        "topics/rag-retrieval-augmented-generation/lesson.html",
+        "topics/rag-retrieval-augmented-generation/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "sources_consulted": 8,
+      "notes": "Production-focused RAG coverage. Architecture patterns (naive/advanced/modular/agentic), chunking strategies with faithfulness benchmarks, hybrid search + RRF, reranking (cross-encoder/ColBERT), RAGAS evaluation framework, production pitfalls (compound error, embedding lock-in, lost-in-the-middle)."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "ai-agents-agentic-workflows",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/ai-agents-agentic-workflows/note.md",
+        "topics/ai-agents-agentic-workflows/flashcards.md",
+        "topics/ai-agents-agentic-workflows/lesson.html",
+        "topics/ai-agents-agentic-workflows/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "sources_consulted": 11,
+      "notes": "Production-focused AI agents coverage. Agent loop, agentic design patterns (ReAct, ReWOO, Plan-and-Execute, Orchestrator-Workers, Evaluator-Optimizer, Routing, CodeAct), memory systems (short-term/working/long-term), framework comparison (LangGraph/CrewAI/AutoGen/native API), agentic RAG connection, compound failure math, production best practices. Tailored for AI engineer building agentic systems."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research-update",
+      "topic": "ai-agents-agentic-workflows",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/ai-agents-agentic-workflows/note.md",
+        "topics/ai-agents-agentic-workflows/flashcards.md",
+        "topics/ai-agents-agentic-workflows/mindmap.html"
+      ],
+      "flashcards_created": 6,
+      "sources_consulted": 5,
+      "notes": "Major expansion. Added: Reflexion pattern (self-improving via failure analysis), LATS (tree search over action space), MCP/A2A/AG-UI interoperability protocols, Claude Agent SDK, observability tooling (Langfuse/LangSmith/AgentOps), 4-layer guardrails architecture, session tainting, risk-based escalation matrix, progressive autonomy. Updated mindmap with new nodes for protocols and observability. 6 new flashcards covering Reflexion, LATS, MCP, guardrails, session tainting, observability."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "prompt-engineering-llm-optimization",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/prompt-engineering-llm-optimization/note.md",
+        "topics/prompt-engineering-llm-optimization/flashcards.md",
+        "topics/prompt-engineering-llm-optimization/lesson.html",
+        "topics/prompt-engineering-llm-optimization/mindmap.html"
+      ],
+      "flashcards_created": 18,
+      "sources_consulted": 10,
+      "notes": "Production-focused prompt engineering and LLM optimization. Core techniques (zero-shot, few-shot, role prompting), advanced reasoning (CoT, ToT, self-consistency, ReAct), structured outputs, prompt chaining. Cost optimization: prompt caching (Anthropic/OpenAI), model routing/cascading, batch API, token optimization, semantic caching. Production patterns: prompt templates, model pinning, evaluation frameworks (Promptfoo, DeepEval, LLM-as-Judge). Temperature/sampling guide. Connected to RAG and AI Agents topics."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "docker-containerization",
+      "domain": "devops",
+      "artifacts": [
+        "topics/docker-containerization/note.md",
+        "topics/docker-containerization/flashcards.md",
+        "topics/docker-containerization/lesson.html",
+        "topics/docker-containerization/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Comprehensive Docker coverage from kernel primitives to production patterns. Container internals (namespaces, cgroups, OverlayFS, OCI spec), Docker architecture (dockerd/containerd/runc), Dockerfile best practices (multi-stage, layer caching, base image selection), networking (bridge/host/overlay/DNS), volume management, security hardening (rootless, capabilities, seccomp, image signing, Trivy scanning), PID 1 problem and tini, GPU containers with NVIDIA Container Toolkit for ML workloads, Docker Compose patterns, Swarm vs Kubernetes comparison. Tailored for AI engineer who uses Docker in production."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "index-fund-investing-portfolio-strategy",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/index-fund-investing-portfolio-strategy/note.md",
+        "topics/index-fund-investing-portfolio-strategy/flashcards.md",
+        "topics/index-fund-investing-portfolio-strategy/lesson.html",
+        "topics/index-fund-investing-portfolio-strategy/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 7,
+      "notes": "First personal-finance topic. Covers index fund investing from Bogle's insight to practical portfolio construction. Core concepts (compound interest with real math, DCA vs lump sum with Vanguard research data, expense ratio impact quantified over 30 years, tracking error). Portfolio strategy (three-fund portfolio with real fund tickers, asset allocation by age/risk, rebalancing methods, glide paths). Practical guide (how to start with $100/month, broker comparison Vanguard/Fidelity/Schwab, 2026 tax-advantaged account limits and waterfall strategy). Behavioral pitfalls (panic selling with historical recovery data, performance chasing, market timing with JP Morgan best-days study). Interactive lesson includes compound interest calculator, fee impact visualizer, risk assessment quiz, and portfolio builder."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "docker-containerization-fundamentals",
+      "domain": "devops",
+      "artifacts": [
+        "topics/docker-containerization-fundamentals/note.md",
+        "topics/docker-containerization-fundamentals/flashcards.md",
+        "topics/docker-containerization-fundamentals/lesson.html",
+        "topics/docker-containerization-fundamentals/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Complete Docker fundamentals topic. Kernel primitives (namespaces, cgroups, OverlayFS), OCI standard, Docker architecture (dockerd/containerd/runc), Dockerfile best practices (multi-stage builds, layer cache optimization, BuildKit cache mounts, base image selection, .dockerignore), networking (bridge/host/overlay/none with DNS), volumes (named/bind/tmpfs), Docker Compose (dev vs prod overrides, ML stack with GPU), production patterns (health checks, resource limits, graceful shutdown, logging, secrets management with BuildKit/Swarm/Vault), CI/CD integration (GitHub Actions pipeline, image tagging strategy, Buildx Bake), security hardening (capabilities, seccomp, cosign, Trivy), GPU containers for ML. Interactive lesson with VM-vs-container diagram, layer explorer, Dockerfile ordering challenge, multi-stage size comparison, Compose visualizer, and 8-question quiz."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research-update",
+      "topic": "index-fund-investing-portfolio-strategy",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/index-fund-investing-portfolio-strategy/note.md",
+        "topics/index-fund-investing-portfolio-strategy/flashcards.md",
+        "topics/index-fund-investing-portfolio-strategy/lesson.html",
+        "topics/index-fund-investing-portfolio-strategy/mindmap.html"
+      ],
+      "flashcards_created": 8,
+      "sources_consulted": 4,
+      "notes": "Major expansion of existing topic. Added: Efficient Market Hypothesis (three forms), survivorship bias (quantified at 0.17-1%+ per year), Rule of 72 (with inflation reverse application), FIRE movement (4% rule with 2026 Morningstar/Bengen/Big ERN updates, FIRE number formula, FIRE variants table: Lean/Regular/Fat/Coast/Barista), Coast FIRE with concrete example, savings rate table (10-70% with years-to-FI), HSA triple tax advantage with 2026 limits ($4,400/$8,750) and stealth retirement strategy. Updated tax waterfall to include HSA at position 2. Rewrote lesson.html with DCA vs lump sum Monte Carlo simulator, FIRE calculator (FIRE number + years to FI + Coast FIRE age + savings rate), and 10 quiz questions. Updated mindmap with FIRE cluster (6 new nodes), EMH, survivorship bias, HSA, Rule of 72. Added 8 new flashcards covering EMH, survivorship bias, Rule of 72, FIRE number, Coast FIRE, savings rate, HSA, and HSA gotcha scenario."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "sleep-science-recovery-optimization",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/sleep-science-recovery-optimization/note.md",
+        "topics/sleep-science-recovery-optimization/flashcards.md",
+        "topics/sleep-science-recovery-optimization/lesson.html",
+        "topics/sleep-science-recovery-optimization/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "First lifestyle/health topic. Sleep architecture (N1/N2/N3/REM with percentages and functions), Two-Process Model (homeostatic + circadian), glymphatic system (2024 Cell paper on norepinephrine-driven clearance, 2026 Nature Communications on human glymphatic activity), circadian rhythm entrainment, chronotypes (Breus lion/bear/wolf/dolphin). Protocols: temperature (65-68F, hot shower vasodilation trick), Huberman light protocol (morning sunlight, evening dimming), caffeine pharmacology (CYP1A2 genetics, half-life/quarter-life, 2PM cutoff, delayed first cup), alcohol myth-busting, meal/exercise timing. Advanced: sleep tracking device comparison (Oura/Whoop/Apple Watch with 2025 accuracy data), NASA napping protocol, jet lag management, shift work harm reduction, on-call strategies for tech workers. Recovery: HRV-guided training, physiological sigh, active recovery, cold/sauna protocols. 5 myths debunked with research citations. Interactive lesson with sleep cycle animator, circadian clock, caffeine half-life calculator, sleep environment scorecard, chronotype quiz, and 8-question knowledge quiz."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research-update",
+      "topic": "prompt-engineering-llm-optimization",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/prompt-engineering-llm-optimization/note.md",
+        "topics/prompt-engineering-llm-optimization/flashcards.md",
+        "topics/prompt-engineering-llm-optimization/lesson.html",
+        "topics/prompt-engineering-llm-optimization/mindmap.html"
+      ],
+      "flashcards_created": 2,
+      "sources_consulted": 14,
+      "notes": "Major rewrite of all 4 files. Note expanded with: prompt patterns (persona, template, meta-prompting, self-refine, skeleton-of-thought), system prompt engineering (guardrails, role definition, output contracts, instruction hierarchy), production patterns (prompt registries with Langfuse/PromptLayer/Braintrust, A/B testing strategies including shadow and canary, prompt versioning rules, semantic versioning for prompts), comprehensive prompt injection defense (direct vs indirect injection, 6-layer defense-in-depth: structural separation, XML boundaries, sandwich defense, input sanitization, LLM-as-Critic output validation +21% precision, least privilege), evaluation (LLM-as-Judge with bias mitigation, rubric design, deployment sequence), model-specific tips (Claude 4.6 adaptive thinking + XML tags + no prefill migration, GPT structured outputs API, open-source chat templates), 11 anti-patterns. Mindmap rebuilt with 45+ nodes across 8 color-coded categories. Lesson rebuilt with 7 interactive sections: prompt structure builder with token counter, CoT vs direct comparison, few-shot example builder, token/cost calculator across 6 models with scale slider, prompt injection attack/defense simulator with 6 expandable defense layers, cost optimization stacking simulator, technique selection decision tree, and 10-question quiz. Flashcards expanded to 20 cards with mix of definition/comparison/application/scenario/gotcha types."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "ci-cd-pipelines",
+      "domain": "devops",
+      "artifacts": [
+        "topics/ci-cd-pipelines/note.md",
+        "topics/ci-cd-pipelines/flashcards.md",
+        "topics/ci-cd-pipelines/lesson.html",
+        "topics/ci-cd-pipelines/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Comprehensive CI/CD coverage for AI engineer. CI vs CD vs CD (three distinct practices), pipeline anatomy (stages, jobs, steps, artifacts, caching, matrix), immutable artifact promotion. GitHub Actions deep-dive (workflow syntax, reusable workflows vs composite actions with comparison table, concurrency, permissions, environment gates, caching). GitLab CI comparison (DAG pipelines, includes, rules, auto DevOps). Deployment strategies (rolling/blue-green/canary with K8s YAML, Argo Rollouts config, feature flags). Testing pyramid (unit/integration/E2E ordering, flaky test management). DevSecOps (SAST/DAST/SCA/container scanning/secrets/IaC scanning/SBOM with tools table, SLSA framework levels 1-4, provenance attestation). IaC in pipelines (Terraform plan/apply pattern). ML-specific CI/CD (data validation, model performance gates, DVC+CML+MLflow pipeline). Monorepo strategies (Nx affected, Turborepo filter, remote caching, boundary enforcement). DORA metrics (elite benchmarks table, improvement strategies). Cost optimization (caching, self-hosted runners, concurrency, selective execution). 8 anti-patterns. Interactive lesson with pipeline stage builder (drag-and-drop), deployment strategy visualizer with step-by-step animation, DORA metrics calculator, security scanning checklist (12 items), and 6-question quiz. Mindmap with 45+ nodes across 7 color-coded categories."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "kubernetes-essentials",
+      "domain": "devops",
+      "artifacts": [
+        "topics/kubernetes-essentials/note.md",
+        "topics/kubernetes-essentials/flashcards.md",
+        "topics/kubernetes-essentials/lesson.html",
+        "topics/kubernetes-essentials/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "Complete Kubernetes essentials for AI engineers. Architecture (control plane: API server/etcd/scheduler/controller-manager, worker nodes: kubelet/kube-proxy/containerd), declarative model and reconciliation loop. Core objects (Pods, Deployments, Services, Namespaces, ConfigMaps, Secrets, PV/PVC, Jobs/CronJobs, DaemonSets, StatefulSets). Networking (ClusterIP/NodePort/LoadBalancer/Ingress with diagrams, service mesh basics, CoreDNS, NetworkPolicy). Storage (PV/PVC, StorageClasses, access modes RWO/ROX/RWX mapped to ML use cases). AI/ML specific: GPU scheduling (NVIDIA device plugin, MIG, time-slicing), KServe model serving (autoscaling, scale-to-zero, vLLM, Triton/Dynamo), batch training Jobs, Kubeflow Training Operator, resource requests vs limits for ML (GPU must equal). Production patterns: health probes (liveness/readiness/startup with ML startup probe emphasis), HPA with custom metrics and KEDA, RBAC, Helm, Karpenter. Managed K8s comparison (EKS vs GKE vs AKS with pricing, GPU support, AI integration). Common pitfalls (CrashLoopBackOff 40% of tickets, ImagePullBackOff, Pending, OOMKilled, DNS). Interactive lesson with clickable architecture diagram, Pod lifecycle animator, deployment simulator (scale/rolling update/crash self-healing), service type SVG diagrams, kubectl command builder, debugging guide, and 10-question quiz. Mindmap with 55+ nodes across 8 color-coded categories. Connected to docker-containerization-fundamentals."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "stoicism-mental-models",
+      "domain": "lifestyle",
+      "artifacts": [
+        "topics/stoicism-mental-models/note.md",
+        "topics/stoicism-mental-models/flashcards.md",
+        "topics/stoicism-mental-models/lesson.html",
+        "topics/stoicism-mental-models/mindmap.html"
+      ],
+      "flashcards_created": 25,
+      "sources_consulted": 8,
+      "notes": "Comprehensive Stoicism and mental models for decision making. Stoic fundamentals (dichotomy of control, four virtues, logos, obstacle is the way), three great Stoics (Marcus Aurelius, Seneca, Epictetus with key teachings and quotes), daily practices (morning reflection, evening review, negative visualization, memento mori, amor fati, voluntary discomfort). 20 mental models organized by category: decision frameworks (first principles, inversion, second-order thinking, regret minimization, reversible vs irreversible, opportunity cost, Occam's Razor, Hanlon's Razor), cognitive biases (confirmation bias, survivorship bias, sunk cost fallacy, loss aversion), strategy models (Pareto 80/20, antifragility, via negativa, barbell strategy, compounding, circle of competence, map vs territory, minimum viable decision). Each model with concrete tech/career/investing examples. Applied sections for tech careers (imposter syndrome, job switching, burnout), product decisions (prioritization, stakeholder management), and investing (emotional discipline, behavioral traps, barbell portfolio). Combined Decision Protocol (7-step checklist). Interactive lesson with 6 sections: dichotomy of control drag-and-drop sorter, mental model matcher, guided negative visualization exercise, decision journal builder with export, cognitive bias detector, and 10-question knowledge quiz. Mindmap with 40+ nodes across 7 color-coded categories. Connected to index-fund-investing-portfolio-strategy and product-owner-mindset."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "side-project-ideation-validation",
+      "domain": "product-ideas",
+      "artifacts": [
+        "topics/side-project-ideation-validation/note.md",
+        "topics/side-project-ideation-validation/flashcards.md",
+        "topics/side-project-ideation-validation/lesson.html",
+        "topics/side-project-ideation-validation/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Complete side project ideation and validation playbook for AI engineers. Core concepts (problem-solution fit vs product-market fit, JTBD framework, idea maze, TAM/SAM/SOM market sizing). Five ideation frameworks (pain-point mining, trend surfing, remix method, audience-first, YC RFS mining). 7-day validation sprint with day-by-day breakdown. Validation methods (smoke test landing page, Mom Test, Wizard of Oz MVP, concierge MVP, fake door test, pre-selling, LOI for B2B). Evaluation criteria (ICE scoring, hair-on-fire test, solo feasibility check, competitive moat assessment). 7 monetization models compared (SaaS, one-time, freemium, marketplace, API-as-product, info products, AI-powered agency). Launch strategies (Product Hunt, Hacker News, building in public, SEO-first, community seeding). 5 real-world case studies with revenue data (Plausible $3.1M ARR, Carrd $1.5-2M ARR, Typefully $20K MRR, Hypefury $70K MRR, DocuSketch $90K MRR). AI-specific opportunities (vertical AI tools, data flywheels, workflow replacement, compliance-first AI). 8 common traps. Interactive lesson with 7 sections: idea generator with guided prompts, ICE scoring calculator with ranked output, validation method selector, TAM/SAM/SOM calculator, idea evaluation checklist (10 criteria scored 1-5), 7-day sprint planner with checkboxes, and 10-question quiz. Mindmap with 50+ nodes across 8 color-coded categories. Connected to product-owner-mindset."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "llm-fine-tuning-model-customization",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/llm-fine-tuning-model-customization/note.md",
+        "topics/llm-fine-tuning-model-customization/flashcards.md",
+        "topics/llm-fine-tuning-model-customization/lesson.html",
+        "topics/llm-fine-tuning-model-customization/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 10,
+      "notes": "Comprehensive LLM fine-tuning and model customization for AI engineer. Customization spectrum (prompting -> few-shot -> RAG -> LoRA/QLoRA -> full FT -> continued pre-training -> from scratch) with decision framework. Core concepts: transfer learning, catastrophic forgetting, learning rate scheduling, loss curves. Fine-tuning methods: LoRA (math intuition with rank decomposition W' = W + alpha/r * B@A), QLoRA (4-bit NF4 + paged optimizers, 33% less VRAM, 39% slower), full fine-tuning, prefix tuning, adapters. Alignment: DPO (replaces RLHF, classification-based), GRPO/DAPO (DeepSeek R1, emergent reasoning via group-relative RL), ORPO, modern post-training stack (SFT -> DPO -> GRPO). Practical: data preparation (quality > quantity, format, requirements by task), synthetic data generation, Unsloth training code, OpenAI API code. Tools comparison (Unsloth/Axolotl/LLaMA Factory/TRL/OpenAI/Together AI/Modal). Cost analysis: GPU pricing (A100 $0.66-2.30/hr, H100 $2-3/hr), FT cost by model size ($5-3000), ROI calculation vs API. Production: model merging (TIES/DARE/SLERP), quantization (AWQ/GPTQ/GGUF with benchmarks), serving (vLLM/TGI/Ollama), evaluation (task-specific/LLM-as-Judge/regression/A/B). 8 common mistakes. Interactive lesson with 6 sections: customization spectrum explorer, LoRA rank visualizer with parameter reduction calculator, data quality checker (6 examples), cost calculator (model/method/GPU/epochs), decision tree (7 questions -> 8 recommendations), 10-question quiz. Mindmap with 50+ nodes across 7 color-coded categories. 20 flashcards (definition/comparison/application/scenario/gotcha mix). Connected to RAG, prompt engineering, AI agents topics."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "kubernetes-orchestration",
+      "domain": "devops",
+      "artifacts": [
+        "topics/kubernetes-orchestration/note.md",
+        "topics/kubernetes-orchestration/flashcards.md",
+        "topics/kubernetes-orchestration/lesson.html",
+        "topics/kubernetes-orchestration/mindmap.html"
+      ],
+      "flashcards_created": 25,
+      "sources_consulted": 12,
+      "notes": "Advanced Kubernetes container orchestration for AI engineers (builds on kubernetes-essentials). Control plane deep-dive (API server auth chain, etcd Raft, scheduler filter-score pipeline, controller reconciliation loops), worker node internals (kubelet, kube-proxy IPVS, containerd runtime chain). Networking deep-dive (Service types comparison table, Ingress with real YAML, Gateway API as successor, NetworkPolicies with default-deny pattern, service mesh Istio ambient mode/Linkerd). Storage (PV/PVC, StorageClasses with gp3 IOPS config, CSI drivers for ML: EBS/EFS/GCS FUSE/Lustre, access modes mapped to ML use cases). Scaling strategies (HPA with custom metrics and behavior policies, VPA with conflict warning, KEDA event-driven with RabbitMQ/cron examples, Cluster Autoscaler vs Karpenter comparison table with NodePool YAML). Deployment strategies (rolling update, blue-green with Service selector swap, canary with Argo Rollouts AnalysisTemplate and Prometheus queries). Helm charts (structure, commands, best practices). GitOps (ArgoCD Application YAML with self-heal, ArgoCD vs Flux comparison table). AI/ML on K8s (GPU scheduling rules, MIG vs time-slicing, KServe InferenceService with scale-to-zero, batch training Jobs with tolerations/nodeSelector, Kubeflow PyTorchJob distributed training, Kueue vs Volcano queue systems). Security (RBAC with real Role/RoleBinding YAML, Pod Security Standards 3 levels, OPA/Gatekeeper constraints, External Secrets Operator, Sealed Secrets). Observability (Prometheus ServiceMonitor, key metrics list, Loki, distributed tracing). Cost optimization (requests/limits, QoS classes, right-sizing 5-step strategy, spot nodes with tolerations/affinity, namespace ResourceQuota/LimitRange). 8 common pitfalls with fixes (PDB, startup probes, topology spread, image tags). Cheatsheet with essential kubectl commands, resource conversion table, probe decision tree. Interactive lesson with 7 sections: clickable architecture diagram, Pod lifecycle animator with crash simulation, service type comparison, QoS calculator with sliders, deployment strategy visualizer (rolling/blue-green/canary step-by-step), scaling decision guide, 10-question quiz. Mindmap with 60+ nodes across 10 color-coded categories. 25 flashcards (definition/comparison/application/scenario/gotcha mix). Connected to kubernetes-essentials, docker-containerization, ci-cd-pipelines."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research-update",
+      "topic": "llm-fine-tuning-model-customization",
+      "action": "Updated note with 2026 advances (Unsloth Studio, LoRAFusion, vLLM v0.17, MoE training), expanded flashcards from 20 to 25, updated mindmap with 2026 trends",
+      "duration_minutes": 15
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "personal-budgeting-cash-flow",
+      "domain": "personal-finance",
+      "artifacts": [
+        "topics/personal-budgeting-cash-flow/note.md",
+        "topics/personal-budgeting-cash-flow/flashcards.md",
+        "topics/personal-budgeting-cash-flow/lesson.html",
+        "topics/personal-budgeting-cash-flow/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 8,
+      "notes": "Second personal-finance topic (companion to index-fund-investing). Budgeting methods compared (50/30/20, zero-based, pay-yourself-first, anti-budget, envelope, 80/20) with selection guide. Automation framework with multi-account structure diagram and 8-step setup checklist. Savings rate to FI table (10-80% with years). Emergency fund sizing and HYSA comparison (March 2026 rates: 4.0-5.0% APY, top picks Varo/Axos/Newtek). Debt management (avalanche vs snowball with math, interest rate decision tree). Budgeting app comparison (YNAB/Monarch/Copilot/Simplifi/Lunch Money with pricing). Tech professional specifics: RSU tax gap management, bonus protocol, variable income waterfall, W-4 optimization. Behavioral psychology: hedonic adaptation, lifestyle creep, latte factor myth, decision fatigue, anchoring. Key metrics table (savings rate, net worth, DTI, runway, housing ratio). Interactive lesson with 7 tools: cash flow calculator, 50/30/20 budget builder with sliders, savings rate to FI calculator with chart, expense audit tool, automation setup wizard (8 steps), debt payoff calculator (avalanche vs snowball comparison), 8-question quiz. Mindmap with 45+ nodes across 8 color-coded categories. 20 flashcards (definition/comparison/application/scenario/gotcha mix). Connected to index-fund-investing-portfolio-strategy."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "model-context-protocol-mcp",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/model-context-protocol-mcp/note.md",
+        "topics/model-context-protocol-mcp/flashcards.md",
+        "topics/model-context-protocol-mcp/lesson.html",
+        "topics/model-context-protocol-mcp/mindmap.html"
+      ],
+      "flashcards_created": 20,
+      "sources_consulted": 12,
+      "notes": "Comprehensive MCP coverage for AI engineer already using MCP as consumer, leveling up to builder. Protocol architecture (host/client/server, 1:1 client-server sessions), JSON-RPC 2.0 wire format, full lifecycle (initialize/negotiate/active/shutdown). Three server primitives (tools/resources/prompts) with control hierarchy (model/app-user/user). Three client features (sampling/roots/elicitation). Transport deep-dive (stdio <1ms local vs Streamable HTTP 10-50ms remote, SSE deprecated). Building servers: Python FastMCP with decorators+type hints, TypeScript SDK with Zod schemas, tool design patterns (tool-focused/resource-focused/hybrid/agentic), error handling, logging (never stdout with stdio). Production patterns: multi-server composition, tool count limits, auth (env vars for local, OAuth 2.1 for remote). Security: tool poisoning (84% success auto-approve vs <5% human-in-loop), rug pulls, cross-origin escalation, defense-in-depth checklist (8 items), mcp-scan. MCP vs function calling vs LangChain (complementary not competing). Ecosystem: 97M monthly downloads, 10K+ servers, adopted by Anthropic/OpenAI/Google/Microsoft. 2026 roadmap: AAIF governance, scalable Streamable HTTP, enhanced OAuth, registries, MCP gateways. Interactive lesson with 7 sections: protocol flow visualizer (animated step-by-step), primitives explorer (5 tabs), build-a-server exercise (4 steps with code), transport comparison cards, tool designer with JSON Schema generation, security scorecard (12 items), 10-question quiz. Mindmap with 55+ nodes across 8 color-coded categories. 20 flashcards (definition/comparison/application/scenario/gotcha mix). Connected to ai-agents, prompt-engineering, RAG."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "profitable-side-projects",
+      "domain": "product-ideas",
+      "artifacts": [
+        "topics/profitable-side-projects/note.md",
+        "topics/profitable-side-projects/flashcards.md",
+        "topics/profitable-side-projects/lesson.html",
+        "topics/profitable-side-projects/mindmap.html"
+      ],
+      "flashcards_created": 25,
+      "sources_consulted": 10,
+      "notes": "Companion to side-project-ideation-validation (which covers finding and validating ideas). This topic covers execution-to-revenue: building, pricing, distribution, scaling, legal, and time management. Six-phase structure: tech stack ($0/mo MVP to $50/mo production), pricing strategy (value-based, $29/$49/$99 ladder, free trial vs freemium, annual discounts, grandfathering), distribution (SEO/programmatic SEO, building in public, Product Hunt 2026 playbook, content marketing), AI product opportunities (vertical AI tools, data flywheel, what works vs what fails), legal/financial (sole prop to LLC to S-Corp thresholds, quarterly taxes, MoR services), time management (scope hammer, 10-15 hrs/week, MVP in 4 weeks). Success stories with real numbers: Pieter Levels ($3M+/yr, 70 failures before Photo AI $138K MRR), Danny Postma (HeadshotPro $300K MRR built in 30 days, programmatic SEO), Marc Lou ($1M+ in 2025, ShipFast $20K MRR, DataFast $15.8K MRR). $10K MRR roadmap timeline (12 months). Interactive lesson with 6 sections: idea validator scorecard (8 criteria, go/maybe/pivot), business model selector (4 questions -> recommendation), MRR calculator (traffic x conversion x price with churn projection), pricing workshop (3-tier slider with psychology analysis), launch checklist (25 items across 5 phases), 6-question knowledge quiz. Mindmap with 45+ nodes across 8 color-coded categories. 25 flashcards (definition/comparison/application/scenario/gotcha mix). Connected to side-project-ideation-validation, product-owner-mindset, index-fund-investing, stoicism."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "negotiation-salary-strategy",
+      "domain": "career-growth",
+      "artifacts": [
+        "topics/negotiation-salary-strategy/note.md",
+        "topics/negotiation-salary-strategy/flashcards.md",
+        "topics/negotiation-salary-strategy/lesson.html",
+        "topics/negotiation-salary-strategy/mindmap.html"
+      ],
+      "flashcards_created": 25,
+      "sources_consulted": 8,
+      "notes": "Comprehensive negotiation and salary strategy for AI engineer. Negotiation fundamentals (BATNA, ZOPA, anchoring, framing, win-win vs zero-sum), psychology (loss aversion, reciprocity, commitment/consistency, social proof, scarcity), tech compensation structure (base/RSU/bonus/signing with real FAANG TC ranges from levels.fyi 2025-2026 data: Senior $280-450K, Staff $400-650K, AI specialist $300-500K+). Job offer playbook (4 phases: before offer, receiving, counter-offer, closing). Chris Voss tactics (mirroring, labeling, calibrated questions, accusation audit). Copy-paste email templates for counter-offer and raise request. Startup equity deep-dive (ISO vs NSO comparison, 409A, vesting, exercise windows, expected value formula with worked example). Raise negotiation (brag document, timing, conversation structure). Freelance rate setting (value-based pricing, 3-tier anchoring, AI consulting rates $250-500/hr). Everyday negotiation (vendor contracts, rent, scope at work). 2026 market dynamics (RTO lever with 20% premium data, AI salary trends). Connected to index-fund-investing, stoicism, profitable-side-projects, personal-budgeting, product-owner-mindset. Interactive lesson with 6 sections: TC calculator (side-by-side offer comparison), equity calculator (expected value with probability weighting), BATNA strength assessor (6 weighted factors), negotiation scenario simulator (5 scenarios with choose-your-response), counter-offer email builder (fill-in-blanks generates ready-to-send email), 10-question knowledge quiz. Mindmap with 65+ nodes across 7 color-coded categories."
+    },
+    {
+      "date": "2026-03-20",
+      "type": "research",
+      "topic": "vector-databases-embeddings",
+      "domain": "ai-engineering",
+      "artifacts": [
+        "topics/vector-databases-embeddings/note.md",
+        "topics/vector-databases-embeddings/flashcards.md",
+        "topics/vector-databases-embeddings/lesson.html",
+        "topics/vector-databases-embeddings/mindmap.html"
+      ],
+      "flashcards_created": 25,
+      "sources_consulted": 10,
+      "notes": "Comprehensive vector databases and embedding systems for AI engineer building production AI systems. Embedding fundamentals (similarity metrics with formulas, embedding spaces, dense vs sparse). Embedding models comparison (NV-Embed-v2 69.3 MTEB, Cohere embed-v4 65.2, OpenAI text-embedding-3 series, BGE-M3, Voyage AI, Jina v3, Nomic, GTE-Qwen2 with selection framework). Indexing algorithms deep-dive (Flat O(n), IVF with k-means clustering and nprobe, HNSW multi-layer graph with M/ef_construction/ef_search tuning guide, PQ 32x compression, ScaNN anisotropic quantization, DiskANN billion-scale SSD). Vector database comparison (Pinecone/Qdrant/Weaviate/Milvus/Chroma/pgvector/LanceDB with architecture, pricing, scale, decision matrix). Hybrid search (BM25/SPLADE/ColBERT, RRF/RSF fusion, Qdrant code example). Metadata filtering (pre/post/ACORN integrated, namespace strategies). Multimodal (CLIP/ImageBind/Omni-Embed). Cost optimization stack (Matryoshka 12x + quantization 4-32x, funnel search, tiered storage, self-hosting breakeven). Production pipeline architecture, monitoring metrics, 10 common pitfalls. Interactive lesson with 6 sections: similarity metric 2D visualizer, HNSW step-by-step animation, DB comparison matrix with filters, dimension explorer calculator, quantization impact calculator with optimization stack, 10-question quiz. Mindmap with 70+ nodes across 7 color-coded categories. 25 flashcards (definition/comparison/application/scenario/gotcha mix). Connected to RAG, LLM fine-tuning, AI agents."
+    },
+    {
+      "timestamp": "2026-04-09T08:54:41",
+      "action": "research",
+      "topic": "web-scraping-data-extraction-automation",
+      "domain": "programming",
+      "details": "Full research: note.md, mindmap.html, lesson.html, flashcards.md (18 cards). Covers tools (Playwright, Scrapy, BeautifulSoup), architecture patterns, LLM extraction, anti-bot, legal compliance.",
+      "files_created": [
+        "topics/web-scraping-data-extraction-automation/note.md",
+        "topics/web-scraping-data-extraction-automation/mindmap.html",
+        "topics/web-scraping-data-extraction-automation/lesson.html",
+        "topics/web-scraping-data-extraction-automation/flashcards.md"
+      ]
+    }
+  ]
+}

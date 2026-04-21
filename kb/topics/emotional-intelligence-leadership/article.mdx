@@ -1,0 +1,318 @@
+---
+title: "Emotional Intelligence & Engineering Leadership"
+domain: "career"
+tags: [emotional-intelligence, leadership, engineering-management, feedback, conflict-resolution, empathy, team-dynamics, 1-on-1s]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://online.hbs.edu/blog/post/emotional-intelligence-in-leadership"
+  - "https://dev.to/cdownard/influence-without-authority-the-true-skill-of-senior-engineers-3ga4"
+  - "https://pyartez.github.io/management/best-practices-for-handling-difficult-conversations-in-engineering-management.html"
+  - "https://positivepsychology.com/emotional-intelligence-theories/"
+  - "https://laffra.medium.com/emotional-intelligence-a06b533881e4"
+  - "https://pollackpeacebuilding.com/blog/emotional-intelligence-workplace/"
+connections:
+  - "stoicism-mental-models"
+  - "negotiation-salary-strategy"
+  - "product-owner-mindset"
+  - "deep-work-productivity-systems"
+  - "public-speaking-technical-presentations"
+status: "draft"
+---
+
+## Overview
+
+Emotional Intelligence (EQ) is the ability to recognize, understand, manage, and effectively use emotions -- both your own and those of others. For engineers moving into leadership or senior IC roles, EQ is the skill that separates technically excellent individuals from people who multiply an entire team's output. You can write flawless code, but if you cannot navigate a tense code review, give honest feedback without triggering defensiveness, or read the room in a planning meeting, your technical impact hits a ceiling.
+
+Daniel Goleman's framework identifies five core components: **self-awareness**, **self-regulation**, **motivation**, **empathy**, and **social skills**. These are not personality traits you either have or lack -- they are trainable competencies. Research consistently shows that leaders with higher EQ build teams with greater psychological safety, lower turnover, and higher performance. In engineering specifically, EQ shows up in how you handle disagreements over architecture decisions, how you run 1:1s, how you deliver hard feedback, and how you influence decisions when you have no formal authority.
+
+This note focuses on practical application: frameworks you can use in real engineering scenarios, not abstract theory. The goal is to give you mental models and concrete techniques for the interpersonal challenges that define the senior engineer and engineering manager role.
+
+<WhyPrompt
+  question="Why does EQ matter more at senior levels than at junior levels?"
+  answer="Junior engineers are primarily evaluated on individual technical output. Senior engineers are evaluated on their leverage: can they make the entire team more effective? That leverage is almost entirely interpersonal -- designing systems others can build on, giving feedback that helps people grow, influencing decisions without authority. EQ is the operating system for all of that leverage."
+/>
+
+## Core Concepts
+
+### Goleman's Five Components of EQ
+
+<Diagram
+  title="Goleman's EQ Framework"
+  steps={[
+    "Self-Awareness: Know what you feel and why, in real time",
+    "Self-Regulation: Choose response over reaction (6-second pause)",
+    "Motivation: Internal drive connected to purpose beyond rewards",
+    "Empathy: Model others' perspectives -- cognitive first",
+    "Social Skills: Influence, feedback, conflict resolution"
+  ]}
+/>
+
+**1. Self-Awareness** -- Knowing what you feel and why, in real time.
+
+This is the foundation. You cannot regulate what you do not notice. Self-awareness means recognizing when you are frustrated during a code review, anxious before a difficult 1:1, or defensive when your design is challenged. It also means understanding your patterns: Do you shut down under criticism? Do you over-explain when nervous? Do you avoid conflict?
+
+Practical technique -- **The Body Check**: Before any high-stakes interaction (1:1, performance review, architectural debate), pause and ask: "What am I feeling right now? What story am I telling myself?" This 10-second habit prevents emotional hijacking.
+
+**2. Self-Regulation** -- Managing your emotional reactions, not suppressing them.
+
+Self-regulation is NOT about being stoic or emotionless. It is about choosing your response rather than reacting on autopilot. When a junior engineer pushes back on your PR feedback, self-regulation is the difference between snapping "just do it my way" and saying "help me understand your reasoning."
+
+Key techniques:
+- **Labeling**: Name the emotion ("I notice I'm feeling frustrated") -- neuroscience shows this reduces amygdala activation.
+- **The 6-Second Pause**: Emotions peak in about 6 seconds. Pause before responding to high-charge messages or comments.
+- **Reappraisal**: Reframe the situation. "This person is not attacking my code; they are trying to understand the decision."
+
+**3. Motivation** -- Internal drive beyond external rewards.
+
+Intrinsically motivated leaders are resilient during setbacks, maintain high standards without micromanaging, and energize their teams. This is about connecting daily work to purpose -- not just "ship the feature" but "reduce customer friction by 40%."
+
+For engineers: cultivate motivation by keeping a **"wins journal"** -- brief weekly notes on meaningful impact, problems solved, and people helped. This combats the hedonic treadmill of sprint-after-sprint delivery.
+
+**4. Empathy** -- Understanding others' perspectives and emotional states.
+
+Empathy is NOT agreement. You can empathize with a frustrated team member's feelings while still holding a firm decision. In engineering, empathy shows up as:
+- Understanding why a junior dev is scared to push to production
+- Recognizing that a PM's urgency comes from exec pressure, not malice
+- Reading that a quiet team member in standup is overwhelmed, not disengaged
+
+Three levels of empathy:
+- **Cognitive empathy**: Understanding another's perspective intellectually ("I see why you think that")
+- **Emotional empathy**: Feeling what they feel (mirroring their frustration)
+- **Compassionate empathy**: Understanding + feeling + being moved to help
+
+For tech leaders, **cognitive empathy** is the highest-leverage skill. You do not need to feel everyone's pain; you need to accurately model their perspective.
+
+**5. Social Skills** -- Building relationships, influencing, and managing conflict.
+
+This is where the other four components combine into action. Social skills for engineers include: giving and receiving feedback, facilitating productive meetings, building trust across teams, resolving conflicts, and influencing without authority.
+
+### The Amygdala Hijack
+
+When you feel emotionally "triggered" -- heart racing, face flushing, tunnel vision -- your amygdala has activated fight-or-flight before your prefrontal cortex (rational brain) can engage. This is why people send regrettable Slack messages at 11 PM or blow up in meetings.
+
+The antidote: build a **pattern interrupt**. This can be as simple as:
+1. Notice the physical sensation (chest tightness, jaw clenching)
+2. Label it: "I'm being hijacked"
+3. Buy time: "Let me think about that and get back to you"
+
+<WhyPrompt
+  question="Why does labeling an emotion reduce its intensity?"
+  answer="Neuroscience research (Lieberman et al., 2007) shows that putting feelings into words -- 'affect labeling' -- reduces activity in the amygdala and increases prefrontal cortex engagement. You literally shift from reactive brain to thinking brain by naming what you feel. This is why 'I feel frustrated' is more calming than suppressing the feeling."
+/>
+
+### Psychological Safety (Amy Edmondson)
+
+The single most important factor in high-performing teams. Psychological safety means team members believe they can speak up, ask questions, admit mistakes, and challenge ideas without punishment or humiliation.
+
+Leaders create it through:
+- **Modeling vulnerability**: "I was wrong about that approach"
+- **Responding to mistakes with curiosity, not blame**: "What can we learn?" not "Who did this?"
+- **Actively soliciting dissent**: "What am I missing? Who disagrees?"
+- **Celebrating learning from failure** as much as success
+
+## How It Works
+
+### EQ in the Engineering Context: Key Scenarios
+
+#### Scenario 1: Code Reviews
+
+Code reviews are one of the most emotionally charged regular interactions in engineering. Your code is your craft -- criticism of it can feel personal.
+
+**Low-EQ review comment**: "This is wrong. Use a factory pattern instead."
+
+**High-EQ review comment**: "I see the approach here. Have you considered a factory pattern? It might help with [specific concern]. What do you think?"
+
+The difference: the high-EQ version acknowledges the work, explains reasoning, and invites dialogue. It treats the author as a collaborator, not a subordinate.
+
+Framework for emotionally intelligent code reviews:
+1. **Start with what works** -- acknowledge good decisions
+2. **Ask questions before making demands** -- "What led you to this approach?"
+3. **Explain the 'why'** behind suggestions -- not just what to change, but why it matters
+4. **Distinguish blocking from non-blocking** -- not every comment needs to be addressed
+5. **Separate the code from the person** -- "This function could be clearer" not "You wrote confusing code"
+
+#### Scenario 2: 1:1 Meetings
+
+The 1:1 is your highest-leverage leadership tool. It is NOT a status update. It is the space where trust is built, problems surface early, and people grow.
+
+**The 70/30 Rule**: They talk 70%, you talk 30%. Your job is to listen, ask good questions, and remove blockers.
+
+Effective 1:1 structure:
+1. **Check-in** (5 min): "How are you doing? Anything on your mind?" -- read energy, not just words
+2. **Their agenda** (15 min): What they need to discuss. Do not hijack with your priorities.
+3. **Coaching/growth** (5 min): One development area. Ask "What stretched you this week?"
+4. **Alignment** (5 min): Any context they need from you. Decisions, strategy, upcoming changes.
+
+Key 1:1 EQ skills:
+- **Reflective listening**: "It sounds like you're frustrated that the migration timeline keeps shifting"
+- **Powerful questions**: "What would make this situation better?" instead of jumping to solutions
+- **Sitting with silence**: When someone pauses, resist the urge to fill the gap. They are processing.
+
+#### Scenario 3: Giving Hard Feedback
+
+The **SBI Model** (Situation-Behavior-Impact):
+
+1. **Situation**: "In yesterday's sprint review..."
+2. **Behavior**: "...you interrupted the PM three times when she was presenting the data..."
+3. **Impact**: "...which made it hard for the team to follow her analysis, and she seemed deflated afterward."
+
+Then: "What's your perspective on this?"
+
+Why SBI works:
+- It is specific (not "you always interrupt")
+- It focuses on observable behavior (not character)
+- It explains impact (why it matters)
+- It invites dialogue (not a lecture)
+
+**Radical Candor** (Kim Scott): The best feedback is both **caring personally** and **challenging directly**. If you care but do not challenge, you are being "ruinously empathetic." If you challenge without caring, you are being "obnoxiously aggressive."
+
+<CompareTable
+  items={["Ruinous Empathy", "Obnoxious Aggression", "Manipulative Insincerity", "Radical Candor"]}
+  dimensions={["Care Personally", "Challenge Directly", "Result"]}
+  data={[
+    ["High", "Low", "Kind short-term, harmful long-term"],
+    ["Low", "High", "Creates fear, damages trust"],
+    ["Low", "Low", "Worst of all worlds"],
+    ["High", "High", "Growth + trust + high performance"]
+  ]}
+/>
+
+#### Scenario 4: Conflict Resolution
+
+The **DESC Script** for addressing conflict:
+
+1. **Describe** the situation objectively: "When we disagree on the API design in front of the team..."
+2. **Express** how it affects you/the team: "I notice the team gets uncomfortable and disengages"
+3. **Specify** what you want: "I'd like us to hash out major disagreements in a private doc before the meeting"
+4. **Consequences** (positive): "That way we can present a unified recommendation and the team can focus on execution"
+
+#### Scenario 5: Influence Without Authority
+
+Senior ICs and staff engineers must lead without formal power. The currency is **trust + clarity**.
+
+Build influence through:
+- **Technical credibility**: Consistently making good calls, publicly owning mistakes
+- **Teaching, not telling**: In code reviews and design discussions, explain your reasoning so others learn
+- **Asking powerful questions**: "What happens if this service gets 10x traffic?" guides thinking without dictating
+- **Building alliances**: Invest in relationships before you need them
+- **Data-driven proposals**: "Here's the data showing our deploy frequency dropped 30% after this change"
+- **Making others successful**: When you consistently make people around you better, they seek your input
+
+#### Scenario 6: Managing Up
+
+Managing up means proactively shaping the relationship with your manager/skip-level to be more effective:
+
+- **Know their priorities and pressures**: What is your manager being measured on? What keeps them up at night?
+- **Communicate in their language**: If they care about business metrics, lead with business impact, not technical elegance
+- **No surprises**: Surface risks early. "I want to flag something -- here's what I see, here's what I recommend"
+- **Propose solutions, not just problems**: "We have a reliability issue. Here are three options with tradeoffs"
+- **Ask for feedback explicitly**: "What's one thing I could do better?"
+
+## Practical Applications
+
+### The Emotional Intelligence Workout (Weekly Practice)
+
+| Day | Practice | Time |
+|-----|----------|------|
+| Mon | Body Check before first meeting. Journal one emotional trigger from last week. | 5 min |
+| Tue | Active listening in 1:1 -- summarize back what you heard before responding. | During 1:1 |
+| Wed | Empathy mapping: pick one colleague, write down what they might be thinking/feeling/needing. | 10 min |
+| Thu | Feedback practice: give one piece of SBI feedback (positive or constructive). | 5 min |
+| Fri | Reflection: "What interaction this week could I have handled better? What would I do differently?" | 10 min |
+
+### The SCARF Model for Understanding Reactions (David Rock)
+
+People react strongly when these five domains are threatened:
+- **Status**: Feeling less important ("You should have checked with me first")
+- **Certainty**: Unclear what happens next ("Are there going to be layoffs?")
+- **Autonomy**: Loss of control ("You must use this framework")
+- **Relatedness**: Feeling excluded ("Why wasn't I invited to that meeting?")
+- **Fairness**: Perception of injustice ("She got promoted and I did more work")
+
+Use SCARF to diagnose why someone is reacting strongly. Often the surface issue (a code review comment) is triggering a deeper SCARF threat (status or autonomy).
+
+<Quiz question="A senior engineer becomes visibly irritated when a tech lead says 'we're all switching to this new testing framework -- no discussion needed.' Which SCARF domain is most likely threatened?">
+  <Option>Status -- they feel less important than the tech lead</Option>
+  <Option correct>Autonomy -- their sense of control over their own work is removed</Option>
+  <Option>Certainty -- they don't know what the framework does</Option>
+  <Option>Relatedness -- they feel excluded from the team</Option>
+</Quiz>
+
+### Difficult Conversations Preparation Template
+
+Before any difficult conversation, answer these four questions:
+1. **What happened?** (Facts only, no interpretation)
+2. **What am I feeling?** (Name the emotion)
+3. **What is my story about their intent?** (Am I sure this story is true?)
+4. **What do I actually want from this conversation?** (Outcome, not venting)
+
+## Key Trade-offs
+
+### When High EQ Can Backfire
+
+- **Over-empathizing delays hard decisions**: Sometimes you need to cut the project, fire the person, or veto the design. Excessive empathy without courage leads to "ruinous empathy" -- being kind in the short term while causing harm in the long term.
+- **Reading the room too much**: Hyper-awareness of others' emotions can lead to people-pleasing or conflict avoidance. EQ should be paired with assertiveness.
+- **Emotional labor fatigue**: Constantly managing emotions (yours and others') is draining. Leaders need recovery practices -- this connects to stoicism and deep work.
+- **Manipulation risk**: EQ skills can be used manipulatively. The ethical guardrail is: Are you using empathy to understand and help, or to control?
+
+### EQ vs. IQ in Engineering
+
+This is a false dichotomy. You need both. Technical excellence gets you in the room; emotional intelligence determines how far you go once you are there. The most impactful senior engineers combine deep technical skill with the ability to communicate, influence, and build trust.
+
+### Culture Matters
+
+EQ expression varies across cultures. Directness in feedback (valued in Dutch/Israeli engineering cultures) may be perceived as rudeness in others. Adapt your approach to the team's cultural context while maintaining authenticity.
+
+## Further Reading
+
+- **"Emotional Intelligence" by Daniel Goleman** -- The foundational text. Read at least Part 4 on leadership applications.
+- **"Radical Candor" by Kim Scott** -- The care/challenge framework for feedback. Essential for engineering managers.
+- **"Crucial Conversations" by Patterson, Grenny, McMillan, Switzler** -- Step-by-step framework for high-stakes dialogue.
+- **"The Manager's Path" by Camille Fournier** -- Engineering-specific management with heavy EQ undercurrents.
+- **"Nonviolent Communication" by Marshall Rosenberg** -- Deep dive on empathetic communication.
+- **"An Everyone Culture" by Kegan & Lahey** -- How organizations can make growth (including emotional growth) part of daily work.
+- **HBR Emotional Intelligence Series** -- Short, focused reads on specific EQ topics.
+- [Influence Without Authority for Senior Engineers](https://dev.to/cdownard/influence-without-authority-the-true-skill-of-senior-engineers-3ga4)
+- [Difficult Conversations in Engineering Management](https://pyartez.github.io/management/best-practices-for-handling-difficult-conversations-in-engineering-management.html)
+
+## Cheatsheet
+
+**Goleman's 5 EQ Components:**
+- Self-Awareness: Know what you feel and why
+- Self-Regulation: Choose response over reaction (6-second pause, labeling, reappraisal)
+- Motivation: Internal drive connected to purpose
+- Empathy: Understand others' perspectives (cognitive > emotional > compassionate)
+- Social Skills: Influence, feedback, conflict resolution, relationship building
+
+**Key Frameworks:**
+- **SBI** (Situation-Behavior-Impact): For giving feedback
+- **DESC** (Describe-Express-Specify-Consequences): For conflict resolution
+- **SCARF** (Status-Certainty-Autonomy-Relatedness-Fairness): For diagnosing reactions
+- **Radical Candor**: Care Personally + Challenge Directly = effective feedback
+- **70/30 Rule**: In 1:1s, they talk 70%, you 30%
+
+**Pattern Interrupt for Amygdala Hijack:**
+1. Notice the physical sensation
+2. Label it: "I'm being triggered"
+3. Buy time: "Let me think on that"
+
+**Code Review EQ Checklist:**
+- Acknowledge what works
+- Ask before demanding
+- Explain the why
+- Mark blocking vs. non-blocking
+- Separate code from person
+
+**Influence Without Authority:**
+- Teach, don't tell
+- Ask powerful questions
+- Build alliances early
+- Use data, not opinions
+- Make others successful
+
+**Difficult Conversation Prep:**
+1. Facts (not interpretation)
+2. My feelings (named)
+3. My story about their intent (is it true?)
+4. Desired outcome (not venting)

@@ -1,0 +1,140 @@
+---
+title: "GraphRAG & Knowledge Graphs for AI - Exercises"
+topic: "graphrag-knowledge-graphs-ai"
+domain: "ai-engineering"
+---
+
+## Exercise 1: Knowledge Graph Triple Structure
+
+<Quiz question="Which of the following is a valid knowledge graph triple representing a fact about GraphRAG?">
+  <Option>(GraphRAG, is-a, vector search)</Option>
+  <Option correct>(Microsoft, developed, GraphRAG)</Option>
+  <Option>(developed, Microsoft, GraphRAG)</Option>
+  <Option>(GraphRAG, Microsoft, developed)</Option>
+</Quiz>
+
+**Key insight:** Every fact in a knowledge graph is expressed as `(subject, predicate, object)`. The subject is the entity performing an action or having a property, the predicate is the relationship, and the object is the target entity. Order matters -- `(Microsoft, developed, GraphRAG)` is semantically correct; reversing subject and object changes the meaning entirely.
+
+---
+
+## Exercise 2: Property Graphs vs RDF
+
+<Quiz question="Your team is building a GraphRAG system integrated with Neo4j and queried via Cypher. Which knowledge graph data model are you using?">
+  <Option>RDF (Resource Description Framework)</Option>
+  <Option>SPARQL triple store</Option>
+  <Option correct>Property Graph</Option>
+  <Option>Linked Data model</Option>
+</Quiz>
+
+**Key insight:** Property graphs allow nodes and edges to carry arbitrary key-value properties and are queried with Cypher. This is the dominant model in GraphRAG applications (Neo4j, Memgraph, FalkorDB). RDF uses W3C-standard URIs and SPARQL, and is better suited to linked data / semantic web scenarios like Wikidata. For AI engineering, property graphs are the default choice.
+
+---
+
+## Exercise 3: GraphRAG Indexing Pipeline Order
+
+<Quiz question="In the Microsoft GraphRAG indexing pipeline, which step comes immediately after entity and relationship extraction?">
+  <Option>Community detection (Leiden algorithm)</Option>
+  <Option>Text chunking</Option>
+  <Option correct>Entity resolution (coreference and disambiguation)</Option>
+  <Option>Community summarization</Option>
+</Quiz>
+
+**Key insight:** The pipeline is: Chunk Text → Extract Entities/Relations → **Resolve Entities** → Build Graph → Detect Communities → Summarize Communities. Entity resolution is the critical step that merges "Microsoft", "MSFT", and "the Redmond-based firm" into a single canonical node. Skipping or underinvesting in this step creates a fragmented, noisy graph and is the #2 quality factor after extraction accuracy.
+
+---
+
+## Exercise 4: Choosing the Right Query Mode
+
+<Quiz question="A user asks: 'What are the main themes across all 50,000 customer support tickets from Q4?' Which GraphRAG query mode is the best fit?">
+  <Option>Local Search -- it finds the most relevant entity nodes quickly</Option>
+  <Option correct>Global Search -- it uses community summaries in a map-reduce pattern to synthesize dataset-wide themes</Option>
+  <Option>DRIFT Search -- it combines local entity lookup with broad context</Option>
+  <Option>Standard vector RAG -- knowledge graphs are not needed for theme analysis</Option>
+</Quiz>
+
+**Key insight:** Global Search is designed for questions about the entire dataset. It queries pre-built community summaries using a map-reduce pattern -- each community summary is evaluated, then results are aggregated into a final answer. Local Search would only surface a handful of related tickets, missing the big picture. DRIFT bridges both dimensions but is best when a query requires both community-level and entity-level context simultaneously.
+
+---
+
+## Exercise 5: Spot the Anti-Pattern
+
+<Scenario
+  title="GraphRAG for a Product FAQ Chatbot"
+  context="Your team wants to build a knowledge graph for a SaaS product's FAQ system. Users will ask questions like 'How do I reset my password?', 'Where do I find my API key?', and 'What are the billing cycles?' The team proposes using full Microsoft GraphRAG with community summaries and Leiden clustering."
+>
+  <Decision label="Proceed with full GraphRAG">
+    <Outcome type="negative">
+      GraphRAG is overkill for simple factoid retrieval. FAQ lookups are isolated, self-contained questions with direct answers -- there are no multi-hop relationship chains to traverse. The graph construction pipeline (LLM-based entity extraction, entity resolution, community detection, community summarization) adds significant cost and operational complexity without improving answer quality. Full GraphRAG indexing can cost 100-500x more than vector RAG. Vector RAG with well-chunked FAQ content will outperform on both cost and latency.
+    </Outcome>
+  </Decision>
+  <Decision label="Use vector RAG instead">
+    <Outcome type="positive">
+      Correct call. Vector RAG excels at factoid lookups -- embed the FAQ content, retrieve by semantic similarity, generate a concise answer. Reserve GraphRAG for use cases that genuinely require relationship traversal: supply chain analysis, compliance mapping, research corpora where multi-hop reasoning matters.
+    </Outcome>
+  </Decision>
+  <Decision label="Use GraphRAG but switch to Local Search only">
+    <Outcome type="negative">
+      Still overkill. Even Local Search in GraphRAG requires building the full entity graph and running entity resolution. The FAQ domain has no meaningful entity relationships to exploit. You would pay graph construction costs without gaining retrieval quality benefits.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 6: Diagnosing Entity Resolution Failure
+
+<Quiz question="After indexing 10,000 legal documents, your graph has separate nodes for 'Microsoft Corp', 'Microsoft', 'MSFT', and 'the Redmond company' -- all referring to the same entity. Which pipeline step failed?">
+  <Option>Entity extraction -- the LLM should have output the canonical name each time</Option>
+  <Option>Graph construction -- Neo4j needs a uniqueness constraint on entity names</Option>
+  <Option correct>Entity resolution -- the coreference resolution and disambiguation step did not merge these aliases into a canonical form</Option>
+  <Option>Community detection -- Leiden did not cluster related entities properly</Option>
+</Quiz>
+
+**Key insight:** Entity resolution is the step responsible for unifying aliases, abbreviations, and alternate references into a single canonical node. Without it, the graph becomes fragmented -- traversals fail to connect entity mentions, and retrieval quality degrades sharply. The fix is an explicit entity merging step that clusters similar names (using fuzzy matching, embedding similarity, or LLM-based disambiguation) and collapses them into one node with all source references preserved.
+
+---
+
+## Exercise 7: Hybrid Retrieval Architecture
+
+<Scenario
+  title="Designing Retrieval for a Supply Chain Risk System"
+  context="You are building an AI system that must answer: 'Which of our suppliers are connected to companies currently under SEC investigation?' The corpus is 200,000 financial documents. You need to decide on a retrieval strategy."
+>
+  <Decision label="Pure vector search over document chunks">
+    <Outcome type="negative">
+      Vector search will retrieve documents that mention 'SEC investigation' by semantic similarity, but it cannot traverse the supplier relationship chain: Company A (under investigation) → supplied_by → Company B → supplies_to → Your Company. These multi-hop structural relationships are exactly what vector RAG cannot reason about. You will get semantically similar chunks but miss the relational connections that answer the actual question.
+    </Outcome>
+  </Decision>
+  <Decision label="Hybrid: vector search for candidate entities + graph traversal for relationship expansion">
+    <Outcome type="positive">
+      This is the production-default pattern. Step 1: embed the query and retrieve top entity nodes matching 'SEC', 'investigation', and company names. Step 2: traverse 1-2 hops in the graph using Cypher (`MATCH (e)-[r*1..2]-(connected) WHERE e.name IN $matches RETURN e, r, connected`). Step 3: assemble context from entity descriptions, relationship paths, community summaries, and source chunks. Step 4: LLM generates a traceable answer with explicit relationship paths cited. This combines semantic retrieval with structural reasoning -- neither alone is sufficient.
+    </Outcome>
+  </Decision>
+  <Decision label="Pure graph traversal, no vector search">
+    <Outcome type="negative">
+      Pure graph traversal depends entirely on exact entity matching -- the query must precisely name an entity in the graph. Natural language queries rarely map cleanly to graph node names, and spelling variants or novel phrasings will miss the right starting nodes. Vector search provides the fuzzy semantic matching needed to anchor the traversal correctly.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 8: GraphRAG Cost Awareness
+
+<Quiz question="Compared to vector RAG, approximately how much more expensive is full Microsoft GraphRAG indexing for 1 million tokens of source documents?">
+  <Option>2-5x more expensive</Option>
+  <Option>10-20x more expensive</Option>
+  <Option correct>100-500x more expensive</Option>
+  <Option>About the same cost</Option>
+</Quiz>
+
+**Key insight:** Full GraphRAG indexing is LLM-heavy: every chunk requires an LLM call for entity and relationship extraction, plus additional LLM calls for community summarization. At 1M tokens this can cost ~$50 vs ~$0.10 for embedding-only vector RAG -- roughly 500x. LazyGraphRAG reduces this by deferring community summaries until query time, bringing indexing cost to near vector RAG levels while preserving the graph structure for local queries. For budget-constrained teams, LazyGraphRAG is the practical entry point.
+
+---
+
+## TeachBack: GraphRAG vs Vector RAG
+
+<TeachBack
+  concept="When should you choose GraphRAG over vector RAG, and what is the key trade-off?"
+  referenceAnswer="Choose GraphRAG when queries require multi-hop relational reasoning -- connecting entities through relationship chains that cannot be inferred from semantic similarity alone. Classic signals: 'How are X and Y connected?', supply chain traversal, compliance mapping across entities, or dataset-wide theme synthesis. The key trade-off is cost and complexity: GraphRAG indexing runs 100-500x more expensive than vector RAG due to LLM-based entity extraction and community summarization. LazyGraphRAG narrows this gap by deferring summaries. For simple factoid lookups (FAQ, Q&A, document search), vector RAG is superior in both cost and latency. Hybrid retrieval -- vector search for candidate entity anchoring + graph traversal for relationship expansion -- is the standard production pattern and outperforms either approach alone."
+/>

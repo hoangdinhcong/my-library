@@ -1,0 +1,59 @@
+---
+title: "Structured Output & Function Calling — Interactive Exercises"
+topic: "structured-output-function-calling-llm"
+domain: "ai-engineering"
+---
+
+## Exercise 1: Choose the Right Mechanism
+
+<Quiz question="You are building a pipeline that reads job postings and extracts structured fields: title, company, salary range, required skills, and location. Which approach is correct?">
+  <Option correct>Structured Output with response_format — the LLM response IS the extracted data</Option>
+  <Option>Function Calling — define an extract_job tool and have the model call it</Option>
+  <Option>JSON Mode — just request JSON and parse it yourself</Option>
+  <Option>Use prompt engineering with clear examples and regex as fallback</Option>
+</Quiz>
+
+## Exercise 2: Schema Design Rules
+
+<Quiz question="You are defining a JSON schema for OpenAI structured outputs. Which configuration is required to guarantee 100% schema compliance?">
+  <Option>Set strict: true at the top level of response_format</Option>
+  <Option correct>Set additionalProperties: false at every object level AND list all fields in required</Option>
+  <Option>Use only primitive types (no arrays or nested objects)</Option>
+  <Option>Set maxProperties to match the exact number of fields in your schema</Option>
+</Quiz>
+
+## Exercise 3: Debugging Scenario
+
+<Scenario
+  title="Production Validation Failures"
+  context="Your invoice extraction pipeline uses Anthropic structured outputs with a Pydantic model. Schema compliance is 100%, but 3% of extractions fail Pydantic validation with errors like 'total_amount must be positive' and 'due_date must be after invoice_date'. The schema enforcement catches format errors, but business logic violations slip through."
+>
+  <Decision option="Add the business rules directly to the JSON schema using minimum/maximum constraints">
+    <Outcome type="partial">JSON schema numeric constraints help with total_amount but cannot express cross-field logic like 'due_date must be after invoice_date'. You still need Pydantic validators for relational constraints.</Outcome>
+  </Decision>
+  <Decision option="Add Pydantic field_validator and model_validator to the Pydantic model, and use Instructor with max_retries=3">
+    <Outcome type="success">This is the right approach. Pydantic validators run after schema enforcement and catch semantic/business errors. Instructor automatically sends the validation error message back to the model so it can self-correct. The 3% failure rate drops to near-zero.</Outcome>
+  </Decision>
+  <Decision option="Switch to JSON mode and write custom validation code">
+    <Outcome type="failure">Downgrading to JSON mode loses schema enforcement entirely — you now have to handle both format errors AND business logic errors manually. This is strictly worse.</Outcome>
+  </Decision>
+  <Decision option="Pre-process the document to fix dates before sending to the LLM">
+    <Outcome type="partial">Pre-processing the input can reduce errors but doesn't solve the core problem. The LLM still needs structured output validation for the cases pre-processing can't catch.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 4: Constrained Decoding Understanding
+
+<Quiz question="An LLM is generating a structured output where the schema requires an integer for the 'age' field. The model's top 5 predicted tokens are all string tokens like 'twenty', 'thirty', '25', 'null', and 'young'. What does constrained decoding do?">
+  <Option>Returns an error because the model cannot produce a valid integer</Option>
+  <Option>Falls back to JSON mode and lets the model generate freely</Option>
+  <Option correct>Masks all those tokens to -infinity probability and forces the model to pick from valid integer tokens like 25, 30, 18, etc.</Option>
+  <Option>Picks the closest valid token based on semantic similarity</Option>
+</Quiz>
+
+## Exercise 5: Feynman Check
+
+<TeachBack
+  concept="The difference between Structured Outputs and Function Calling, and when to use each"
+  referenceAnswer="Structured Outputs (response_format) are used when the LLM's response itself IS the structured data — think extraction, classification, report generation. The entire model output is a JSON object matching your schema. Function Calling (tool_use) is used when the model needs to invoke an external system — it produces structured parameters for a function your code then executes. The model does not execute the function; it signals intent. Use Structured Output when the data comes from the model's knowledge/reasoning. Use Function Calling when the model needs to act on the world (query a database, call an API, send a message). You can combine both: use tools for actions AND structured output for the final response."
+/>

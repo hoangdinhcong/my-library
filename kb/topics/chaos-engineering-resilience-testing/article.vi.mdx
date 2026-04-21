@@ -1,0 +1,264 @@
+---
+title: "Chaos Engineering & Kiểm Thử Khả Năng Phục Hồi"
+domain: "devops"
+tags: [chaos-engineering, resilience-testing, chaos-monkey, litmus, gremlin, fault-injection, game-days, reliability]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://principlesofchaos.org/"
+  - "https://www.gremlin.com/community/tutorials/chaos-engineering-tools-comparison"
+  - "https://chaos-mesh.org/docs/"
+  - "https://www.infoq.com/news/2025/11/google-chaos-engineering/"
+  - "https://docs.aws.amazon.com/wellarchitected/latest/reliability-pillar/rel_testing_resiliency_game_days_resiliency.html"
+  - "https://circleci.com/blog/how-to-set-up-chaos-engineering-in-your-ci-cd-pipeline/"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "observability-sre-practices"
+  - "docker-containerization"
+  - "gitops-argocd-flux"
+status: "draft"
+---
+
+## Tổng Quan
+
+Chaos Engineering là nguyên tắc thử nghiệm trên hệ thống phân tán để xây dựng niềm tin vào khả năng chịu đựng điều kiện hỗn loạn trong production. Thay vì chờ sự cố để lộ điểm yếu, bạn chủ động tiêm lỗi có kiểm soát -- kill pod, cắt liên kết mạng, làm hỏng disk I/O, nghẽn CPU -- và quan sát liệu hệ thống xuống cấp nhẹ nhàng hay sụp đổ. Thực hành này được Netflix tiên phong vào năm 2010 với Chaos Monkey (tắt ngẫu nhiên instance) và kể từ đó đã phát triển thành một nguyên tắc kỹ thuật hoàn chỉnh với nguyên lý chính thức, công cụ chuyên dụng và hỗ trợ nền tảng cloud-native.
+
+Insight cốt lõi đơn giản đến mức dễ bỏ qua: **bạn không thể suy luận đến khả năng phục hồi**. Hệ thống phân tán quá phức tạp để bất kỳ kỹ sư nào nắm hết trong đầu. Redundancy bạn tin đang hoạt động có thể đã âm thầm hỏng. Timeout bạn cấu hình có thể sai dưới tải thực. Cách duy nhất để biết hệ thống sống sót qua lỗi là thực sự gây lỗi cho nó -- lặp đi lặp lại, trong điều kiện có kiểm soát, với giả thuyết rõ ràng và cơ chế rollback. Chaos engineering chuyển độ tin cậy từ "chúng ta nghĩ nó hoạt động" sang "chúng ta có bằng chứng nó hoạt động."
+
+<WhyPrompt
+  question="Tại sao chạy thử nghiệm chaos trên staging lại cho kết quả không đáng tin cậy?"
+  answer="Môi trường staging khác production theo những cách tinh tế nhưng quan trọng: mẫu traffic nhân tạo, phân phối dữ liệu khác, hạ tầng có thể có drift cấu hình chưa phát hiện, và quy tắc load balancer có thể khác. Circuit breaker hoạt động đúng dưới traffic thực có thể không bao giờ kích hoạt trên staging vì lưu lượng quá thấp. Cách duy nhất để xác thực khả năng phục hồi production là kiểm tra trực tiếp trên production -- với blast radius được kiểm soát."
+/>
+
+## Khái Niệm Cốt Lõi
+
+### Giả Thuyết Trạng Thái Ổn Định
+
+Mọi thử nghiệm chaos đều bắt đầu với một **giả thuyết trạng thái ổn định** -- định nghĩa đo lường được về "bình thường" của hệ thống. Đây không phải "service đang chạy" mà là các chỉ số cụ thể, có thể lượng hóa:
+
+- Độ trễ request p99 &lt; 200ms
+- Tỷ lệ lỗi &lt; 0.1%
+- Thông lượng &gt; 5000 req/s
+- Độ trễ pipeline xử lý đơn hàng &lt; 30 giây
+
+Luồng thử nghiệm:
+1. **Đo** trạng thái ổn định (baseline kiểm soát)
+2. **Giả thuyết** rằng trạng thái ổn định tiếp tục dù có lỗi được tiêm vào
+3. **Tiêm** lỗi (kill pod, thêm 500ms độ trễ mạng, đầy đĩa)
+4. **Quan sát** liệu các chỉ số trạng thái ổn định có giữ được không
+5. **Kết luận** -- nếu giả thuyết đúng, bạn có bằng chứng về khả năng phục hồi. Nếu sai, bạn đã tìm ra điểm yếu *trước* khi người dùng phát hiện.
+
+### Bán Kính Ảnh Hưởng
+
+Bán kính ảnh hưởng (blast radius) là phạm vi tác động nếu thử nghiệm gặp sự cố. Đây là khái niệm an toàn quan trọng nhất trong chaos engineering. Bạn kiểm soát nó qua:
+
+- **Môi trường**: Bắt đầu ở staging, tiến lên production
+- **Phạm vi**: Một pod, một node, một AZ -- không bao giờ tất cả cùng lúc
+- **Phần trăm traffic**: Thử nghiệm trên 1% traffic trước khi 100%
+- **Thời lượng**: Thử nghiệm ngắn (30 giây-5 phút) trước khi dài
+- **Kill switch**: Mọi thử nghiệm phải có cơ chế hủy ngay lập tức
+
+Mô hình tiến triển:
+
+```
+Staging (một pod) -> Staging (nhiều pod) -> Prod (canary traffic) -> Prod (một AZ) -> Prod (nhiều AZ)
+```
+
+### Các Loại Tiêm Lỗi
+
+<CompareTable
+  items={["Hạ tầng", "Mạng", "Ứng dụng", "Trạng thái", "Phụ thuộc"]}
+  dimensions={["Ví dụ", "Kiểm tra điều gì"]}
+  data={[
+    ["Kill VM/pod, sự cố AZ, hỏng đĩa", "Redundancy, auto-scaling, replication"],
+    ["Tiêm độ trễ, mất gói, DNS lỗi, phân vùng", "Timeout, retry, circuit breaker"],
+    ["Áp lực bộ nhớ, stress CPU, cạn kiệt thread", "Giới hạn tài nguyên, back-pressure, xuống cấp nhẹ nhàng"],
+    ["Failover database, xóa cache, dữ liệu hỏng", "Tính nhất quán dữ liệu, hành vi fallback"],
+    ["Timeout API bên thứ ba, hết hạn chứng chỉ", "Bulkhead, fallback, quản lý SLA"]
+  ]}
+/>
+
+### Năm Nguyên Tắc (principlesofchaos.org)
+
+1. **Xây dựng giả thuyết quanh hành vi trạng thái ổn định** -- Tập trung vào output đo được, không phải trạng thái nội bộ
+2. **Đa dạng hóa sự kiện thực tế** -- Mô phỏng lỗi thực (crash server, phân vùng mạng, đỉnh traffic), ưu tiên theo tần suất và tác động
+3. **Chạy thử nghiệm trong production** -- Staging không thể tái tạo mẫu traffic thực, phân phối dữ liệu, hoặc drift cấu hình hạ tầng
+4. **Tự động hóa thử nghiệm để chạy liên tục** -- Test thủ công một lần không mở rộng được; chaos phải là phần của nhịp vận hành
+5. **Tối thiểu hóa bán kính ảnh hưởng** -- Bắt đầu nhỏ, kiềm chế tác động, luôn có kill switch
+
+## Cách Hoạt Động
+
+### Vòng Đời Thử Nghiệm
+
+<Diagram
+  title="Vòng Đời Thử Nghiệm Chaos"
+  steps={[
+    "Thiết kế Giả thuyết — Định nghĩa chỉ số trạng thái ổn định đo được",
+    "Đo Baseline — Ghi lại hành vi bình thường dưới điều kiện kiểm soát",
+    "Tiêm Lỗi — Kill pod, thêm độ trễ, stress CPU, v.v.",
+    "Quan sát & Đo lường — Trạng thái ổn định có giữ được không?",
+    "Phân tích Kết quả — So sánh chỉ số với giả thuyết",
+    "Cải thiện Hệ thống — Sửa điểm yếu tìm thấy, ghi lại bài học"
+  ]}
+/>
+
+### Bối Cảnh Công Cụ
+
+**Mã nguồn mở -- Kubernetes-Native:**
+
+- **Chaos Mesh** (CNCF Incubating) -- Kubernetes-native, dựa trên CRD. Định nghĩa thử nghiệm chaos như tài nguyên Kubernetes (`PodChaos`, `NetworkChaos`, `IOChaos`, `StressChaos`, `TimeChaos`). Bao gồm ChaosCenter web UI, điều phối workflow (thử nghiệm nối tiếp/song song), và tích hợp Grafana. Cài đặt qua Helm.
+
+```yaml
+# Ví dụ: Kill một pod ngẫu nhiên trong payment service
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: payment-pod-kill
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces: [production]
+    labelSelectors:
+      app: payment-service
+  duration: "30s"
+  scheduler:
+    cron: "@every 2h"
+```
+
+- **LitmusChaos** (CNCF Incubating) -- Kubernetes-native với ChaosHub (thư viện thử nghiệm công khai), ChaosCenter web UI, và tích hợp CI/CD mạnh. Hỗ trợ thử nghiệm pod, node, network, AWS, Azure, GCP, và Kafka.
+
+- **Chaos Monkey** (Netflix, legacy) -- Bản gốc. Chỉ tắt ngẫu nhiên instance. Yêu cầu Spinnaker. Không còn được bảo trì tích cực.
+
+**Thương mại:**
+
+- **Gremlin** -- Nền tảng SaaS. Dựa trên agent. Thư viện attack phong phú. Kiểm soát an toàn, quản lý team.
+- **AWS Fault Injection Simulator (FIS)** -- Service AWS native. Tiêm lỗi vào EC2, ECS, EKS, RDS. Tích hợp CloudWatch sâu.
+- **Azure Chaos Studio** -- Service Azure native. Nhắm VM, AKS, Cosmos DB, mạng.
+
+**Framework:**
+
+- **Chaos Toolkit** -- Framework Python mã nguồn mở. Thử nghiệm khai báo JSON/YAML. Tốt cho tích hợp CI/CD qua CLI.
+
+## Ứng Dụng Thực Tế
+
+### Game Day
+
+**Game Day** là sự kiện có cấu trúc nơi team cố ý tiêm lỗi vào hệ thống và thực hành ứng phó sự cố.
+
+**Lịch trình chuẩn bị:**
+
+| Khi nào | Hoạt động |
+|---------|-----------|
+| T-4 tuần | Xác định mục tiêu, chọn hệ thống đích, xác định người tham gia |
+| T-2 tuần | Viết thử nghiệm với giả thuyết, xác định blast radius, chuẩn bị runbook |
+| T-1 tuần | Xác minh dashboard giám sát, thông báo on-call, test cơ chế hủy |
+| Ngày diễn ra | Thực hiện thử nghiệm, quan sát, ghi nhận phát hiện theo thời gian thực |
+| T+48 giờ | Retrospective: gì bị hỏng, gì giữ được, hạng mục cải thiện |
+
+### Tích Hợp CI/CD
+
+Tích hợp thử nghiệm chaos vào pipeline triển khai để phát hiện suy giảm khả năng phục hồi trước khi đến production:
+
+```yaml
+# Ví dụ GitHub Actions với Chaos Toolkit
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to staging
+        run: kubectl apply -k overlays/staging/
+      - name: Run chaos experiments
+        run: |
+          pip install chaostoolkit chaostoolkit-kubernetes
+          chaos run experiments/pod-kill.json
+          chaos run experiments/network-latency.json
+      - name: Validate steady state
+        run: python scripts/check_steady_state.py --max-error-rate 0.5
+```
+
+## Đánh Giá Ưu Nhược Điểm
+
+### Khi Nào Chaos Engineering Mang Lại Giá Trị
+
+<CompareTable
+  items={["Dùng khi", "Tránh khi"]}
+  dimensions={["Điều kiện"]}
+  data={[
+    ["Chạy microservice phân tán"],
+    ["Ứng dụng monolithic với một vùng lỗi duy nhất"],
+    ["Đã có khả năng quan sát (metric, log, trace)"],
+    ["Không có monitoring -- bạn không thể quan sát hiệu ứng thử nghiệm"],
+    ["Hệ thống có redundancy bạn muốn xác thực"],
+    ["Không có redundancy -- bạn đã biết nó sẽ hỏng"],
+    ["Team có quy trình ứng phó sự cố"],
+    ["Không có on-call hoặc runbook -- sửa những thứ cơ bản trước"]
+  ]}
+/>
+
+<Quiz question="Điều kiện tiên quyết nào PHẢI có trước khi chaos engineering mang lại giá trị?">
+  <Option>Team chaos engineering chuyên biệt</Option>
+  <Option correct>Khả năng quan sát -- metric, log, trace để thấy hiệu ứng thử nghiệm</Option>
+  <Option>Công cụ chaos thương mại như Gremlin</Option>
+  <Option>Kiến trúc microservice với hơn 10 service</Option>
+</Quiz>
+
+### Mô Hình Trưởng Thành
+
+```
+Cấp 0: Không có chaos engineering
+Cấp 1: Thử nghiệm thủ công ad hoc trong staging
+Cấp 2: Thử nghiệm tự động trong staging, thủ công trong production
+Cấp 3: Thử nghiệm tự động trong production với kiểm soát blast radius
+Cấp 4: Chaos liên tục trong CI/CD pipeline + game day định kỳ
+Cấp 5: Chaos engineering dẫn dắt quyết định kiến trúc (Netflix, Google)
+```
+
+## Tài Liệu Tham Khảo
+
+- [Principles of Chaos Engineering](https://principlesofchaos.org/) -- Định nghĩa chuẩn từ cộng đồng
+- [Chaos Mesh Documentation](https://chaos-mesh.org/docs/) -- Nền tảng chaos Kubernetes-native của CNCF
+- [LitmusChaos Documentation](https://litmuschaos.io/docs/) -- Chaos engineering CNCF với ChaosHub
+- [Gremlin Chaos Engineering Guide](https://www.gremlin.com/community/tutorials/chaos-engineering-tools-comparison) -- So sánh công cụ và hướng dẫn
+- *Chaos Engineering* của Casey Rosenthal & Nora Jones (O'Reilly) -- Cuốn sách kinh điển
+
+## Cheatsheet
+
+**Checklist thiết kế thử nghiệm:**
+- [ ] Giả thuyết trạng thái ổn định được xác định với chỉ số đo được
+- [ ] Blast radius đã xác định (môi trường, service, % traffic)
+- [ ] Kill switch / cơ chế hủy đã test
+- [ ] Dashboard giám sát đã chuẩn bị
+- [ ] Team on-call đã được thông báo
+- [ ] Quy trình rollback đã ghi chép
+
+**Lệnh tiêm lỗi nhanh:**
+
+```bash
+# Kill pod ngẫu nhiên
+kubectl delete pod -l app=my-service --field-selector=status.phase=Running -n prod
+
+# Mô phỏng độ trễ mạng (trong pod có tc)
+tc qdisc add dev eth0 root netem delay 200ms 50ms
+
+# Mô phỏng mất gói tin
+tc qdisc add dev eth0 root netem loss 10%
+
+# Mô phỏng stress CPU
+stress-ng --cpu 4 --timeout 60s
+
+# Mô phỏng áp lực bộ nhớ
+stress-ng --vm 2 --vm-bytes 512M --timeout 60s
+
+# DNS failure
+iptables -A OUTPUT -p udp --dport 53 -j DROP
+```
+
+**Chỉ số chính cần theo dõi:**
+- Độ trễ request (p50, p95, p99)
+- Tỷ lệ lỗi (5xx, timeout)
+- Thông lượng (req/s)
+- Số lần pod restart
+- Thay đổi trạng thái circuit breaker
+- Tỷ lệ lỗi phụ thuộc downstream

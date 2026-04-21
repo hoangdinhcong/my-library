@@ -1,0 +1,110 @@
+---
+title: "Docker & Containerization - Exercises"
+topic: "docker-containerization"
+domain: "devops"
+---
+
+## Exercise 1: Container vs VM Syscalls
+
+<Quiz question="A container process makes a syscall. Where does it execute?">
+  <Option>In the container's own kernel</Option>
+  <Option correct>Directly on the host kernel</Option>
+  <Option>In the hypervisor layer</Option>
+  <Option>In a sandboxed kernel module</Option>
+</Quiz>
+
+**Key insight:** Containers are processes with restrictions, not miniature VMs. There is no guest kernel — syscalls go directly to the host kernel via namespaces and cgroups. This is why containers start in milliseconds, but also why a kernel exploit can escape the container boundary.
+
+## Exercise 2: cgroup Memory Limits
+
+<Quiz question="A container running with --memory=1g tries to allocate 1.5GB. What happens?">
+  <Option>Docker throttles it to use only 1GB</Option>
+  <Option>The allocation silently fails and returns NULL</Option>
+  <Option correct>The kernel OOM killer terminates the container</Option>
+  <Option>Docker swaps the excess to disk</Option>
+</Quiz>
+
+**Key insight:** cgroup memory limits are hard boundaries enforced by the kernel. When exceeded, the OOM killer terminates the process immediately — no throttling, no swapping (unless `--memory-swap` is explicitly set higher).
+
+## Exercise 3: Docker Networking DNS
+
+<Quiz question="Two containers are on the default bridge network. Container A tries to ping containerB by name. What happens?">
+  <Option>It works — Docker DNS resolves the name</Option>
+  <Option correct>It fails — the default bridge has no DNS resolution</Option>
+  <Option>It works but only on Linux, not macOS</Option>
+  <Option>It works only if they were started with docker-compose</Option>
+</Quiz>
+
+**Key insight:** DNS resolution between containers only works on user-defined bridge networks, not the default bridge. On the default bridge, containers must communicate by IP address. Use `docker network create mynet` and connect containers to it for automatic DNS.
+
+## Exercise 4: Signal Handling Anti-pattern
+
+<Quiz question="You run `docker stop myapp` and it always takes exactly 10 seconds. What is the most likely cause?">
+  <Option>The application has a 10-second shutdown procedure</Option>
+  <Option correct>The app is not handling SIGTERM, so Docker waits then sends SIGKILL</Option>
+  <Option>Docker Compose has a 10-second delay configured</Option>
+  <Option>The health check interval is set to 10 seconds</Option>
+</Quiz>
+
+**Key insight:** `docker stop` sends SIGTERM first, then waits 10 seconds (default grace period), then force-kills with SIGKILL. If shutdown always takes exactly 10s, the app is ignoring SIGTERM. Fix by using exec form for CMD and handling SIGTERM in application code.
+
+## Exercise 5: NVIDIA Container Toolkit
+
+<Quiz question="Where is the NVIDIA Container Toolkit installed?">
+  <Option>Inside each GPU container</Option>
+  <Option correct>On the host system only</Option>
+  <Option>In the Docker daemon configuration</Option>
+  <Option>Both on the host and inside the container</Option>
+</Quiz>
+
+**Key insight:** The NVIDIA Container Toolkit is installed on the host only. It acts as a bridge between Docker and the NVIDIA drivers, exposing GPU devices into the container namespace. Containers use the host's drivers — no driver installation needed inside the container.
+
+## Exercise 6: Dockerfile Layer Order
+
+<Scenario title="Optimize Dockerfile Layer Caching" context="You have a Python application with a requirements.txt and source code. Every code change is rebuilding the pip install step, making CI slow.">
+  <Decision label="COPY . . then RUN pip install">
+    <Outcome quality="suboptimal">Cache busted on every code change — pip reinstalls all packages even when requirements.txt hasn't changed. Slow CI.</Outcome>
+  </Decision>
+  <Decision label="COPY requirements.txt . then RUN pip install, then COPY . .">
+    <Outcome quality="optimal">Dependencies are cached until requirements.txt changes. Only source code layer rebuilds on code changes. Fast CI.</Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 7: Hands-on Practice
+
+```bash
+# Inspect container namespaces
+docker inspect --format '{{.State.Pid}}' mycontainer
+ls -la /proc/<pid>/ns/
+
+# Limit resources
+docker run --memory=512m --cpus=1.5 myapp
+
+# Check cgroup limits
+cat /sys/fs/cgroup/docker/<container-id>/memory.max
+
+# Run with GPU support
+docker run --gpus all nvidia/cuda:12.4-runtime-ubuntu22.04 nvidia-smi
+
+# Security hardening flags
+docker run \
+  --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid \
+  --cap-drop=ALL \
+  --cap-add=NET_BIND_SERVICE \
+  --security-opt=no-new-privileges \
+  myapp
+
+# Scan image for vulnerabilities
+trivy image --severity HIGH,CRITICAL --exit-code 1 myapp
+
+# Volume-mount model weights (keep image small)
+docker run --gpus all \
+  -v ./models:/models \
+  -p 8080:8080 \
+  my-inference-server --model /models/llama-7b
+```
+
+## Exercise 8: Explain It
+
+<TeachBack concept="Docker Container Isolation" referenceAnswer="Docker containers achieve isolation using three Linux kernel primitives: (1) Namespaces partition what a process can see — PID tree, network stack, filesystem, hostname, and users all appear private to the container. (2) cgroups limit how much a process can use — CPU, memory, I/O, and PIDs are capped with hard limits enforced by the kernel. (3) OverlayFS provides a union filesystem that stacks read-only image layers with a writable container layer using copy-on-write semantics. Together, these make containers feel like isolated machines while remaining ordinary processes sharing the host kernel." />

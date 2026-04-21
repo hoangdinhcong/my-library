@@ -1,0 +1,447 @@
+---
+title: "Product Analytics & Metrics That Matter"
+domain: "product-management"
+tags: [product-analytics, metrics, north-star-metric, pirate-metrics, cohort-analysis, retention, activation, ab-testing]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://amplitude.com/blog/product-metrics-guide"
+  - "https://gustdebacker.com/north-star-metric/"
+  - "https://www.aakashg.com/metrics-for-product-managers/"
+  - "https://amplitude.com/blog/pirate-metrics-framework"
+  - "https://www.purchasely.com/blog/aarrr-framework-pirate-metrics-complete-guide-for-2025"
+  - "https://amplitude.com/explore/analytics/cohort-retention-analysis"
+  - "https://www.statsig.com/perspectives/plg-metrics-activation-retention"
+  - "https://posthog.com/blog/posthog-vs-amplitude"
+  - "https://blog.analytics-toolkit.com/2017/statistical-significance-ab-testing-complete-guide/"
+  - "https://waveup.com/blog/leading-vs-lagging-metrics/"
+connections:
+  - "product-owner-mindset"
+  - "product-led-growth-engineering"
+  - "ai-powered-saas-products"
+  - "side-project-ideation-validation"
+status: "draft"
+---
+
+## Overview
+
+Product analytics is the discipline of measuring user behavior to make better product decisions. The gap between teams that ship features blindly and teams that ship features that move the needle is almost always a metrics problem -- either they are tracking the wrong things, tracking nothing at all, or drowning in dashboards nobody reads. This note is written for someone with a product owner mindset who wants to build a rigorous, actionable measurement practice.
+
+<WhyPrompt
+  question="Before diving in: why do most teams track the wrong metrics?"
+  answer="They optimize for metrics that are easy to collect (page views, sign-ups) rather than metrics that are hard but meaningful (retention, activation). Easy metrics always go up — they feel good. Meaningful metrics require you to define and instrument the core value your product delivers, which takes honest thinking."
+/>
+
+The core premise is simple: **not all metrics are created equal**. Total signups, page views, and app downloads feel good on a slide deck but tell you almost nothing about whether your product is delivering real value. The metrics that matter are the ones that connect user behavior to business outcomes and give you the leverage to intervene. A retention curve that shows users dropping off on Day 3 tells you exactly where to focus. A North Star Metric that the whole team rallies around prevents the org from pulling in twelve directions at once.
+
+This note covers the full stack: choosing the right metric framework for your stage, building a metrics hierarchy from North Star down to feature-level instrumentation, analyzing retention and activation with cohort analysis, running A/B tests that actually prove something, and setting up tooling (Amplitude, Mixpanel, PostHog) to make all of this operational. The goal is not to catalog every possible metric -- it is to give you a decision framework for which metrics to care about, when, and why.
+
+---
+
+## Core Concepts
+
+### The Metrics Pyramid
+
+Metrics exist in a hierarchy. Confusing the levels is one of the most common mistakes product teams make.
+
+| Level | What It Measures | Who Cares | PM's Role |
+|-------|-----------------|-----------|-----------|
+| **Business Metrics** | MRR, LTV, profitability, market share | C-suite, board | Influence indirectly |
+| **Product Metrics** | Retention, conversion, North Star | Product leadership | Own and drive |
+| **Engagement Metrics** | DAU, session duration, feature adoption | Product teams | Monitor and diagnose daily |
+
+The principle: **you own the middle layer.** Business metrics are lagging outcomes you influence through product metrics. Engagement metrics are diagnostic signals you use to debug product metrics. A PM who only reports DAU is living at the wrong altitude. A PM who promises MRR impact without a theory connecting it to product behavior is hand-waving.
+
+### Leading vs. Lagging Indicators
+
+**Lagging indicators** measure results after the fact: revenue, churn rate, LTV. They are important but slow to move and hard to act on. By the time churn spikes, the damage is already done.
+
+**Leading indicators** predict future outcomes: activation rate, Day 1 retention, feature adoption in the first session. They change fast when you intervene and give you early signal.
+
+The real power is in pairing them:
+
+| Leading (Act On This) | Lagging (Validates That) |
+|----------------------|------------------------|
+| Activation rate | 30-day retention |
+| Time-to-value | LTV |
+| Feature adoption Week 1 | NRR (net revenue retention) |
+| NPS trend | Churn rate |
+| Onboarding completion | Free-to-paid conversion |
+
+**Rule of thumb:** If you can only pick one metric to check daily, pick a leading indicator. Check lagging indicators weekly or monthly to validate your theory.
+
+### Vanity Metrics vs. Actionable Metrics
+
+A **vanity metric** looks impressive but does not inform a decision. An **actionable metric** changes your behavior when it moves.
+
+<CompareTable
+  items={["Vanity Metric", "Actionable Alternative"]}
+  dimensions={["Example", "Why It Fails / Why It Works"]}
+  data={[
+    ["Total registered users", "Weekly active users", "Always goes up, tells you nothing about engagement", "Reflects who actually uses the product"],
+    ["Page views", "Pages per session + time on page", "Inflated by bots and accidental visits", "Measures whether content is engaging"],
+    ["App downloads", "Activation rate (% completing key action)", "Downloads say nothing about usage", "Measures first-value delivery"],
+    ["Total revenue", "Revenue per user cohort", "Hides whether growth is healthy or not", "Shows which user segments monetize well"],
+    ["Social media followers", "Referral conversion rate", "Followers rarely become customers", "Measures actual word-of-mouth impact"]
+  ]}
+/>
+
+**Test:** If the metric goes up, do you know *what you did* to cause it? If it goes down, do you know *what to change*? If the answer to both is no, it is a vanity metric.
+
+<Quiz question="A product team proudly reports their app reached 500,000 total downloads this quarter. What is the most important follow-up question a PM should ask?">
+  <Option>Which marketing channel drove the most downloads?</Option>
+  <Option correct>What percentage of those users activated (completed the core action)?</Option>
+  <Option>What is the cost per download?</Option>
+  <Option>How does this compare to the previous quarter?</Option>
+</Quiz>
+
+---
+
+## How It Works
+
+### Framework 1: North Star Metric (NSM)
+
+The North Star Metric is a single metric that captures the core value your product delivers to customers. When the NSM goes up, the business grows sustainably. When it goes down, you are in trouble -- even if revenue has not caught up yet.
+
+**Characteristics of a strong NSM:**
+1. Measures customer value delivered, not company revenue extracted
+2. Reflects your product strategy (two competitors can have different NSMs)
+3. Acts as a leading indicator of revenue
+4. Cannot be easily gamed
+5. The whole team can influence it
+
+**Examples by business model:**
+
+| Business Type | North Star Metric | Why |
+|--------------|-------------------|-----|
+| SaaS (Slack) | Weekly active teams sending messages | Measures collaboration value |
+| Marketplace (Airbnb) | Nights booked | Measures successful matches |
+| E-commerce (Amazon) | Weekly repeat purchasers | Measures purchase habit |
+| Media (Spotify) | Total listening time | Measures content consumption value |
+| Fintech (Stripe) | Total payment volume processed | Measures merchant success |
+
+**NSM + Input Metrics:** The NSM alone is not enough. You need 3-5 input metrics that decompose how the NSM moves. These are the levers your team actually pulls.
+
+```
+North Star: Weekly active teams sending messages
+  |
+  +-- Input 1: New team activation rate (Acquisition/Activation)
+  +-- Input 2: Messages sent per active team (Engagement depth)
+  +-- Input 3: % teams with 3+ active members (Network effect)
+  +-- Input 4: Week-over-week team retention (Retention)
+```
+
+Each input metric should map to a team or initiative that owns improving it.
+
+### Framework 2: AARRR Pirate Metrics
+
+Created by Dave McClure (500 Startups), AARRR is a diagnostic funnel for finding where your growth engine is leaking. It is not a replacement for NSM -- it is a complementary audit tool.
+
+**A — Acquisition:** How do users find you?
+- Metrics: New signups by channel, CAC (Customer Acquisition Cost), channel conversion rates
+- Formula: `CAC = Total Marketing Spend / New Customers Acquired`
+- Key question: Which channels bring users who retain, not just users who sign up?
+
+**A — Activation:** Do users experience the "aha moment"?
+- Metrics: Activation rate, time-to-value, onboarding completion rate
+- Formula: `Activation Rate = Users completing key action / Total new users`
+- Key question: What is the critical action that separates retained users from churned ones?
+
+**R — Retention:** Do users come back?
+- Metrics: Day 1/7/30 retention, cohort retention curves, churn rate
+- Formula: `Retention Rate = Users active in period N / Users in original cohort`
+- Key question: Does the retention curve flatten (good) or asymptote to zero (fatal)?
+
+**R — Referral:** Do users tell others?
+- Metrics: Viral coefficient (K-factor), referral conversion rate, NPS
+- Formula: `K-factor = Average invites sent per user x Conversion rate of invites`
+- Key question: Is K > 1? (Organic viral growth without paid acquisition)
+
+**R — Revenue:** Can you monetize?
+- Metrics: LTV, ARPU, MRR, NRR, LTV/CAC ratio
+- Formula: `LTV/CAC Ratio = Customer Lifetime Value / Customer Acquisition Cost` (target: 3:1 minimum)
+- Key question: Does the unit economics work? Is LTV growing faster than CAC?
+
+**How to use AARRR:** Walk through each stage and find the biggest drop-off. That is your bottleneck. Fix bottlenecks in this priority order:
+1. **Retention first** -- nothing else matters if users leave
+2. **Activation second** -- get users to value before optimizing acquisition
+3. **Revenue third** -- monetize the value you are already delivering
+4. **Acquisition fourth** -- pour fuel on a working engine
+5. **Referral last** -- amplify what already works
+
+<Diagram
+  title="AARRR Fix Priority — Work Bottom Up"
+  steps={[
+    "Retention: Does the retention curve flatten? Fix this before anything else.",
+    "Activation: What % complete the core action in session 1? Improve time-to-value.",
+    "Revenue: Does LTV/CAC exceed 3:1? Optimize monetization of retained users.",
+    "Acquisition: Is CAC sustainable by channel? Now pour fuel on the engine.",
+    "Referral: Is K-factor > 0.5? Amplify word-of-mouth from happy users."
+  ]}
+/>
+
+### Framework 3: HEART (User Experience)
+
+Google's HEART framework complements AARRR by measuring product quality:
+
+- **Happiness:** NPS, CSAT, app store ratings
+- **Engagement:** Key actions per session, depth of usage
+- **Adoption:** % of users trying new features within N days
+- **Retention:** DAU/MAU stickiness ratio (>20% = strong habit)
+- **Task Success:** Completion rate, time-on-task, error rate
+
+### Cohort Analysis
+
+Cohort analysis groups users by a shared characteristic (usually signup date) and tracks their behavior over time. It is the single most important analytical technique in product analytics.
+
+**Why averages lie:** If you look at "average retention = 40%," you might think things are fine. But if Cohort January retains at 55% and Cohort March retains at 25%, your product is getting *worse* -- and the average hides it.
+
+**How to build a retention cohort table:**
+
+```
+         Week 0  Week 1  Week 2  Week 3  Week 4
+Jan cohort  100%    45%     32%     28%     26%
+Feb cohort  100%    42%     30%     25%     23%
+Mar cohort  100%    48%     35%     31%     29%  <-- improvement!
+```
+
+Each row = a cohort (users who signed up that month). Each column = time since signup. The values = % of original cohort still active.
+
+**What to look for:**
+1. **The "smile" shape:** Retention curve drops steeply, then flattens. The flattening point is your retained core. Good.
+2. **The "death curve":** Retention asymptotes toward zero. No stable core. Fatal -- fix retention before anything else.
+3. **Improving newer cohorts:** If March retains better than January, your product changes are working. Segment to find out why.
+
+**Advanced: Split cohorts by:**
+- Acquisition channel (organic vs. paid -- paid users often retain worse)
+- Activation status (activated vs. not -- confirms your activation definition)
+- Geography, device, use case
+- Feature exposure (did they use Feature X in Week 1?)
+
+### Retention Curves Deep Dive
+
+**Day 1 / Day 7 / Day 30 benchmarks** (varies by product type):
+
+| Product Type | D1 Retention | D7 Retention | D30 Retention |
+|-------------|-------------|-------------|--------------|
+| Social app | 40-60% | 25-35% | 15-25% |
+| SaaS tool | 30-50% | 20-30% | 10-20% |
+| E-commerce | 15-25% | 8-15% | 5-10% |
+| Mobile game | 30-40% | 15-20% | 5-10% |
+
+**Key insight:** Most users churn early. Stanching Day 1-7 churn has outsized impact on long-term retention. This is why activation is so critical.
+
+### Activation Metrics
+
+Activation answers: "Did the user experience enough value to come back?" It is the bridge between acquisition and retention.
+
+**Finding your activation metric:**
+1. Look at users who retained for 30+ days vs. those who churned in Week 1
+2. Compare their behavior in the first session / first 3 days
+3. Find the action or threshold that best separates the two groups
+4. That action is your activation event
+
+**Examples:**
+- Slack: Sent 2,000 messages as a team
+- Dropbox: Uploaded 1 file to a synced folder
+- Facebook: Added 7 friends in 10 days
+- Zoom: Hosted or joined 1 meeting
+
+**Time-to-value:** How long between signup and activation? Shorter = better. Track the distribution, not just the average. If 50% activate in 2 minutes and 50% never activate, the "average time-to-value" is meaningless.
+
+### A/B Testing Fundamentals
+
+A/B testing (split testing) is how you prove that a change *caused* an improvement, rather than just correlating with it.
+
+**Core concepts:**
+
+- **Control (A):** Current experience
+- **Treatment (B):** New variant
+- **Statistical significance:** p &lt; 0.05 means &lt;5% chance the difference is random noise. Standard for most product tests.
+- **Statistical power:** Typically 80%. The probability of detecting a real effect if one exists.
+- **Minimum Detectable Effect (MDE):** The smallest improvement worth detecting. Smaller MDE = larger sample size needed.
+
+**Sample size formula (simplified):**
+```
+n per variant ≈ 16 × σ² / δ²
+
+where:
+  σ² = variance of the metric
+  δ  = minimum detectable effect
+```
+
+In practice, use a calculator (Evan Miller's, Optimizely's, or your analytics tool's built-in one).
+
+**Common A/B testing mistakes:**
+
+1. **Peeking too early:** Checking results before reaching required sample size inflates false positive rate. Decide sample size before starting and wait.
+2. **Running too many variants:** Each additional variant requires more traffic. A/B/C/D tests need 4x the traffic for the same power.
+3. **Ignoring practical significance:** A 0.1% conversion lift might be statistically significant with huge traffic but not worth the engineering cost.
+4. **Testing the wrong thing:** A/B testing button colors when your onboarding flow is broken is optimizing the wrong layer.
+5. **No counter-metric:** Always pair your primary metric with a guardrail. Optimizing conversion? Watch support ticket volume. Optimizing engagement? Watch revenue per user.
+
+**When NOT to A/B test:**
+- Low traffic (&lt; 1,000 users/variant/week)
+- Qualitative decisions (brand, vision, strategy)
+- Obvious bugs or broken experiences (just fix them)
+- Foundational changes where rollback is impractical
+
+<WhyPrompt
+  question="Why is 'peeking' at A/B test results early so harmful?"
+  answer="When you peek and stop a test as soon as results look significant, you are exploiting random variation. At any given moment during a test, there is a high chance one variant appears to be winning purely by chance. If you stop at the first 'promising' result, your false positive rate can exceed 50% — far above the 5% you think you are accepting. Always fix your sample size before starting and commit to running the full test."
+/>
+
+---
+
+## Practical Applications
+
+### Metrics by Product Stage
+
+| Stage | Focus | Key Metrics | Avoid |
+|-------|-------|------------|-------|
+| **Pre-PMF** (0-100 users) | Qualitative signal, retention | Activation rate, D1/D7 retention, user interviews | Revenue metrics, CAC optimization |
+| **Early Growth** (100-10K) | Activation + retention engine | Cohort retention, activation rate, time-to-value | Vanity metrics (total signups) |
+| **Scaling** (10K-100K) | Channel efficiency + monetization | CAC by channel, LTV/CAC, funnel conversion rates | Over-averaging (segment everything) |
+| **Maturity** (100K+) | Retention + expansion + efficiency | NRR, DAU/MAU stickiness, ARPU, feature adoption | Single-metric fixation |
+
+**Rule for startups:** At pre-PMF, you need exactly three metrics:
+1. A confirmation that activation is happening (users do the key action)
+2. Day 1 and Day 7 retention (users come back)
+3. One engagement metric for your core loop (users do the thing repeatedly)
+
+Everything else is noise until you have retention.
+
+### Building Dashboards That Drive Action
+
+**The "So What?" test:** Every metric on a dashboard should answer: "If this number changes, what do we do differently?" If nobody can answer that, remove the metric.
+
+**Dashboard hierarchy:**
+
+1. **Executive dashboard** (1 screen): NSM + 4-5 input metrics + revenue. Updated weekly. No diagnostic detail.
+2. **Team dashboard** (2-3 screens): Funnel metrics for your area (acquisition, activation, or retention). Updated daily. Includes cohort views.
+3. **Feature dashboard** (per experiment): Specific to the current A/B test or feature rollout. Includes primary metric, counter-metric, and sample size progress.
+
+**Dashboard anti-patterns:**
+- 50+ metrics on one screen (information overload, nobody reads it)
+- Only lagging indicators (no ability to act)
+- No segmentation (averages hide everything)
+- No comparison baseline (is 45% retention good or bad? Compared to what?)
+
+### Tooling: Amplitude vs. Mixpanel vs. PostHog
+
+<CompareTable
+  items={["Amplitude", "Mixpanel", "PostHog"]}
+  dimensions={["Best for", "Pricing", "Strengths", "Weaknesses", "Free tier"]}
+  data={[
+    ["Large teams, behavioral depth", "Growth teams, fast setup", "Developer-led, open source"],
+    ["MTU-based (Monthly Tracked Users)", "MTU-based", "Event-based"],
+    ["Behavioral cohorting, journey mapping, governance", "Point-and-click reports, fast time-to-insight", "Session replay, feature flags, A/B testing built-in"],
+    ["Complex for small teams, expensive at scale", "Less depth for complex analysis", "UI less polished, more technical skill required"],
+    ["Up to 100K MTUs", "Up to 20M events/month", "1M events/month (self-hosted unlimited)"]
+  ]}
+/>
+
+**Recommendation by stage:**
+- **Side project / MVP:** PostHog (generous free tier, autocapture, all-in-one)
+- **Growing startup:** Mixpanel (fast setup, easy for non-technical PMs)
+- **Scale-up / Enterprise:** Amplitude (governance, cross-team collaboration, depth)
+
+### Setting Up Your Tracking Plan
+
+Before touching any tool, write a tracking plan:
+
+```
+Event Name         | Trigger                    | Properties
+-------------------|----------------------------|---------------------------
+user_signed_up     | Account creation complete  | channel, plan_type, referrer
+onboarding_started | First onboarding step seen | -
+key_action_done    | Core value action complete | action_type, time_since_signup
+upgrade_clicked    | Clicked upgrade CTA        | current_plan, page_source
+feature_used       | Any feature interaction     | feature_name, session_count
+```
+
+**Rules:**
+- Use snake_case consistently
+- Every event needs a clear trigger definition (not "when the user does stuff")
+- Include properties that enable segmentation (channel, plan, cohort)
+- Start lean: 10-15 events cover most early-stage needs. You can always add more.
+- Document it in a shared spreadsheet/wiki so engineering and product agree
+
+---
+
+## Key Trade-offs
+
+### NSM vs. Multiple Metrics
+- **Pro NSM:** Alignment, simplicity, forces prioritization
+- **Con NSM:** Can create tunnel vision, oversimplifies complex products
+- **Resolution:** Use NSM for alignment + input metrics for diagnosis + counter-metrics for guardrails
+
+### Quantitative vs. Qualitative
+- **Pro quantitative:** Scalable, objective, trackable over time
+- **Con quantitative:** Tells you *what* happened, not *why*
+- **Resolution:** Pair analytics with user interviews. "Retention dropped 5% in Cohort March" triggers "Let's talk to 10 users from that cohort."
+
+### Speed vs. Rigor in A/B Testing
+- **Pro speed:** Ship fast, learn fast, iterate
+- **Con speed:** False positives, wasted effort on "wins" that are noise
+- **Resolution:** Use A/B tests for high-stakes decisions (pricing, core flows). Use ship-and-measure for low-risk changes. Reserve formal tests for when the cost of being wrong is high.
+
+### Privacy vs. Granularity
+- **Pro granularity:** User-level tracking enables powerful cohort analysis
+- **Con granularity:** Privacy regulations (GDPR, CCPA), user trust erosion
+- **Resolution:** Aggregate where possible, anonymize by default, use PostHog self-hosted for data sovereignty. Design your tracking plan with "what is the minimum data needed to answer this question?"
+
+---
+
+## Further Reading
+
+- [15 Important Product Metrics You Should Track — Amplitude](https://amplitude.com/blog/product-metrics-guide) — comprehensive lifecycle-based metric taxonomy
+- [North Star Metric: Your NSM in 9 Steps — Gust de Backer](https://gustdebacker.com/north-star-metric/) — step-by-step NSM definition process
+- [Mastering Metrics for Product Managers — Aakash Gupta](https://www.aakashg.com/metrics-for-product-managers/) — the metrics pyramid and HEART framework
+- [AARRR Pirate Metrics — Amplitude](https://amplitude.com/blog/pirate-metrics-framework) — original AARRR deep dive
+- [Retention — Sequoia Capital](https://articles.sequoiacap.com/retention) — retention curves and benchmarks from a top VC
+- [Cohort Retention Analysis — Amplitude](https://amplitude.com/explore/analytics/cohort-retention-analysis) — practical cohort analysis guide
+- [PLG Metrics: Activation and Retention — Statsig](https://www.statsig.com/perspectives/plg-metrics-activation-retention) — product-led growth measurement
+- [Statistical Significance in A/B Testing — Analytics Toolkit](https://blog.analytics-toolkit.com/2017/statistical-significance-ab-testing-complete-guide/) — rigorous A/B testing statistics
+- [Leading vs. Lagging Indicators — WaveUp](https://waveup.com/blog/leading-vs-lagging-metrics/) — practical guide to indicator types
+
+---
+
+## Cheatsheet
+
+**Metric Frameworks:**
+- **North Star Metric (NSM):** Single metric capturing core customer value. Decompose into 3-5 input metrics.
+- **AARRR (Pirate Metrics):** Acquisition → Activation → Retention → Referral → Revenue. Fix bottlenecks in reverse order (retention first).
+- **HEART:** Happiness, Engagement, Adoption, Retention, Task Success. UX-focused complement to AARRR.
+
+**Key Formulas:**
+- `CAC = Total Marketing Spend / New Customers`
+- `LTV/CAC Ratio` — target 3:1 minimum
+- `Activation Rate = Users completing key action / Total new users`
+- `K-factor = Avg invites per user x Invite conversion rate` — K > 1 = viral
+- `Stickiness = DAU / MAU` — >20% = strong habit
+- `NRR = (Starting MRR + Expansion - Contraction - Churn) / Starting MRR`
+
+**Retention Benchmarks (approximate):**
+- D1: 30-50% | D7: 15-30% | D30: 10-20% (varies by product type)
+
+**A/B Testing Rules:**
+- p &lt; 0.05, power >= 80%, decide sample size before starting
+- Never peek early. Always set a counter-metric.
+- Not worth it for &lt;1,000 users/variant/week
+
+**Metrics by Stage:**
+- Pre-PMF: Activation + D1/D7 retention + one engagement metric
+- Growth: Cohort retention + CAC by channel + LTV/CAC
+- Maturity: NRR + DAU/MAU stickiness + ARPU
+
+**Dashboard Rule:** Every metric must answer "If this changes, what do we do?"
+
+**Tool Quick Pick:**
+- MVP → PostHog (free, autocapture, all-in-one)
+- Growing → Mixpanel (easy, fast)
+- Enterprise → Amplitude (deep, governed)
+
+**Tracking Plan Essentials:**
+- 10-15 events to start. snake_case. Clear triggers. Properties for segmentation.
+- Document in shared wiki before any implementation.

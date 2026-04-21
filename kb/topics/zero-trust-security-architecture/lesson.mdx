@@ -1,0 +1,71 @@
+---
+title: "Zero Trust Security Architecture — Lesson"
+topic: "zero-trust-security-architecture"
+domain: "devops"
+---
+
+## Exercise 1: The Mental Model Shift
+
+<Quiz question="An attacker has compromised one internal microservice in a company's Kubernetes cluster. In a traditional perimeter-security model (strong edge firewall, internal traffic trusted), what can the attacker do next?">
+  <Option>Nothing — the internal network is still segmented by default</Option>
+  <Option>Only access services within the same namespace</Option>
+  <Option correct>Move laterally to any internal service because east-west traffic is implicitly trusted</Option>
+  <Option>Only read data — writes require VPN authentication</Option>
+</Quiz>
+
+## Exercise 2: NIST Control Plane Components
+
+<Quiz question="Your team deploys OPA Gatekeeper on a Kubernetes cluster. According to the NIST SP 800-207 model, which role does OPA Gatekeeper fulfill?">
+  <Option>Policy Administrator — it generates session credentials for admitted workloads</Option>
+  <Option>Policy Enforcement Point — it sits in the data path and blocks network connections</Option>
+  <Option correct>Policy Engine — it evaluates admission requests against Rego policies and decides allow or deny</Option>
+  <Option>Policy Enforcement Point — it intercepts HTTP traffic via sidecar proxy</Option>
+</Quiz>
+
+## Exercise 3: SPIFFE Workload Identity
+
+<Quiz question="A payment-service pod in the production namespace is requesting its SPIFFE identity from the local SPIRE Agent. The SPIRE Agent checks the pod's namespace (production), service account (payment-sa), and container image hash. What is this process called?">
+  <Option>Node attestation</Option>
+  <Option>SVID rotation</Option>
+  <Option correct>Workload attestation</Option>
+  <Option>Trust domain federation</Option>
+</Quiz>
+
+## Exercise 4: Microsegmentation Decision
+
+<Scenario
+  title="Applying Default-Deny Network Policy"
+  context="Your team is implementing zero trust for a production Kubernetes cluster with three services: frontend, order-service, and postgres. Currently there are no NetworkPolicies in the production namespace. You are asked to apply microsegmentation. Your security lead says: 'start with least privilege from day one.'"
+>
+  <Decision option="Apply a single default-deny-all NetworkPolicy to the production namespace first, then add explicit allow rules for known traffic patterns">
+    <Outcome type="good">
+      This is the correct zero trust approach. Default-deny ensures no unplanned traffic flows are permitted. You then add allow rules only for verified, necessary communication paths (e.g., frontend to order-service on port 8080, order-service to postgres on port 5432). Any uncharted service-to-service traffic is blocked by default, limiting blast radius if any service is compromised.
+    </Outcome>
+  </Decision>
+  <Decision option="Add explicit allow rules for known traffic first, then add a default-deny rule at the end">
+    <Outcome type="bad">
+      This creates a dangerous window. While you are writing allow rules, all traffic is permitted — including traffic patterns you haven't audited yet. In a production system, unknown traffic flows may represent security gaps that exist right now. Always start with default-deny and add allows incrementally, even if it means temporarily breaking some paths while you discover them.
+    </Outcome>
+  </Decision>
+  <Decision option="Skip NetworkPolicies and rely entirely on Istio AuthorizationPolicies for L7 control">
+    <Outcome type="warn">
+      Istio AuthorizationPolicies provide L7 authorization but require the service mesh sidecar to be present on every pod. If a pod is deployed without the sidecar (e.g., during initial rollout or in a debug scenario), L3/L4 traffic flows unrestricted. NetworkPolicies are enforced by the CNI plugin at the kernel level — they provide a defense-in-depth layer that works regardless of sidecar presence. Use both together.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5: OPA Rego Policy Analysis
+
+<Quiz question='Review this Rego policy snippet: `allow { input.method == "GET"; token.payload.role == "viewer"; token.payload.department == "finance" }`. A user with role=viewer and department=engineering sends a GET request. What happens?'>
+  <Option correct>The request is denied — the allow rule evaluates to false because department does not match finance</Option>
+  <Option>The request is allowed — the user has viewer role which satisfies the role condition</Option>
+  <Option>OPA returns an error — the policy has a syntax issue</Option>
+  <Option>The request is allowed — GET is a read-only method and always permitted</Option>
+</Quiz>
+
+## Exercise 6: Zero Trust in CI/CD
+
+<TeachBack
+  concept="Zero Trust applied to CI/CD pipelines"
+  referenceAnswer="Zero trust in CI/CD means the pipeline itself is treated as an untrusted actor that must prove its identity for every privileged action. Key practices: (1) Signed commits — developer identity is verified cryptographically at commit time. (2) Signed container images — CI uses Sigstore/cosign to sign images; admission controllers reject unsigned images at deploy time. (3) OIDC federation — CI runners (GitHub Actions, GitLab CI) use short-lived OIDC tokens to authenticate to cloud providers instead of long-lived service account keys stored as secrets. (4) Policy gates — OPA checks run as pipeline stages before deployment, verifying compliance, image signatures, and SBOM requirements. (5) SLSA framework — build provenance is recorded so the origin of every artifact is auditable. The goal: no long-lived credentials anywhere in the pipeline, and every artifact's provenance is cryptographically verifiable."
+/>

@@ -1,0 +1,353 @@
+---
+title: "Platform Engineering & Internal Developer Platforms"
+domain: "devops"
+tags: [platform-engineering, internal-developer-platform, developer-experience, team-topologies, golden-paths, backstage, self-service]
+created: "2026-03-26"
+updated: "2026-03-26"
+sources:
+  - "https://tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model/"
+  - "https://platformengineering.org/blog/platform-engineering-tools-2026"
+  - "https://www.infoworld.com/article/4064273/8-platform-engineering-anti-patterns.html"
+  - "https://teamtopologies.com/platform-engineering"
+  - "https://www.redhat.com/en/topics/platform-engineering/golden-paths"
+  - "https://humanitec.com/blog/crossplane-upbound-internal-developer-platforms-humanitec"
+connections:
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "terraform-infrastructure-as-code"
+  - "ci-cd-pipelines"
+  - "observability-sre-practices"
+  - "product-owner-mindset"
+  - "api-design-developer-experience"
+status: "draft"
+---
+
+## Overview
+
+<WhyPrompt question="Before reading: what's the difference between a DevOps team and a platform team? Think about how they interact with development teams." answer="A DevOps team often works alongside developers, assisting with deployments and infrastructure on demand (collaboration mode). A platform team builds self-service infrastructure products that developers use independently (X-as-a-Service mode). The key distinction is that a platform team treats internal developers as customers of a product, not recipients of a service." />
+
+Platform engineering is the discipline of designing, building, and maintaining self-service internal developer platforms (IDPs) that reduce cognitive load on stream-aligned teams and accelerate software delivery. It emerged as a response to the "you build it, you run it" era where DevOps, taken to its extreme, overwhelmed developers with infrastructure complexity. Instead of expecting every team to become infrastructure experts, platform engineering creates a dedicated team that builds curated, opinionated tooling and abstractions -- treating infrastructure capabilities as a product with internal developers as its customers.
+
+The movement gained massive traction from 2022 onward, catalyzed by Gartner naming it a top strategic technology trend. By 2026, roughly 80% of large software organizations have established platform engineering teams. The core insight is deceptively simple: if you make the right thing the easiest thing, developers will naturally follow best practices without needing enforcement. This "paved road" philosophy is the backbone of every successful IDP.
+
+For someone who already knows Docker, Kubernetes, Terraform, CI/CD, and observability individually, platform engineering is the discipline of composing those tools into a coherent, self-service experience. You stop thinking "how do I configure this tool?" and start thinking "how do I make this tool invisible to the developer who just wants to ship a feature?"
+
+## Core Concepts
+
+### Platform-as-a-Product
+
+The single most important mindset shift. A platform team is not an ops team that takes tickets. It is a product team where:
+
+- **Internal developers are your users.** You do user research, conduct surveys, track satisfaction.
+- **The platform has a roadmap.** Features are prioritized by user impact, not technical elegance.
+- **Adoption is earned, not mandated.** If developers prefer workarounds, your platform has a UX problem.
+- **You measure outcomes.** Time-to-first-deploy, lead time for changes, developer satisfaction scores.
+
+This directly maps to product owner thinking: you own a backlog, you talk to users, you iterate based on feedback. The difference is your "market" is captive but skeptical -- engineers who will route around your platform the moment it becomes friction.
+
+### Team Topologies and Platform Teams
+
+The Team Topologies framework (Skelton & Pais) provides the organizational model:
+
+- **Stream-aligned teams** own features and business value. They consume the platform.
+- **Platform teams** own developer experience and the productization of infrastructure. They provide self-service capabilities.
+- **Enabling teams** help stream-aligned teams adopt new capabilities. They bridge knowledge gaps.
+- **Complicated-subsystem teams** own deep specialist domains (e.g., ML infrastructure, video encoding).
+
+The key principle is **cognitive load reduction**. A stream-aligned team should not need to understand Kubernetes networking, Terraform state management, or certificate rotation. The platform team abstracts those concerns behind simple interfaces (a CLI command, a portal dropdown, a YAML file with 10 fields instead of 200).
+
+**Interaction modes matter:**
+- Platform teams use **X-as-a-Service** mode: provide capabilities, not hands-on support.
+- Enabling teams use **facilitation** mode: teach stream-aligned teams, then step back.
+- Avoid **collaboration** mode becoming permanent -- it signals unclear boundaries.
+
+### Internal Developer Platform (IDP) Architecture
+
+An IDP is not a single tool. It is a layered architecture with three distinct planes:
+
+```
++--------------------------------------------------+
+|  DEVELOPER INTERFACE PLANE                        |
+|  Portal (Backstage/Port), CLI, IDE plugins,       |
+|  API, GitOps repo templates                       |
++--------------------------------------------------+
+|  PLATFORM ORCHESTRATION PLANE                     |
+|  Humanitec / Kratix / custom API                  |
+|  Interprets developer intent, resolves config,    |
+|  manages resource lifecycle, enforces policies     |
++--------------------------------------------------+
+|  INFRASTRUCTURE PLANE                             |
+|  Kubernetes, Terraform, Crossplane, cloud APIs,   |
+|  CI/CD engines, observability stack, secrets mgmt  |
++--------------------------------------------------+
+```
+
+**Developer Interface Plane:** How developers interact. Could be a web portal, a CLI, a `score.yaml` workload spec, or all of the above. The portal is NOT the platform -- it is one interface to the platform.
+
+**Platform Orchestration Plane:** The brain. Takes a developer's high-level intent ("I need a PostgreSQL database for staging") and translates it into concrete infrastructure actions. This is where dynamic configuration management happens -- matching workload requirements with environment-specific infrastructure. This is the hardest layer to build and the most common one to skip (which leads to portal-as-ticket-queue).
+
+**Infrastructure Plane:** The actual resources. Your existing Kubernetes clusters, Terraform modules, cloud accounts, CI/CD pipelines, monitoring tools. You already know these individually -- the platform orchestrator wires them together.
+
+### Golden Paths
+
+A golden path is an opinionated, well-supported, and documented way to accomplish a common task. Not a mandate -- a default that is so convenient, developers choose it voluntarily.
+
+**Components of a golden path:**
+- **Software templates**: Pre-configured project scaffolds (e.g., "Create a Go microservice" generates repo, Dockerfile, Helm chart, CI pipeline, monitoring dashboard)
+- **Infrastructure modules**: Pre-built, approved Terraform/Crossplane modules for databases, caches, queues
+- **Pipeline templates**: Standard CI/CD configurations that include security scanning, testing, and deployment
+- **Observability defaults**: Auto-instrumented logging, metrics, and tracing
+- **Security guardrails**: Policies embedded in the path (container scanning, RBAC, network policies)
+
+**Design principles:**
+- **Optional but convenient.** The golden path should be the path of least resistance. Developers CAN deviate, but deviating requires more effort.
+- **Transparent, not opaque.** Developers must be able to see what the abstraction does. Trust requires visibility.
+- **Co-developed.** Each template should involve at least one stream-aligned team in its design. Don't build golden paths in isolation.
+- **Evolvable.** Version your templates. Allow teams to pin versions and upgrade on their schedule.
+
+### Developer Experience (DevEx) Metrics
+
+Two complementary frameworks for measuring whether your platform is working:
+
+**DORA Metrics** (deployment performance):
+- Deployment Frequency
+- Lead Time for Changes
+- Change Failure Rate
+- Mean Time to Recovery
+
+**SPACE Framework** (developer experience):
+- **S**atisfaction and well-being
+- **P**erformance (outcome quality)
+- **A**ctivity (volume metrics, used carefully)
+- **C**ommunication and collaboration
+- **E**fficiency and flow
+
+For platform teams, the most actionable metric is often **time-to-first-deploy for a new service** -- how long from "I want to build something" to "it is running in production." At immature organizations, this can take weeks. Mature platforms bring it under an hour.
+
+<Quiz question="Which metric is most directly useful for measuring platform team effectiveness?">
+  <Option>Number of Backstage plugins installed</Option>
+  <Option correct>Time-to-first-deploy for a new service</Option>
+  <Option>Total lines of Terraform code managed</Option>
+  <Option>Number of Jira tickets closed per sprint</Option>
+</Quiz>
+
+## How It Works
+
+### The Developer Journey (Before vs. After IDP)
+
+**Before IDP:**
+1. Developer wants to create a new microservice
+2. Reads 40 pages of wiki docs (half outdated)
+3. Files a Jira ticket to the infra team for a namespace, database, CI pipeline
+4. Waits 3-5 days for provisioning
+5. Copy-pastes config from a teammate's service (inheriting their mistakes)
+6. Spends 2 days debugging why their pipeline doesn't work
+7. Total: 1-2 weeks to first deploy
+
+**After IDP:**
+1. Developer opens portal, selects "New Go Microservice" template
+2. Fills in: service name, team, environment tier
+3. Platform creates: repo with scaffold, CI/CD pipeline, K8s namespace, database, monitoring dashboard
+4. Developer pushes first commit, pipeline deploys to staging
+5. Total: 30 minutes to first deploy
+
+### Platform Orchestration in Practice
+
+The orchestrator is what makes this possible. Here is a simplified flow using Score + Humanitec-style orchestration:
+
+```yaml
+# score.yaml - developer writes this (10 lines)
+apiVersion: score.dev/v1b1
+metadata:
+  name: my-service
+containers:
+  main:
+    image: .
+    variables:
+      DB_HOST: ${resources.db.host}
+      DB_PORT: ${resources.db.port}
+resources:
+  db:
+    type: postgres
+  dns:
+    type: dns
+```
+
+The orchestrator takes this workload spec and, based on the target environment, resolves it:
+- **Dev environment**: provisions a shared PostgreSQL on an existing cluster, assigns a `.dev.internal` DNS
+- **Production**: provisions a managed Cloud SQL instance with HA, assigns a production DNS with TLS
+- Same developer file, different infrastructure -- context-aware resolution
+
+### Building the Platform Incrementally
+
+<Diagram title="IDP Build Phases" steps={["Phase 1 (Month 1-3): Templatize CI/CD and Terraform modules, establish service catalog baseline", "Phase 2 (Month 3-6): Add developer portal, wire provisioning to self-service, environment promotion", "Phase 3 (Month 6-12): Introduce platform orchestrator, dynamic config management, policy enforcement", "Phase 4 (Month 12+): Plugin ecosystem, non-standard resource self-service, cost visibility"]} />
+
+You do NOT build an IDP all at once. The practical approach:
+
+**Phase 1 -- Foundation (Month 1-3):**
+- Standardize CI/CD templates (you already have pipelines -- templatize them)
+- Create 2-3 Terraform modules for the most common resources (database, cache, queue)
+- Set up a basic service catalog (even a well-structured GitHub repo with README)
+- Measure: time-to-first-deploy baseline
+
+**Phase 2 -- Self-Service (Month 3-6):**
+- Add a developer portal (Backstage or Port) with service catalog and templates
+- Wire up "Create new service" to actually provision infrastructure
+- Add environment promotion workflows (dev -> staging -> prod)
+- Measure: developer satisfaction survey, provisioning wait times
+
+**Phase 3 -- Orchestration (Month 6-12):**
+- Introduce a platform orchestrator or build a thin API layer
+- Dynamic configuration management per environment
+- Policy enforcement (security scanning gates, resource quotas)
+- Measure: DORA metrics, platform adoption rate
+
+**Phase 4 -- Ecosystem (Month 12+):**
+- Plugin system for teams to extend the platform
+- Self-service for non-standard resources
+- Cost visibility and optimization tools
+- Measure: business value attribution
+
+## Practical Applications
+
+### Tool Landscape: Choosing Your Stack
+
+<CompareTable
+  items={["Backstage", "Port", "Humanitec", "Crossplane"]}
+  dimensions={["Layer", "Type", "Strengths", "Weaknesses", "Best For"]}
+  data={[
+    ["Developer Interface", "OSS Portal", "Massive plugin ecosystem, scaffolder, TechDocs", "1-2 FTEs to maintain; framework, not a product", "Teams with engineers to invest in a custom portal"],
+    ["Developer Interface", "Commercial Portal", "Fast setup, blueprints, self-service actions, scorecards", "Vendor lock-in, less customizable than Backstage", "Teams needing fast time-to-value with less engineering"],
+    ["Orchestration", "Commercial Orchestrator", "Dynamic config management, environment-aware resolution, graph-based deps", "Commercial, opinionated, learning curve", "Enterprise teams with budget and complex multi-env needs"],
+    ["Infrastructure", "OSS IaC", "GitOps-native, declarative, CRD-based cloud resources", "Deep K8s expertise required, steeper than Terraform", "K8s-centric orgs wanting GitOps-native provisioning"]
+  ]}
+/>
+
+| Layer | Open Source | Commercial | When to Choose |
+|-------|-----------|------------|----------------|
+| **Portal** | Backstage (Spotify) | Port, Cortex, OpsLevel | Backstage if you have 2+ engineers to maintain it; Port/Cortex for faster time-to-value |
+| **Orchestrator** | Kratix, custom API | Humanitec | Humanitec for enterprise with budget; Kratix if K8s-native fits; custom API for unique needs |
+| **IaC** | Terraform/OpenTofu, Crossplane | Spacelift, env0 | Crossplane if K8s-centric; Terraform if multi-cloud; Spacelift for governance layer |
+| **GitOps** | Argo CD, Flux | GitLab, Harness | Argo CD is the de facto standard for K8s GitOps |
+| **Workload Spec** | Score (CNCF) | -- | Score for portable workload definitions across environments |
+
+**Backstage deep-dive:** Open-source framework from Spotify. Strengths: massive plugin ecosystem, software catalog, TechDocs, scaffolder for templates. Weakness: significant maintenance burden -- expect 1-2 FTEs just to run Backstage. It is a framework, not a product. You build your portal ON Backstage.
+
+**Port deep-dive:** No-code portal with "blueprints" (data models for your software catalog). Strengths: fast setup, self-service actions, scorecards. Weakness: commercial product, less customizable than Backstage for deep integrations.
+
+**Humanitec deep-dive:** Platform orchestrator (the middle layer). Strengths: dynamic config management, environment-aware resource resolution, graph-based dependency tracking. Weakness: commercial, opinionated architecture, learning curve.
+
+**Crossplane deep-dive:** Kubernetes-based infrastructure provisioning. Defines cloud resources as K8s custom resources. Strengths: GitOps-native, declarative, composable. Weakness: requires deep K8s expertise, steeper learning curve than Terraform.
+
+### Real-World Patterns
+
+**Spotify:** Built Backstage (then open-sourced it) as their developer portal. Key lesson: they achieved near-100% adoption by giving teams ownership -- developers write plugins and contribute templates. The platform team provides the framework; teams provide the content.
+
+**Netflix:** Focused on "paved paths" rather than mandates. Teams CAN go off-path but lose support guarantees. Their platform provides: compute abstraction (Titus on K8s), CI/CD (Spinnaker), observability (Atlas, Edgar), and chaos engineering (Chaos Monkey). Key lesson: balance autonomy with consistency -- provide strong defaults but allow escape hatches.
+
+**Mercado Libre:** Built "Fury," an IDP serving 10,000+ developers across Latin America. Key lesson: at their scale, developer self-service was not optional -- ticket-based infrastructure became a bottleneck that threatened business growth.
+
+## Key Trade-offs
+
+### When to Invest in Platform Engineering
+
+**Good fit:**
+- 50+ developers and growing
+- Multiple teams deploying similar services
+- Infrastructure provisioning is a bottleneck (days, not minutes)
+- Cognitive load complaints from stream-aligned teams
+- Compliance requirements demanding consistent guardrails
+
+**Not yet:**
+- Under 20 developers (the overhead exceeds the benefit)
+- Single product, single team (just use good DevOps practices)
+- Organization not ready for product-thinking (platform will become a ticket queue)
+
+### Build vs. Buy
+
+| Factor | Build (OSS) | Buy (Commercial) |
+|--------|-------------|-------------------|
+| **Cost** | Free licenses, high engineering cost | License fees, lower engineering cost |
+| **Customization** | Unlimited | Constrained by product roadmap |
+| **Time to value** | 6-12 months | 1-3 months |
+| **Maintenance** | Your responsibility | Vendor's responsibility |
+| **Risk** | Key-person dependency | Vendor lock-in |
+
+**Pragmatic approach:** Start with commercial tools for the portal and orchestration layers (faster validation), use open-source for the infrastructure layer (Terraform, K8s, Argo CD where you already have expertise). Migrate portal to Backstage later if customization needs justify the maintenance cost.
+
+<WhyPrompt question="Your company has 80 developers and Jira tickets for infra take 4 days on average. A VP suggests 'just use Backstage.' What's the first question you should ask?" answer="'What self-service capabilities will Backstage surface?' The portal is only as good as the automation behind it. Without a working orchestration and infrastructure layer first, Backstage becomes a glorified wiki -- a portal-as-ticket-queue anti-pattern. The question should always be: what can a developer do self-service today, and does the portal just make that visible?" />
+
+### Common Anti-Patterns
+
+1. **Building the front end first.** Don't start with a portal. Start with APIs and automation behind the scenes. The portal is a UI for capabilities that must exist first.
+
+2. **"If you build it, they will come."** Platforms need internal marketing. Share success stories, run office hours, track adoption, iterate on friction points.
+
+3. **The golden cage.** Over-constraining the platform so it only works for one team's workflow. Different teams (frontend, ML, data) have different needs. Design for extensibility.
+
+4. **Rebranding the ops team.** Renaming "Infrastructure" to "Platform" without changing the operating model. Platform engineering requires product thinking, user research, and outcome measurement.
+
+5. **Copying Spotify/Netflix.** Their scale, culture, and constraints are not yours. Extract principles (product thinking, golden paths, developer autonomy) rather than replicating architecture.
+
+6. **Overengineering on day one.** Starting with a massive IDP when a few shared Terraform modules and CI templates would solve 80% of the pain.
+
+7. **No shared ownership.** Platform teams that reject contributions from stream-aligned teams create an adversarial relationship.
+
+8. **Tracking the wrong metrics.** Measuring portal logins instead of time-to-production or developer satisfaction.
+
+## Further Reading
+
+- [CNCF Platform Engineering Maturity Model](https://tag-app-delivery.cncf.io/whitepapers/platform-eng-maturity-model/) -- The authoritative framework for assessing and progressing platform maturity
+- [Team Topologies](https://teamtopologies.com/) -- The organizational model that underpins platform engineering (book by Skelton & Pais)
+- [platformengineering.org](https://platformengineering.org/) -- Community hub with tools database, talks, and PlatformCon recordings
+- [Backstage.io](https://backstage.io/) -- Spotify's open-source developer portal framework
+- [Humanitec Documentation](https://developer.humanitec.com/) -- Platform orchestrator concepts and architecture
+- [Score Specification](https://score.dev/) -- CNCF workload specification for environment-agnostic deployments
+- [What is a Golden Path? (Red Hat)](https://www.redhat.com/en/topics/platform-engineering/golden-paths) -- Clear explanation of golden path design
+
+## Cheatsheet
+
+**Core definition:** Platform engineering = designing self-service developer platforms that reduce cognitive load and accelerate delivery.
+
+**IDP Architecture Layers:**
+- Developer Interface (portal, CLI, API)
+- Platform Orchestration (config resolution, lifecycle management)
+- Infrastructure (K8s, Terraform, CI/CD, observability)
+
+**Team Topologies roles:**
+- Stream-aligned teams = consume platform, own features
+- Platform teams = build platform, own developer experience
+- Enabling teams = bridge knowledge gaps, facilitate adoption
+
+**Golden Path principles:**
+- Optional but convenient (path of least resistance)
+- Transparent (developers can see under the hood)
+- Co-developed (with stream-aligned teams)
+- Versioned and evolvable
+
+**CNCF Maturity Model dimensions:**
+- Investment, Adoption, Interfaces, Operations, Measurement
+- Each has 4 levels: Provisional -> Operationalized -> Scalable -> Optimizing
+
+**Tool categories:**
+- Portal: Backstage (OSS), Port (commercial)
+- Orchestrator: Humanitec (commercial), Kratix (OSS)
+- IaC: Terraform, Crossplane
+- GitOps: Argo CD, Flux
+- Workload spec: Score (CNCF)
+
+**Key metrics:**
+- Time-to-first-deploy (platform effectiveness)
+- DORA metrics (deployment performance)
+- SPACE framework (developer experience)
+- Developer satisfaction (NPS/survey)
+
+**Anti-pattern red flags:**
+- Portal without backend automation = glorified wiki
+- Mandated adoption = ticket queue with a new name
+- Copying Netflix = solving problems you don't have
+- Day-one overengineering = 6 months of building, 0 users
+
+**When to start:**
+- 50+ developers, multiple teams, provisioning bottleneck = yes
+- Under 20 developers, single team = good DevOps is enough

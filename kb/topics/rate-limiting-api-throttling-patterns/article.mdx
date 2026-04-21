@@ -1,0 +1,478 @@
+---
+title: "Rate Limiting & API Throttling Patterns"
+domain: "system-design"
+tags: [rate-limiting, api-throttling, token-bucket, sliding-window, distributed-rate-limiting, redis, backoff, api-gateway]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://redis.io/tutorials/howtos/ratelimiting/"
+  - "https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/"
+  - "https://api7.ai/blog/rate-limiting-guide-algorithms-best-practices"
+  - "https://blog.arcjet.com/rate-limiting-algorithms-token-bucket-vs-sliding-window-vs-fixed-window/"
+  - "https://www.freecodecamp.org/news/build-rate-limiting-system-using-redis-and-lua/"
+  - "https://docs.konghq.com/hub/kong-inc/rate-limiting/"
+  - "https://gateway.envoyproxy.io/latest/concepts/rate-limiting/"
+connections:
+  - "api-design-developer-experience"
+  - "caching-strategies-redis-cdn"
+  - "microservices-vs-monolith-architecture"
+  - "event-driven-architecture-message-queues"
+status: "draft"
+---
+
+## Overview
+
+Rate limiting is the practice of controlling how many requests a client can make to an API within a given time window. It is one of the most critical defensive mechanisms in distributed systems — protecting backend services from overload, ensuring fair resource allocation among tenants, mitigating abuse and DDoS attacks, and managing infrastructure costs. Without rate limiting, a single misbehaving client or a traffic spike can cascade into full system degradation.
+
+<WhyPrompt
+  question="Why can't you just rely on your load balancer or autoscaling to handle traffic spikes instead of rate limiting?"
+  answer="Autoscaling and load balancing distribute load across existing capacity but do not bound it — a determined attacker or runaway client can generate traffic faster than you can provision servers. Rate limiting sets a hard ceiling per client, protecting existing infrastructure regardless of scale. It also protects downstream services (databases, third-party APIs) that cannot scale at all."
+/>
+
+API throttling is the broader strategy that encompasses rate limiting along with request queuing, priority-based scheduling, and graceful degradation. While rate limiting is a binary allow/deny decision, throttling can include shaping traffic (delaying requests) and adapting limits dynamically based on system health. In practice, the two terms are often used interchangeably, but the distinction matters when designing sophisticated traffic management systems.
+
+The design space involves choosing the right algorithm (token bucket, leaky bucket, sliding window variants, fixed window), deciding where to enforce limits (client, API gateway, application, or distributed middleware), implementing the mechanism atomically in a distributed environment (typically Redis + Lua), communicating limits to clients via HTTP headers, and designing client-side retry strategies that do not amplify failures. Each choice involves trade-offs in accuracy, memory, burst tolerance, and implementation complexity.
+
+## Core Concepts
+
+### The Five Rate Limiting Algorithms
+
+**1. Fixed Window Counter**
+
+The simplest algorithm. Divides time into fixed windows (e.g., 60-second intervals) and counts requests per window. A counter resets at each window boundary.
+
+- **Data structure**: Single counter per window
+- **Memory**: O(1) per client
+- **Weakness**: Boundary burst problem — a client can send 2x the limit by clustering requests at the end of one window and the start of the next
+- **Best for**: Low-stakes throttling (login attempts, non-critical endpoints)
+
+```
+Window 1 [00:00 - 01:00]: ████████░░ (8/10)
+Window 2 [01:00 - 02:00]: ██░░░░░░░░ (2/10)
+
+Boundary burst: 8 requests at 00:59 + 10 requests at 01:01 = 18 in 2 seconds
+```
+
+**2. Sliding Window Log**
+
+Stores the exact timestamp of every request in a sorted set. On each new request, prunes entries older than the window, then counts remaining entries.
+
+- **Data structure**: Sorted set of timestamps
+- **Memory**: O(n) per client where n = request count within window
+- **Strength**: Exact accuracy, no boundary bursts
+- **Weakness**: Memory-intensive for high-volume APIs
+- **Best for**: High-value APIs where precision matters (billing, financial transactions)
+
+**3. Sliding Window Counter**
+
+A hybrid approach that maintains counters for the current and previous windows, then computes a weighted count based on how far into the current window we are.
+
+```
+weighted_count = prev_count * (1 - elapsed_fraction) + curr_count
+```
+
+- **Data structure**: Two counters (current + previous window)
+- **Memory**: O(1) per client (2 keys)
+- **Strength**: Near-exact accuracy with minimal memory
+- **Weakness**: Approximate — the weighting assumes uniform distribution within the previous window
+- **Best for**: General-purpose API rate limiting (best balance for most use cases)
+
+**4. Token Bucket**
+
+A bucket holds tokens up to a maximum capacity. Tokens are added at a fixed refill rate. Each request consumes one token. If the bucket is empty, the request is rejected.
+
+- **Data structure**: Token count + last refill timestamp
+- **Memory**: O(1) per client
+- **Strength**: Allows controlled bursts up to bucket capacity while enforcing a long-term average rate
+- **Weakness**: Burst size is configurable but can be mistuned
+- **Best for**: APIs with naturally bursty traffic (mobile app launches, batch operations)
+
+```
+Parameters: capacity=10, refill_rate=2/sec
+t=0s: bucket=10, request→allowed (9 left)
+t=0s: 9 more requests→all allowed (0 left)
+t=0s: next request→DENIED
+t=5s: bucket refilled to 10 (2/sec × 5s = 10, capped at capacity)
+```
+
+**5. Leaky Bucket**
+
+Requests enter a bucket of fixed capacity. The bucket "leaks" (processes) at a constant rate. Two modes:
+
+- **Policing mode**: If the bucket is full, new requests are immediately rejected. No delay.
+- **Shaping mode**: Accepted requests are queued and released at a steady drain rate. Smooths output.
+
+- **Data structure**: Queue depth + last leak timestamp (policing) or next-free-slot timestamp (shaping)
+- **Memory**: O(1) per client
+- **Strength**: Enforces strict constant-rate output with zero bursts
+- **Weakness**: Too rigid for APIs that need burst tolerance
+- **Best for**: Upstream rate enforcement (calling third-party APIs at their limit), video streaming, network traffic shaping
+
+### Algorithm Comparison Matrix
+
+<CompareTable
+  items={["Fixed Window", "Sliding Log", "Sliding Counter", "Token Bucket", "Leaky Bucket"]}
+  dimensions={["Memory", "Accuracy", "Burst Handling", "Boundary Issue", "Complexity"]}
+  data={[
+    ["O(1)", "Low", "2x at boundary", "Yes", "Very Low"],
+    ["O(n)", "Exact", "None", "No", "Medium"],
+    ["O(1)", "Near-exact", "Smoothed", "Minimal", "Low"],
+    ["O(1)", "Exact", "Controlled", "No", "Medium"],
+    ["O(1)", "Exact", "None (strict)", "No", "Medium"]
+  ]}
+/>
+
+### Rate Limiting Dimensions
+
+Rate limits can be applied across multiple dimensions simultaneously:
+
+- **Per-user / per-API-key**: Most common. Ensures fair usage per tenant.
+- **Per-IP**: Useful for unauthenticated endpoints. Fragile behind NATs/proxies.
+- **Per-endpoint**: Different limits for read vs. write, search vs. CRUD.
+- **Per-plan/tier**: Free=100/hr, Pro=10,000/hr, Enterprise=custom.
+- **Global**: Total system-wide capacity protection regardless of who is calling.
+
+## How It Works
+
+### Distributed Rate Limiting with Redis + Lua
+
+In a distributed system with multiple API server instances, rate limiting state must be shared. Redis is the standard choice because of its speed (sub-millisecond latency), atomic operations, and Lua scripting support.
+
+**Why Lua Scripts Are Essential**
+
+The rate limiting check is a read-modify-write cycle: read current count, decide allow/deny, write updated count. Without atomicity, concurrent requests across different servers can race (TOCTOU — time-of-check-time-of-use), allowing more requests than the limit.
+
+Options and their problems:
+- **Separate commands** (GET + INCR): Race condition between GET and INCR
+- **MULTI/EXEC**: Cannot branch on intermediate read results
+- **WATCH/MULTI/EXEC**: Works but under high contention, retries become expensive
+- **Lua script via EVAL**: Atomic execution with conditional logic in a single round trip. The correct choice.
+
+**Token Bucket in Redis Lua**
+
+```lua
+local key = KEYS[1]
+local max_tokens = tonumber(ARGV[1])
+local refill_rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+
+local bucket = redis.call('HGETALL', key)
+local tokens = max_tokens
+local last_refill = now
+
+if #bucket > 0 then
+  tokens = tonumber(bucket[2])
+  last_refill = tonumber(bucket[4])
+end
+
+-- Calculate tokens to add based on elapsed time
+local elapsed = (now - last_refill) / 1000
+local refilled = math.min(max_tokens, tokens + (elapsed * refill_rate))
+
+if refilled >= 1 then
+  redis.call('HSET', key, 'tokens', refilled - 1, 'last_refill', now)
+  redis.call('EXPIRE', key, math.ceil(max_tokens / refill_rate) + 1)
+  return {1, math.floor(refilled - 1), 0}  -- {allowed, remaining, retry_after}
+else
+  redis.call('HSET', key, 'tokens', refilled, 'last_refill', now)
+  redis.call('EXPIRE', key, math.ceil(max_tokens / refill_rate) + 1)
+  return {0, 0, math.ceil((1 - refilled) / refill_rate)}
+end
+```
+
+**Sliding Window Counter in Redis Lua**
+
+```lua
+local key_curr = KEYS[1]
+local key_prev = KEYS[2]
+local limit = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+
+local curr_count = tonumber(redis.call('GET', key_curr) or 0)
+local prev_count = tonumber(redis.call('GET', key_prev) or 0)
+
+-- Weight previous window by how much of it overlaps
+local elapsed = (now % (window * 1000)) / (window * 1000)
+local weighted_count = prev_count * (1 - elapsed) + curr_count
+
+if weighted_count + 1 <= limit then
+  redis.call('INCR', key_curr)
+  if curr_count == 0 then
+    redis.call('EXPIRE', key_curr, window)
+  end
+  return {1, math.floor(limit - weighted_count - 1), 0}
+else
+  return {0, 0, math.ceil((1 - elapsed) * window)}
+end
+```
+
+**Redis Cluster Considerations**
+
+In Redis Cluster, Lua scripts that access multiple keys must ensure all keys hash to the same slot. Use hash tags:
+
+```
+{user:123}:rate:current_window
+{user:123}:rate:previous_window
+```
+
+The `{user:123}` portion determines the slot, so both keys land on the same shard.
+
+### API Gateway Rate Limiting
+
+API gateways (Kong, Envoy, Nginx, AWS API Gateway) are the natural enforcement point for rate limiting — they sit in front of all services and can apply limits before requests reach application code.
+
+**Nginx**
+
+```nginx
+http {
+    limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+
+    server {
+        location /api/ {
+            limit_req zone=api burst=20 nodelay;
+            limit_req_status 429;
+            proxy_pass http://backend;
+        }
+    }
+}
+```
+
+- `rate=10r/s`: Sustained rate of 10 requests per second
+- `burst=20`: Queue up to 20 excess requests
+- `nodelay`: Process burst immediately rather than spacing them out
+
+**Kong**
+
+```yaml
+plugins:
+  - name: rate-limiting
+    config:
+      minute: 100
+      policy: redis          # local | cluster | redis
+      redis:
+        host: redis-server
+        port: 6379
+      strategy: sliding      # fixed | sliding
+```
+
+Kong supports three storage policies: `local` (per-node, fast but inaccurate), `cluster` (shared across Kong nodes via database), and `redis` (shared via Redis, most accurate for distributed deployments).
+
+**Envoy**
+
+Envoy supports local rate limiting (per-instance) and global rate limiting (via external Rate Limit Service backed by Redis). Global rate limiting sends descriptors to a centralized service that makes the allow/deny decision.
+
+### HTTP Response Headers
+
+Rate limit information is communicated to clients via HTTP headers. While there is no single standard, the IETF draft `RateLimit` header field and the widely-adopted `X-RateLimit-*` convention are most common.
+
+**Response Headers (Success — 200 OK)**
+
+```http
+HTTP/1.1 200 OK
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 742
+X-RateLimit-Reset: 1712764800
+```
+
+**Response Headers (Rate Limited — 429)**
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 30
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1712764800
+Content-Type: application/json
+
+{
+  "error": "rate_limit_exceeded",
+  "message": "Rate limit of 1000 requests per hour exceeded.",
+  "retry_after": 30
+}
+```
+
+| Header | Meaning |
+|--------|---------|
+| `X-RateLimit-Limit` | Maximum requests allowed in the window |
+| `X-RateLimit-Remaining` | Requests remaining in current window |
+| `X-RateLimit-Reset` | Unix timestamp when the window resets |
+| `Retry-After` | Seconds (or HTTP-date) until the client should retry |
+
+**IETF Draft Standard** (becoming more common):
+
+```http
+RateLimit-Policy: 1000;w=3600
+RateLimit: limit=1000, remaining=742, reset=258
+```
+
+## Practical Applications
+
+### Client-Side Retry: Exponential Backoff with Jitter
+
+When a client receives a 429 response, naive retrying at fixed intervals causes the "thundering herd" problem — all throttled clients retry simultaneously, causing another wave of 429s.
+
+**Exponential backoff** increases the wait time exponentially with each retry:
+
+```
+wait = min(base * 2^attempt, max_wait)
+```
+
+**Jitter** adds randomness to prevent synchronized retries across clients.
+
+Three jitter strategies (from AWS Architecture Blog):
+
+```python
+# Full Jitter — spreads retries most evenly
+wait = random(0, min(cap, base * 2 ** attempt))
+
+# Equal Jitter — keeps half the backoff, randomizes the other half
+temp = min(cap, base * 2 ** attempt)
+wait = temp / 2 + random(0, temp / 2)
+
+# Decorrelated Jitter — each wait derived from previous
+wait = min(cap, random(base, previous_wait * 3))
+```
+
+Full jitter is generally recommended — it produces the lowest total completion time under contention because it maximizes spread.
+
+**Production implementation pattern:**
+
+```python
+import random
+import time
+
+def retry_with_backoff(fn, max_retries=5, base=1.0, cap=60.0):
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except RateLimitError as e:
+            if attempt == max_retries - 1:
+                raise
+            # Respect Retry-After header if present
+            retry_after = e.response.headers.get('Retry-After')
+            if retry_after:
+                wait = float(retry_after)
+            else:
+                # Full jitter exponential backoff
+                wait = random.uniform(0, min(cap, base * 2 ** attempt))
+            time.sleep(wait)
+```
+
+### Designing SaaS Fair Usage Policies
+
+A well-designed rate limiting policy for a SaaS product considers:
+
+1. **Tiered limits by plan**: Free (100 req/hr), Pro (10,000 req/hr), Enterprise (custom). Expose limits in dashboard and documentation.
+2. **Different limits per endpoint**: Read endpoints (higher limits) vs. write endpoints (lower limits). Search/aggregation endpoints (most expensive, lowest limits).
+3. **Burst allowance**: Token bucket with capacity = 2x the per-second rate. Allows organic bursts without penalizing normal usage patterns.
+4. **Graceful degradation**: Instead of hard 429, consider returning cached/stale data for read endpoints. Reserve capacity for critical operations (auth, billing).
+5. **Quota vs. rate**: Quota = total requests per billing period (monthly). Rate = requests per time window (per second/minute). Both are needed — quota for billing fairness, rate for infrastructure protection.
+6. **Transparent communication**: Always return rate limit headers on every response (not just 429s). Provide a rate limit status endpoint. Document limits prominently.
+
+### Multi-Layer Rate Limiting Architecture
+
+<Diagram
+  title="Multi-Layer Rate Limiting"
+  steps={[
+    "Client sends request",
+    "Edge / CDN: volumetric DDoS protection, geo-blocking (IP-based)",
+    "API Gateway: per-tenant key limits, per-route quotas (Redis-backed)",
+    "Application layer: business-rule limits (e.g. max 5 password resets/hr)",
+    "Database: connection pool limits, query timeouts"
+  ]}
+/>
+
+## Key Trade-offs
+
+### When to Use Each Algorithm
+
+<CompareTable
+  items={["General-purpose API", "Mobile/IoT bursty clients", "Strict output smoothing", "Financial/billing APIs", "Simple login throttling"]}
+  dimensions={["Recommended Algorithm", "Why"]}
+  data={[
+    ["Sliding Window Counter", "Best accuracy-to-memory ratio"],
+    ["Token Bucket", "Handles bursts naturally up to capacity"],
+    ["Leaky Bucket (shaping)", "Constant drain enforces zero bursts"],
+    ["Sliding Window Log", "Exact count, no approximation"],
+    ["Fixed Window", "Good enough, trivial to implement"]
+  ]}
+/>
+
+### Local vs. Distributed Rate Limiting
+
+| Aspect | Local (per-node) | Distributed (Redis) |
+|--------|------------------|---------------------|
+| Latency | Zero network hop | +0.5-2ms per request |
+| Accuracy | Inaccurate with multiple nodes | Globally accurate |
+| Failure mode | Node continues working | Redis outage = open/closed? |
+| Consistency | N nodes = Nx effective limit | True global limit |
+
+**Failure mode decision**: When Redis is unreachable, you must choose:
+- **Fail open** (allow all requests): Risky but preserves availability
+- **Fail closed** (deny all requests): Safe but causes outage
+- **Fallback to local**: Compromise — less accurate but functional
+
+<WhyPrompt
+  question="When should you choose 'fail open' over 'fallback to local' for a Redis outage?"
+  answer="Fail open is appropriate only for non-critical, read-heavy endpoints where the cost of an outage (blocking all users) is higher than the cost of over-permitting (e.g., a public docs API). For anything revenue-critical or abuse-sensitive, fallback to local per-node limiting is safer: it still applies some throttling, just with N-times less accuracy. Fail closed is the right choice for security-sensitive endpoints like authentication where over-permitting is dangerous."
+/>
+
+### Cost of Rate Limiting
+
+Every rate limit check adds latency. For Redis-based distributed limiting:
+- Single Lua script EVAL: ~0.5ms (same datacenter)
+- Acceptable for most APIs, but consider local caching for ultra-low-latency paths
+- Batch rate limit checks where possible (check once at gateway, not per microservice)
+
+## Further Reading
+
+- [Build 5 Rate Limiters with Redis (redis.io)](https://redis.io/tutorials/howtos/ratelimiting/) — Complete Redis implementations of all five algorithms
+- [Exponential Backoff and Jitter (AWS Architecture Blog)](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) — The definitive reference on jitter strategies
+- [Rate Limiting Guide: Algorithms & Best Practices (API7)](https://api7.ai/blog/rate-limiting-guide-algorithms-best-practices) — Comprehensive algorithm comparison
+- [Distributed Rate Limiting with Redis and Lua (freeCodeCamp)](https://www.freecodecamp.org/news/build-rate-limiting-system-using-redis-and-lua/) — Step-by-step distributed implementation
+- [Kong Rate Limiting Plugin](https://docs.konghq.com/hub/kong-inc/rate-limiting/) — API gateway rate limiting configuration
+- [Envoy Global Rate Limiting](https://gateway.envoyproxy.io/latest/concepts/rate-limiting/) — Envoy rate limit architecture
+- [IETF RateLimit Header Fields Draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) — Emerging standard for rate limit headers
+
+## Cheatsheet
+
+**Algorithm Quick Pick:**
+- Default choice: **Sliding Window Counter** (best balance)
+- Need burst tolerance: **Token Bucket**
+- Need exact count: **Sliding Window Log**
+- Need smooth output: **Leaky Bucket**
+- Need simplicity: **Fixed Window**
+
+**Redis Lua Pattern:**
+```lua
+-- Always: EVAL script KEYS ARGV for atomicity
+-- Use HASH for token/leaky bucket state
+-- Use SORTED SET for sliding window log
+-- Use STRING + INCR for counter-based algorithms
+-- Hash tags {key} for Redis Cluster multi-key scripts
+```
+
+**HTTP Headers to Always Return:**
+```
+X-RateLimit-Limit: <max>
+X-RateLimit-Remaining: <left>
+X-RateLimit-Reset: <unix-timestamp>
+Retry-After: <seconds>  (on 429 only)
+```
+
+**Backoff Formula (Full Jitter):**
+```
+wait = random(0, min(cap, base * 2^attempt))
+```
+
+**Distributed Rate Limiting Checklist:**
+- [ ] Choose algorithm based on burst/accuracy needs
+- [ ] Use Redis Lua scripts for atomicity
+- [ ] Hash-tag keys for Redis Cluster compatibility
+- [ ] Decide fail-open vs. fail-closed for Redis outage
+- [ ] Return rate limit headers on ALL responses
+- [ ] Implement exponential backoff with full jitter on client side
+- [ ] Set different limits per endpoint, plan, and dimension
+- [ ] Monitor rate limit hit rates to tune thresholds
+- [ ] Document limits in API docs and developer portal

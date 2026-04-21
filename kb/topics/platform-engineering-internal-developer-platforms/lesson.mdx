@@ -1,0 +1,67 @@
+---
+title: "Platform Engineering & Internal Developer Platforms — Interactive Lesson"
+topic: "platform-engineering-internal-developer-platforms"
+domain: "devops"
+---
+
+## Exercise 1: Why Platform Engineering Exists
+
+<Quiz question="What is the primary problem that platform engineering solves?">
+  <Option>Organizations don't have enough DevOps tools</Option>
+  <Option correct>Cognitive overload on developers caused by managing too many infrastructure concerns alongside feature work</Option>
+  <Option>Operations teams are idle because automation has replaced manual work</Option>
+  <Option>Kubernetes is too complex to learn individually</Option>
+</Quiz>
+
+## Exercise 2: IDP Architecture Layers
+
+<Quiz question="A developer submits a score.yaml file declaring 'I need a postgres database.' The platform provisions a shared Postgres pod in dev, but a managed Cloud SQL instance with HA in production. Which IDP layer is responsible for this environment-specific resolution?">
+  <Option>Developer Interface Plane — it reads the score.yaml and routes to the right environment</Option>
+  <Option>Infrastructure Plane — Kubernetes handles resource differences per namespace</Option>
+  <Option correct>Platform Orchestration Plane — it translates developer intent into environment-specific infrastructure actions</Option>
+  <Option>GitOps layer — Argo CD applies different manifests per environment</Option>
+</Quiz>
+
+## Exercise 3: Team Topologies Decision
+
+<Scenario
+  title="Choosing the Right Interaction Mode"
+  context="You are the platform team lead. A stream-aligned team (Payments) is onboarding and needs help setting up their first service using the golden path template. Your platform engineer has been pairing with them daily for two weeks. The service is now live. The Payments team lead asks if your engineer can keep pairing on the next service too."
+>
+  <Decision>Agree — close collaboration ensures quality and team satisfaction</Decision>
+  <Outcome>This feels supportive but creates a dependency. If your engineer is always pairing, the self-service capabilities are not working. Permanent collaboration mode signals that the platform has usability gaps. Result: your engineer becomes a bottleneck and cannot support other teams.</Outcome>
+  <Decision>Decline immediately — the platform team only operates X-as-a-Service</Decision>
+  <Outcome>Correct principle, but abrupt. A better approach is to transition them to self-service, document what they found confusing, and use that as input to improve the onboarding experience. Refusing without explanation is unhelpful.</Outcome>
+  <Decision correct>Run one facilitated retrospective on the first service, document friction points, then hand off fully to X-as-a-Service mode</Decision>
+  <Outcome>This is the ideal transition. You use the facilitation period to gather feedback that improves the platform for all future teams. Then you move to X-as-a-Service mode, which is the target state. The Payments team is empowered; your engineer is freed to support other teams and improve the platform.</Outcome>
+</Scenario>
+
+## Exercise 4: Golden Path Principles
+
+<Quiz question="A backend team says they do not want to use your Go microservice golden path because they need custom gRPC interceptors that are not in the template. As the platform team, what is the correct response?">
+  <Option>Mandate use of the golden path to ensure consistency across all services</Option>
+  <Option correct>Co-develop a gRPC extension or variant of the template with them, then make it available to all teams with similar needs</Option>
+  <Option>Tell them to maintain their own pipeline and infrastructure independently</Option>
+  <Option>Add every possible gRPC configuration option to the existing template to cover all cases</Option>
+</Quiz>
+
+## Exercise 5: Anti-Pattern Recognition
+
+<Scenario
+  title="Diagnosing the Platform Anti-Pattern"
+  context="Your company rebranded the Infrastructure team as the Platform Team and installed Backstage. Developers now open Backstage to request a database, which creates a Jira ticket. The platform team manually provisions the database and closes the ticket. Time-to-provision: still 4 days. Developer satisfaction: unchanged. The team lead argues that adoption is low because developers haven't been trained on Backstage."
+>
+  <Decision>Run mandatory Backstage training for all developers</Decision>
+  <Outcome>This misdiagnoses the problem. Low adoption is not because developers don't know how to use Backstage — it's because Backstage is not saving them time. The portal is a skin on the same manual process. Training will not fix a product that does not provide self-service value.</Outcome>
+  <Decision>Replace Backstage with Port, which has better UX</Decision>
+  <Outcome>Switching portals does not fix the underlying problem. The portal tool choice is not the issue — the lack of backend automation is. Port or any other portal without automated provisioning would produce the same outcome.</Outcome>
+  <Decision correct>Stop building the portal and invest 3 months automating database provisioning via Terraform + API, then surface it in Backstage</Decision>
+  <Outcome>This correctly diagnoses "portal-as-ticket-queue" and "building the front end first" anti-patterns. The fix is automation behind the scenes first. Once a developer clicking "Request Postgres" in Backstage actually triggers automated provisioning in under 10 minutes, adoption will follow naturally.</Outcome>
+</Scenario>
+
+## Exercise 6: Feynman Check
+
+<TeachBack
+  concept="Platform-as-a-Product thinking in platform engineering"
+  referenceAnswer="Platform-as-a-Product means the platform team treats internal developers as customers of a product they own. This involves: (1) user research — interviewing developers, running satisfaction surveys, tracking NPS; (2) a product roadmap where features are prioritized by developer impact, not technical elegance; (3) earned adoption — if developers prefer workarounds, that is a UX problem to fix, not a behavior to mandate away; (4) outcome measurement — key metrics like time-to-first-deploy and developer satisfaction scores, not just tickets closed. The contrast is with an ops team mindset, where the team takes requests and fulfills them reactively. A platform team proactively discovers what slows developers down and removes that friction through product iteration."
+/>

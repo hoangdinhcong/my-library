@@ -1,0 +1,1131 @@
+---
+title: "Kubernetes Container Orchestration"
+domain: "devops"
+tags: [kubernetes, k8s, orchestration, containers, deployment, scaling, gpu, ai-ml, helm, gitops, security, networking]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://kubernetes.io/docs/concepts/architecture/"
+  - "https://kubernetes.io/docs/concepts/overview/components/"
+  - "https://devopscube.com/kubernetes-architecture-explained/"
+  - "https://kubernetes.io/docs/concepts/workloads/autoscaling/"
+  - "https://argo-cd.readthedocs.io/en/stable/"
+  - "https://argo-rollouts.readthedocs.io/en/stable/concepts/"
+  - "https://kserve.github.io/website/docs/intro"
+  - "https://sealos.io/blog/a-practical-guide-to-kubernetes-security-hardening-your-cluster-in-2025/"
+  - "https://atmosly.com/blog/kubernetes-security-checklist-50-best-practices-2025"
+  - "https://debugg.ai/resources/kubernetes-gpu-scheduling-2025-kueue-volcano-mig"
+  - "https://www.spectrocloud.com/blog/kubernetes-autoscaling-patterns-hpa-vpa-and-keda"
+  - "https://sealos.io/blog/the-2025-guide-to-kubernetes-cost-optimization-10-strategies-to-cut-your-bill-in-half"
+connections:
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ci-cd-pipelines"
+  - "terraform-infrastructure-as-code"
+status: "draft"
+---
+
+## Overview
+
+Kubernetes (K8s) is the dominant container orchestration platform, but knowing the basics -- Pods, Deployments, Services -- is only the beginning. Running production workloads, especially GPU-intensive AI/ML services, requires mastering the operational layer: networking topologies, storage orchestration, advanced scaling, deployment strategies, security hardening, observability, and cost control. This note builds on your existing Kubernetes essentials knowledge and goes deep into what you need to operate a production cluster that serves ML models at scale.
+
+The operational surface of Kubernetes has grown dramatically. A modern production cluster involves Helm for packaging, ArgoCD or Flux for GitOps delivery, Argo Rollouts for progressive deployments, KEDA for event-driven scaling, the NVIDIA GPU Operator for ML workloads, a service mesh for observability, and policy engines like OPA/Gatekeeper for security. Understanding how these pieces fit together -- and when NOT to add them -- separates engineers who run Kubernetes from engineers who merely deploy to it.
+
+This note is structured for an AI engineer who already understands Docker and basic K8s concepts. We skip "what is a Pod" and go straight into architecture internals, networking deep-dives, GPU scheduling, production deployment patterns, and the operational practices that keep clusters healthy. Every section includes real YAML manifests and kubectl commands you can use immediately.
+
+<WhyPrompt
+  question="Why does Kubernetes use a declarative model instead of imperative commands?"
+  answer="Declarative state means you describe what you want, not how to get there. Kubernetes controllers continuously reconcile actual state toward desired state — so if a node dies and takes pods with it, the Deployment controller automatically creates replacement pods without any human action. Imperative commands ('run 3 replicas now') give no recovery mechanism; declarative configs ('I want 3 replicas always') enable self-healing."
+/>
+
+## Core Concepts
+
+### Control Plane Architecture (Deep Dive)
+
+The control plane is the brain of Kubernetes. Understanding its internals helps you debug production issues and make architecture decisions.
+
+**kube-apiserver** -- The only component that talks to etcd. All other components (scheduler, controllers, kubelet) communicate exclusively through the API server. It handles authentication, authorization (RBAC), admission control (webhooks, OPA), and validation. In production, you run 3+ replicas behind a load balancer. Every `kubectl` command is an HTTP request to this server.
+
+```
+Client (kubectl) --> Load Balancer --> kube-apiserver --> etcd
+                                          |
+                    +---------------------+---------------------+
+                    |                     |                     |
+              kube-scheduler    controller-manager         cloud-controller
+```
+
+**etcd** -- Distributed key-value store using Raft consensus. Stores ALL cluster state: resource definitions, secrets, ConfigMaps, lease objects. Performance is critical -- etcd latency directly impacts API server response times. Production rules:
+- Use SSDs (not HDDs) for etcd storage
+- Separate etcd cluster from worker nodes
+- Regular snapshots: `etcdctl snapshot save backup.db`
+- Monitor `etcd_disk_wal_fsync_duration_seconds` -- if >10ms, you have a disk problem
+
+**kube-scheduler** -- Assigns Pods to Nodes through a scoring pipeline:
+1. **Filtering** -- Eliminate nodes that cannot run the Pod (insufficient resources, taints, affinity rules)
+2. **Scoring** -- Rank remaining nodes (least-requested resources, node affinity, topology spread)
+3. **Binding** -- Assign Pod to highest-scoring node
+
+For GPU workloads, the scheduler checks extended resources (`nvidia.com/gpu`) during filtering. If no node has available GPUs, the Pod stays Pending until the Cluster Autoscaler provisions a GPU node.
+
+**controller-manager** -- Runs reconciliation loops (controllers) that drive actual state toward desired state. Key controllers:
+- **Deployment controller** -- Manages ReplicaSets for rolling updates
+- **Node controller** -- Monitors node health, evicts Pods from unhealthy nodes
+- **Job controller** -- Tracks Job completion, handles retries
+- **Endpoint controller** -- Populates Service endpoints
+
+Each controller watches the API server for changes and takes corrective action. This is the "self-healing" mechanism.
+
+### Worker Node Internals
+
+**kubelet** -- The agent on every node. Responsibilities:
+- Pulls Pod specs from the API server
+- Manages container lifecycle through the Container Runtime Interface (CRI)
+- Reports node status and resource usage
+- Executes liveness, readiness, and startup probes
+- Manages volume mounts and device plugins (including GPU devices)
+
+**kube-proxy** -- Maintains network rules (iptables or IPVS) for Service routing. In IPVS mode, it uses kernel-space load balancing -- significantly faster for clusters with thousands of Services.
+
+**Container Runtime** -- containerd is the standard (Docker shim was removed in K8s 1.24). containerd talks to runc for standard containers and nvidia-container-runtime for GPU containers.
+
+## How It Works
+
+### Networking Deep Dive
+
+Kubernetes networking follows three fundamental rules: (1) every Pod gets its own IP, (2) Pods can communicate with any other Pod without NAT, (3) agents on a node can communicate with all Pods on that node.
+
+**Service Types**
+
+| Type | Scope | Use Case | Access |
+|------|-------|----------|--------|
+| ClusterIP | Internal only | Microservice-to-microservice | `service-name.namespace.svc.cluster.local` |
+| NodePort | External via node IP | Development/debugging | `&lt;NodeIP>:&lt;30000-32767>` |
+| LoadBalancer | External via cloud LB | Production external access | Cloud-provisioned IP |
+| ExternalName | DNS alias | Access external services | CNAME record |
+
+**Ingress and Ingress Controllers**
+
+Ingress is a Layer 7 (HTTP/HTTPS) routing object. It does nothing without an Ingress Controller (nginx-ingress, Traefik, Istio Gateway, AWS ALB Ingress Controller).
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ml-api-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"  # large for model uploads
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - api.ml-platform.com
+    secretName: ml-api-tls
+  rules:
+  - host: api.ml-platform.com
+    http:
+      paths:
+      - path: /v1/predict
+        pathType: Prefix
+        backend:
+          service:
+            name: inference-service
+            port:
+              number: 8080
+      - path: /v1/models
+        pathType: Prefix
+        backend:
+          service:
+            name: model-registry
+            port:
+              number: 8081
+```
+
+**Gateway API** -- The successor to Ingress (graduated to GA in K8s 1.31). Provides role-based routing (infrastructure admin creates Gateway, app teams create HTTPRoutes), supports TCP/UDP/gRPC natively, and has better traffic splitting for canary deployments.
+
+**NetworkPolicies**
+
+By default, all Pods can talk to all Pods. NetworkPolicies act as Pod-level firewalls:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inference-allow-only-api
+  namespace: ml-serving
+spec:
+  podSelector:
+    matchLabels:
+      app: inference-server
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: api-gateway
+    ports:
+    - protocol: TCP
+      port: 8080
+```
+
+**Service Mesh (Istio/Linkerd)**
+
+A service mesh adds a sidecar proxy (Envoy for Istio, linkerd2-proxy for Linkerd) to every Pod, providing:
+- **mTLS** -- Automatic encryption between all services
+- **Traffic management** -- Canary routing, retries, circuit breaking, rate limiting
+- **Observability** -- Request-level metrics, distributed tracing, service graphs
+- **Istio ambient mode** (2025+) -- Sidecarless mesh using ztunnel per node, reducing resource overhead by ~50%
+
+When to use a mesh: 10+ microservices, strict mTLS requirements, need traffic splitting without Argo Rollouts. When to avoid: small clusters (&lt;5 services), teams unfamiliar with proxy debugging, tight resource budgets.
+
+### Storage Orchestration
+
+**PersistentVolumes (PV) and PersistentVolumeClaims (PVC)**
+
+PVs are cluster-level storage resources. PVCs are namespace-scoped requests for storage. StorageClasses enable dynamic provisioning.
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fast-ssd
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  iops: "5000"
+  throughput: "250"
+reclaimPolicy: Retain  # Keep data after PVC deletion
+volumeBindingMode: WaitForFirstConsumer  # Bind to node's AZ
+allowVolumeExpansion: true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-weights
+  namespace: ml-serving
+spec:
+  accessModes:
+  - ReadWriteOnce  # Single node write
+  storageClassName: fast-ssd
+  resources:
+    requests:
+      storage: 100Gi
+```
+
+**Access Modes for ML**
+
+| Mode | Abbrev | Use Case |
+|------|--------|----------|
+| ReadWriteOnce | RWO | Single-node model weights, checkpoints |
+| ReadOnlyMany | ROX | Shared model weights across inference replicas |
+| ReadWriteMany | RWX | Distributed training shared storage (EFS, NFS) |
+
+**CSI Drivers** -- Container Storage Interface drivers plug external storage into K8s. Key ones for ML:
+- **EBS CSI** -- Block storage on AWS (RWO, fast IOPS for checkpoints)
+- **EFS CSI** -- Network filesystem on AWS (RWX, shared datasets)
+- **GCS FUSE CSI** -- Mount GCS buckets as filesystems (great for large datasets)
+- **Lustre CSI** -- High-performance parallel filesystem for distributed training
+
+### Scaling Strategies
+
+**Horizontal Pod Autoscaler (HPA)**
+
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: inference-hpa
+  namespace: ml-serving
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: inference-server
+  minReplicas: 2
+  maxReplicas: 20
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 30
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 60
+    scaleDown:
+      stabilizationWindowSeconds: 300  # Wait 5 min before scaling down
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 120
+  metrics:
+  - type: Pods
+    pods:
+      metric:
+        name: inference_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "100"
+```
+
+Best practices:
+- Use custom metrics (request rate, queue depth) over CPU for inference workloads
+- Set `scaleDown.stabilizationWindowSeconds` to 300+ to avoid thrashing
+- Never use memory as a primary HPA metric -- it is too laggy and often leads to OOMKills during scale-down
+- For GPU workloads, scale on `gpu_utilization` or `inference_queue_length`
+
+**Vertical Pod Autoscaler (VPA)**
+
+VPA adjusts resource requests/limits based on actual usage. Useful for right-sizing initial resource requests.
+
+```yaml
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: inference-vpa
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: inference-server
+  updatePolicy:
+    updateMode: "Off"  # "Off" = recommend only, "Auto" = restart pods to apply
+  resourcePolicy:
+    containerPolicies:
+    - containerName: model
+      minAllowed:
+        cpu: "500m"
+        memory: "2Gi"
+      maxAllowed:
+        cpu: "8"
+        memory: "32Gi"
+```
+
+Warning: VPA and HPA conflict when both target CPU/memory. Use VPA in "Off" mode for recommendations, then manually set requests. Or let HPA scale horizontally on custom metrics while VPA right-sizes CPU/memory.
+
+**KEDA (Kubernetes Event-Driven Autoscaling)**
+
+KEDA extends HPA with 60+ event sources (Kafka, RabbitMQ, Redis, Prometheus, HTTP, cron):
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: inference-queue-scaler
+spec:
+  scaleTargetRef:
+    name: inference-worker
+  minReplicaCount: 0  # Scale to zero!
+  maxReplicaCount: 30
+  triggers:
+  - type: rabbitmq
+    metadata:
+      queueName: inference-requests
+      host: amqp://rabbitmq.default.svc.cluster.local
+      queueLength: "5"  # 1 pod per 5 messages
+  - type: cron
+    metadata:
+      timezone: Asia/Ho_Chi_Minh
+      start: 0 8 * * 1-5   # Scale up weekday mornings
+      end: 0 20 * * 1-5
+      desiredReplicas: "3"
+```
+
+KEDA is ideal for batch inference, async processing, and workloads with predictable traffic patterns.
+
+**Cluster Autoscaler vs Karpenter**
+
+<CompareTable
+  items={["Cluster Autoscaler", "Karpenter"]}
+  dimensions={["Scope", "Provisioning speed", "Instance flexibility", "Spot handling", "Cloud support"]}
+  data={[
+    ["Scales predefined node groups", "Provisions individual right-sized nodes"],
+    ["2–5 min", "30–60 seconds"],
+    ["Predefined node group types only", "Auto-selects optimal instance types"],
+    ["Basic", "First-class: consolidation, drift, on-demand fallback"],
+    ["AWS, GCP, Azure", "AWS EKS primary; expanding"]
+  ]}
+/>
+
+Karpenter is the recommended choice for EKS clusters (2025+). It provisions right-sized nodes per pending Pod, automatically uses spot instances with on-demand fallback, and consolidates underutilized nodes.
+
+```yaml
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu-pool
+spec:
+  template:
+    spec:
+      requirements:
+      - key: node.kubernetes.io/instance-type
+        operator: In
+        values: ["g5.xlarge", "g5.2xlarge", "p4d.24xlarge"]
+      - key: karpenter.sh/capacity-type
+        operator: In
+        values: ["spot", "on-demand"]
+      - key: topology.kubernetes.io/zone
+        operator: In
+        values: ["us-east-1a", "us-east-1b"]
+  limits:
+    cpu: "100"
+    nvidia.com/gpu: "16"
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 30s
+```
+
+### Deployment Strategies
+
+**Rolling Update (Default)**
+
+```yaml
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%        # Max extra pods during update
+      maxUnavailable: 25%  # Max pods that can be unavailable
+```
+
+Safe, zero-downtime, but slow rollback (must re-deploy previous version).
+
+**Blue-Green with Services**
+
+Run two full Deployments, switch the Service selector:
+
+```yaml
+# Active deployment (blue)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-blue
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: inference
+      version: blue
+  template:
+    metadata:
+      labels:
+        app: inference
+        version: blue
+    spec:
+      containers:
+      - name: model
+        image: myregistry/model:v1.0
+---
+# Service pointing to blue
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-service
+spec:
+  selector:
+    app: inference
+    version: blue  # Flip to "green" to switch
+  ports:
+  - port: 8080
+```
+
+Instant rollback (flip the selector back), but requires 2x resources during deployment.
+
+**Canary with Argo Rollouts**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: inference-rollout
+spec:
+  replicas: 5
+  strategy:
+    canary:
+      steps:
+      - setWeight: 10       # 10% traffic to canary
+      - pause: {duration: 5m}
+      - analysis:
+          templates:
+          - templateName: success-rate
+          args:
+          - name: service-name
+            value: inference-service
+      - setWeight: 50
+      - pause: {duration: 10m}
+      - analysis:
+          templates:
+          - templateName: latency-check
+      - setWeight: 100
+      canaryService: inference-canary
+      stableService: inference-stable
+      trafficRouting:
+        nginx:
+          stableIngress: inference-ingress
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: success-rate
+spec:
+  metrics:
+  - name: success-rate
+    interval: 60s
+    successCondition: result[0] > 0.95
+    provider:
+      prometheus:
+        address: http://prometheus:9090
+        query: |
+          sum(rate(http_requests_total{service="{{args.service-name}}",status=~"2.."}[5m]))
+          /
+          sum(rate(http_requests_total{service="{{args.service-name}}"}[5m]))
+```
+
+This is the gold standard for production ML model deployments: gradually shift traffic, validate metrics at each step, auto-rollback on failure.
+
+### Helm Charts
+
+Helm is the package manager for Kubernetes. A chart is a collection of templated YAML manifests.
+
+**Chart Structure**
+```
+mychart/
+  Chart.yaml          # Name, version, dependencies
+  values.yaml         # Default configuration
+  values-prod.yaml    # Environment overrides
+  templates/
+    deployment.yaml
+    service.yaml
+    ingress.yaml
+    hpa.yaml
+    _helpers.tpl      # Template functions
+```
+
+**Key Commands**
+```bash
+helm repo add bitnami https://charts.bitnami.com/bitnami
+helm search repo bitnami/postgresql
+helm install my-db bitnami/postgresql -f values-prod.yaml -n databases
+helm upgrade my-db bitnami/postgresql -f values-prod.yaml -n databases
+helm rollback my-db 1  # Rollback to revision 1
+helm list -A           # List all releases across namespaces
+helm template mychart/ -f values.yaml  # Render locally (dry run)
+```
+
+**Best Practices**
+- Pin chart versions in `Chart.yaml` dependencies
+- Use `helm diff` plugin before `helm upgrade` to preview changes
+- Store values files in Git, never pass secrets via `--set`
+- Use `helm template` in CI to validate before deploying
+- Prefer Helm + ArgoCD over `helm install` directly
+
+### GitOps with ArgoCD and Flux
+
+GitOps = Git is the single source of truth for declarative infrastructure. Changes are made via pull requests, and a reconciliation controller syncs the cluster to match Git.
+
+**ArgoCD Application**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ml-platform
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/myorg/k8s-manifests.git
+    targetRevision: main
+    path: environments/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ml-serving
+  syncPolicy:
+    automated:
+      prune: true       # Delete resources removed from Git
+      selfHeal: true    # Revert manual cluster changes
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        maxDuration: 3m
+```
+
+**ArgoCD vs Flux**
+
+| Feature | ArgoCD | Flux |
+|---------|--------|------|
+| UI | Rich web dashboard | CLI-first, optional Weave UI |
+| Helm support | Renders templates server-side | Native HelmRelease CRD |
+| Multi-cluster | ApplicationSets | Kustomization per cluster |
+| Image automation | Requires Argo Image Updater | Built-in Image Automation controller |
+| Learning curve | Lower (UI helps) | Higher (more Kubernetes-native) |
+| RBAC | Built-in project-based RBAC | Kubernetes-native RBAC |
+
+Recommendation: Use ArgoCD if your team values visibility and you manage &lt;50 apps. Use Flux for platform teams managing infrastructure-as-code at scale.
+
+<WhyPrompt
+  question="Why is GitOps better than running 'helm upgrade' directly from CI?"
+  answer="Direct helm upgrade in CI means the cluster state lives only in CI logs — there is no audit trail, no drift detection, and no self-healing. If someone runs kubectl manually, it silently diverges from what CI deployed. GitOps (ArgoCD/Flux) treats Git as the single source of truth: every change is a PR with review history, the controller continuously reconciles and alerts on drift, and rollback is a git revert. It also enforces access control — developers push to Git instead of getting direct cluster credentials."
+/>
+
+## Practical Applications
+
+### AI/ML on Kubernetes
+
+**GPU Scheduling**
+
+The NVIDIA GPU Operator installs everything needed for GPU workloads: device driver, container toolkit, DCGM (Data Center GPU Manager), and the device plugin that exposes `nvidia.com/gpu` as a schedulable resource.
+
+```yaml
+# GPU pod - requests MUST equal limits for GPU
+resources:
+  requests:
+    nvidia.com/gpu: 1
+  limits:
+    nvidia.com/gpu: 1
+```
+
+Important: GPU requests must equal limits. Unlike CPU/memory, GPUs are not overcommittable. A Pod requesting 1 GPU gets exclusive access to that GPU.
+
+**Multi-Instance GPU (MIG)** -- NVIDIA A100/H100 can be partitioned into up to 7 isolated GPU instances. Each instance has dedicated memory and compute:
+
+```yaml
+resources:
+  limits:
+    nvidia.com/mig-3g.20gb: 1  # 3 compute slices, 20GB memory
+```
+
+**GPU Time-Slicing** -- For development/testing, share a GPU across multiple Pods via time-slicing (not memory-isolated):
+
+```yaml
+# ConfigMap for NVIDIA device plugin
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nvidia-plugin-config
+data:
+  config.json: |
+    {
+      "version": "v1",
+      "sharing": {
+        "timeSlicing": {
+          "resources": [
+            {"name": "nvidia.com/gpu", "replicas": 4}
+          ]
+        }
+      }
+    }
+```
+
+**KServe for Model Serving**
+
+KServe (formerly KFServing) provides a Kubernetes-native model serving framework with autoscaling, canary deployments, and multi-framework support:
+
+```yaml
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: bert-classifier
+  namespace: ml-serving
+spec:
+  predictor:
+    minReplicas: 1
+    maxReplicas: 10
+    scaleTarget: 10  # Target concurrent requests per replica
+    scaleMetric: concurrency
+    model:
+      modelFormat:
+        name: pytorch
+      storageUri: "s3://models/bert-v2/"
+      resources:
+        requests:
+          cpu: "4"
+          memory: "8Gi"
+          nvidia.com/gpu: "1"
+        limits:
+          cpu: "4"
+          memory: "8Gi"
+          nvidia.com/gpu: "1"
+      # Runtime: vLLM for LLM serving, Triton for multi-model
+      runtime: kserve-tritonserver
+  transformer:
+    containers:
+    - image: myregistry/bert-tokenizer:v1
+      name: tokenizer
+```
+
+KServe features:
+- **Scale to zero** -- Saves GPU costs when no traffic (cold start ~30s)
+- **Canary rollouts** -- Route percentage of traffic to new model version
+- **Explainability** -- Built-in SHAP/LIME support
+- **Multi-model serving** -- Pack multiple small models on one GPU
+
+**Batch Training Jobs**
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: train-bert-finetune
+spec:
+  completions: 1
+  backoffLimit: 3
+  activeDeadlineSeconds: 86400  # 24h timeout
+  template:
+    spec:
+      restartPolicy: OnFailure
+      tolerations:
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      nodeSelector:
+        node.kubernetes.io/instance-type: p4d.24xlarge
+      containers:
+      - name: trainer
+        image: myregistry/bert-trainer:v3
+        command: ["python", "train.py", "--epochs=10", "--batch-size=32"]
+        resources:
+          requests:
+            cpu: "8"
+            memory: "64Gi"
+            nvidia.com/gpu: "8"
+          limits:
+            cpu: "8"
+            memory: "64Gi"
+            nvidia.com/gpu: "8"
+        volumeMounts:
+        - name: dataset
+          mountPath: /data
+        - name: checkpoints
+          mountPath: /checkpoints
+      volumes:
+      - name: dataset
+        persistentVolumeClaim:
+          claimName: training-dataset  # ReadOnlyMany
+      - name: checkpoints
+        persistentVolumeClaim:
+          claimName: training-checkpoints  # ReadWriteOnce
+```
+
+**Kubeflow Training Operator** -- For distributed training (PyTorchJob, TFJob, MPIJob):
+
+```yaml
+apiVersion: kubeflow.org/v1
+kind: PyTorchJob
+metadata:
+  name: distributed-training
+spec:
+  pytorchReplicaSpecs:
+    Master:
+      replicas: 1
+      template:
+        spec:
+          containers:
+          - name: trainer
+            image: myregistry/distributed-trainer:v1
+            resources:
+              limits:
+                nvidia.com/gpu: 8
+    Worker:
+      replicas: 3
+      template:
+        spec:
+          containers:
+          - name: trainer
+            image: myregistry/distributed-trainer:v1
+            resources:
+              limits:
+                nvidia.com/gpu: 8
+```
+
+**GPU Scheduling Queue Systems**
+
+For multi-tenant GPU clusters, use queue-based scheduling:
+- **Kueue** -- Kubernetes-native job queuing. Manages quotas, fair-sharing, and priority across teams. Recommended for most cases (2025+).
+- **Volcano** -- Batch scheduler with gang scheduling (all-or-nothing Pod groups for distributed training). Use when you need guaranteed co-scheduling.
+
+### Observability Stack
+
+**Prometheus + Grafana**
+
+The standard monitoring stack. Prometheus scrapes metrics, Grafana visualizes them.
+
+```yaml
+# ServiceMonitor for custom app metrics
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: inference-metrics
+spec:
+  selector:
+    matchLabels:
+      app: inference-server
+  endpoints:
+  - port: metrics
+    interval: 15s
+    path: /metrics
+```
+
+Key metrics to monitor:
+- **Cluster**: node CPU/memory utilization, Pod count, pending Pods
+- **Application**: request rate, error rate, latency (p50, p95, p99)
+- **GPU**: `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`
+- **etcd**: `etcd_disk_wal_fsync_duration_seconds`, `etcd_server_proposals_committed_total`
+
+**Loki for Logs** -- Log aggregation that indexes labels (not full text), making it significantly cheaper than Elasticsearch. Pair with Promtail or Alloy as the log collector.
+
+**Distributed Tracing** -- Jaeger or Tempo for tracing requests across microservices. Essential for debugging latency in ML pipelines (preprocessing -> inference -> postprocessing).
+
+## Key Trade-offs
+
+### Security
+
+**RBAC (Role-Based Access Control)**
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: ml-serving
+  name: model-deployer
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "create", "update", "patch"]
+- apiGroups: [""]
+  resources: ["services", "configmaps"]
+  verbs: ["get", "list", "create"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get"]  # Read-only for secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: ml-serving
+  name: ml-team-deployer
+subjects:
+- kind: ServiceAccount
+  name: ml-deploy-sa
+  namespace: ml-serving
+roleRef:
+  kind: Role
+  name: model-deployer
+  apiGroup: rbac.authorization.k8s.io
+```
+
+RBAC best practices:
+- Never use `*` (wildcard) verbs or resources in production
+- Use Roles (namespaced) over ClusterRoles when possible
+- Create ServiceAccounts per application, never use `default`
+- Audit with: `kubectl auth can-i --list --as=system:serviceaccount:ml-serving:ml-deploy-sa`
+
+**Pod Security Standards**
+
+Replaced PodSecurityPolicies (removed in K8s 1.25). Three levels enforced via namespace labels:
+
+| Level | What it allows |
+|-------|---------------|
+| Privileged | Unrestricted (system namespaces only) |
+| Baseline | Prevents known privilege escalations |
+| Restricted | Hardened (no root, read-only rootfs, drop all capabilities) |
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ml-serving
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+```
+
+**OPA/Gatekeeper** -- Policy-as-code engine for custom admission policies:
+
+```yaml
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRequiredLabels
+metadata:
+  name: require-team-label
+spec:
+  match:
+    kinds:
+    - apiGroups: [""]
+      kinds: ["Namespace"]
+  parameters:
+    labels: ["team", "cost-center"]
+```
+
+Common Gatekeeper policies: require resource limits, block `latest` image tag, enforce registry allowlist, prevent privileged containers, require labels for cost tracking.
+
+**Secrets Management**
+
+Kubernetes Secrets are base64-encoded, NOT encrypted by default. Production approaches:
+
+1. **Encryption at rest** -- Enable `EncryptionConfiguration` for etcd
+2. **External Secrets Operator** -- Syncs secrets from AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager:
+
+```yaml
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: model-api-keys
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  target:
+    name: model-api-keys
+  data:
+  - secretKey: openai-key
+    remoteRef:
+      key: /ml-platform/prod/openai-key
+```
+
+3. **Sealed Secrets** -- Encrypt secrets in Git using asymmetric encryption. Only the cluster controller can decrypt.
+
+### Cost Optimization
+
+**Resource Requests and Limits**
+
+```yaml
+resources:
+  requests:      # Scheduler uses this for placement (guaranteed minimum)
+    cpu: "500m"  # 0.5 CPU core
+    memory: "1Gi"
+  limits:        # Hard ceiling (OOMKill if exceeded for memory, throttle for CPU)
+    cpu: "2"     # 2 CPU cores
+    memory: "4Gi"
+```
+
+**QoS Classes** (determined by requests/limits):
+- **Guaranteed** -- requests == limits for all containers. First to be scheduled, last to be evicted. Use for GPU workloads and critical services.
+- **Burstable** -- requests &lt; limits. Good for most workloads.
+- **BestEffort** -- No requests or limits. First to be evicted. Never use in production.
+
+**Right-Sizing Strategy**:
+1. Deploy with VPA in "Off" mode for 1 week
+2. Set requests to VPA's recommended p95 values
+3. Set memory limits to 1.5x requests (buffer for spikes)
+4. Omit CPU limits in most cases (avoids throttling, lets pods burst)
+5. Always set CPU and memory requests (required for proper scheduling)
+
+**Spot/Preemptible Nodes**
+
+Use spot instances for fault-tolerant workloads (batch training, async inference):
+
+```yaml
+# Toleration for spot nodes
+tolerations:
+- key: kubernetes.io/spot
+  operator: Equal
+  value: "true"
+  effect: NoSchedule
+# Prefer spot, fallback to on-demand
+affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+    - weight: 90
+      preference:
+        matchExpressions:
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot"]
+```
+
+**Namespace Quotas**
+
+Prevent teams from consuming unlimited resources:
+
+```yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: ml-team-quota
+  namespace: ml-team-a
+spec:
+  hard:
+    requests.cpu: "50"
+    requests.memory: "200Gi"
+    limits.cpu: "100"
+    limits.memory: "400Gi"
+    requests.nvidia.com/gpu: "8"
+    pods: "100"
+    persistentvolumeclaims: "20"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: default-limits
+  namespace: ml-team-a
+spec:
+  limits:
+  - default:
+      cpu: "1"
+      memory: "2Gi"
+    defaultRequest:
+      cpu: "250m"
+      memory: "512Mi"
+    type: Container
+```
+
+### Common Pitfalls
+
+1. **No resource requests/limits** -- Pods get BestEffort QoS, random eviction during node pressure
+2. **CPU limits too tight** -- Causes CPU throttling even when the node has spare capacity. Consider omitting CPU limits.
+3. **No Pod Disruption Budgets** -- Cluster upgrades and node drains kill all pods at once:
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: inference-pdb
+spec:
+  minAvailable: 2  # Always keep at least 2 pods running
+  selector:
+    matchLabels:
+      app: inference-server
+```
+4. **Liveness probe too aggressive** -- Kills slow-starting ML models. Always add a startup probe for models that take >30s to load:
+```yaml
+startupProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  failureThreshold: 30
+  periodSeconds: 10  # 30 * 10 = 300s (5 min) to start
+readinessProbe:
+  httpGet:
+    path: /ready
+    port: 8080
+  periodSeconds: 5
+livenessProbe:
+  httpGet:
+    path: /health
+    port: 8080
+  periodSeconds: 10
+  failureThreshold: 3
+```
+5. **Secrets in plain YAML in Git** -- Use External Secrets Operator or Sealed Secrets
+6. **Ignoring NetworkPolicies** -- Default allows all traffic. Apply deny-all, then allowlist.
+7. **No pod topology spread** -- All replicas land on one node, single point of failure:
+```yaml
+topologySpreadConstraints:
+- maxSkew: 1
+  topologyKey: topology.kubernetes.io/zone
+  whenUnsatisfiable: DoNotSchedule
+  labelSelector:
+    matchLabels:
+      app: inference-server
+```
+8. **Using `latest` image tag** -- No rollback capability, unpredictable deployments. Always use immutable tags (git SHA or semver).
+
+<Diagram
+  title="Pod Lifecycle"
+  steps={[
+    "Pending — scheduler finding a node; image pull in progress",
+    "Init Containers — run sequentially; all must succeed before main containers start",
+    "Startup Probe — one-time check for slow-starting apps (e.g. ML model weight loading)",
+    "Running — at least one container is running; liveness probe active",
+    "Ready — readiness probe passing; Pod added to Service endpoints",
+    "Terminating — removed from endpoints; preStop hook runs; SIGTERM then SIGKILL after grace period"
+  ]}
+/>
+
+<Quiz question="Which probe is critical for ML models that take 2+ minutes to load weights into GPU memory?">
+  <Option>livenessProbe — kills unresponsive containers</Option>
+  <Option>readinessProbe — removes pod from traffic until ready</Option>
+  <Option correct>startupProbe — delays liveness/readiness until the app has fully started</Option>
+  <Option>preStop hook — runs before the container is terminated</Option>
+</Quiz>
+
+## Further Reading
+
+- [Kubernetes Official Documentation](https://kubernetes.io/docs/) -- The authoritative reference
+- [Kubernetes Architecture Explained (DevOpsCube)](https://devopscube.com/kubernetes-architecture-explained/) -- Visual architecture walkthrough
+- [CNCF: Considerations for AI on Kubernetes](https://www.cncf.io/blog/2025/09/05/considerations-when-doing-ai-on-kubernetes/) -- AI/ML workload patterns
+- [Kubernetes GPU Scheduling Patterns (2025)](https://debugg.ai/resources/kubernetes-gpu-scheduling-2025-kueue-volcano-mig) -- Kueue, Volcano, MIG deep-dive
+- [Argo Rollouts Documentation](https://argo-rollouts.readthedocs.io/en/stable/concepts/) -- Progressive delivery
+- [ArgoCD Documentation](https://argo-cd.readthedocs.io/en/stable/) -- GitOps
+- [KServe Documentation](https://kserve.github.io/website/docs/intro) -- Model serving on K8s
+- [Kubernetes Autoscaling Patterns (Spectro Cloud)](https://www.spectrocloud.com/blog/kubernetes-autoscaling-patterns-hpa-vpa-and-keda) -- HPA, VPA, KEDA comparison
+- [Kubernetes Security Checklist (2025)](https://atmosly.com/blog/kubernetes-security-checklist-50-best-practices-2025) -- 50 security best practices
+- [Kubernetes Cost Optimization Guide (2025)](https://sealos.io/blog/the-2025-guide-to-kubernetes-cost-optimization-10-strategies-to-cut-your-bill-in-half) -- Cost reduction strategies
+
+## Cheatsheet
+
+### Essential kubectl Commands
+
+```bash
+# Cluster info
+kubectl cluster-info
+kubectl get nodes -o wide
+kubectl top nodes                    # Node resource usage
+kubectl top pods -n ml-serving       # Pod resource usage
+
+# Workload management
+kubectl get pods -n ml-serving -o wide --show-labels
+kubectl describe pod <name> -n ml-serving
+kubectl logs <pod> -c <container> -f --tail=100
+kubectl logs <pod> --previous        # Logs from crashed container
+kubectl exec -it <pod> -c <container> -- /bin/sh
+
+# Deployments
+kubectl rollout status deployment/inference -n ml-serving
+kubectl rollout history deployment/inference -n ml-serving
+kubectl rollout undo deployment/inference -n ml-serving
+kubectl scale deployment/inference --replicas=5 -n ml-serving
+
+# Debugging
+kubectl get events -n ml-serving --sort-by=.lastTimestamp
+kubectl get pods -n ml-serving -o json | jq '.items[] | select(.status.phase != "Running")'
+kubectl auth can-i --list --as=system:serviceaccount:ml-serving:deploy-sa
+
+# Resources
+kubectl api-resources                # List all resource types
+kubectl explain deployment.spec.strategy  # In-terminal docs
+kubectl get all -n ml-serving        # All resources in namespace
+
+# Context management
+kubectl config get-contexts
+kubectl config use-context prod-cluster
+kubectl config set-context --current --namespace=ml-serving
+
+# GPU specific
+kubectl get nodes -l nvidia.com/gpu.present=true
+kubectl describe node <gpu-node> | grep -A5 "Allocated resources"
+kubectl get pods -A -o json | jq '.items[] | select(.spec.containers[].resources.limits."nvidia.com/gpu" != null) | .metadata.name'
+```
+
+### Resource Conversion Quick Reference
+
+| Resource | 1 unit | Common values |
+|----------|--------|---------------|
+| CPU | 1 core = 1000m | Request: 250m-2, Limit: 1-4 |
+| Memory | 1Gi = 1024Mi | Request: 512Mi-8Gi, Limit: 1Gi-16Gi |
+| GPU | 1 = 1 full GPU | Always request == limit |
+
+### Health Probe Decision Tree
+
+```
+Model loads in < 10s?
+  Yes -> readinessProbe + livenessProbe
+  No  -> startupProbe (failureThreshold * periodSeconds > load time)
+         + readinessProbe + livenessProbe
+
+Probe endpoint:
+  /health (liveness)  = "process is alive" (lightweight)
+  /ready (readiness)  = "ready to serve traffic" (model loaded, dependencies up)
+```
+
+### QoS Class Quick Reference
+
+```
+Guaranteed: requests == limits (all containers)    -> GPU workloads, critical services
+Burstable:  requests < limits (at least one set)   -> Most workloads
+BestEffort: no requests or limits                  -> Never in production
+```

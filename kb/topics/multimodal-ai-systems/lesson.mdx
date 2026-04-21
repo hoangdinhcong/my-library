@@ -1,0 +1,99 @@
+---
+title: "Multimodal AI Systems - Exercises"
+topic: "multimodal-ai-systems"
+domain: "ai-engineering"
+---
+
+## Exercise 1: VLM Architecture Roles
+
+<Quiz question="In the standard open-source VLM pipeline (LLaVA family), what is the primary role of the projection layer?">
+  <Option>It encodes raw image pixels into patch embeddings using a Vision Transformer</Option>
+  <Option>It performs cross-attention between visual tokens and text tokens during decoding</Option>
+  <Option correct>It maps vision encoder embeddings from the vision dimensionality into the LLM's embedding space</Option>
+  <Option>It compresses visual tokens into a fixed-size bottleneck using learnable query tokens</Option>
+</Quiz>
+
+**Key insight:** The projection layer (typically a 2-layer MLP) is a narrow bridge — it translates the vision encoder's output dimensions (e.g., 1024-dim from SigLIP) into the LLM's native embedding space (e.g., 4096-dim for LLaMA). It does not encode images or compress tokens; that is the job of the vision encoder and Q-Former respectively.
+
+---
+
+## Exercise 2: CLIP vs SigLIP Trade-offs
+
+<Quiz question="What fundamental change does SigLIP make over CLIP, and why does it matter for scaling?">
+  <Option>SigLIP replaces the Vision Transformer with a CNN encoder, reducing compute per image</Option>
+  <Option correct>SigLIP replaces the softmax-based contrastive loss with a per-pair sigmoid loss, removing the global softmax dependency across the batch</Option>
+  <Option>SigLIP adds a cross-attention layer between image and text encoders during training</Option>
+  <Option>SigLIP uses a generative image-to-text objective instead of a contrastive objective</Option>
+</Quiz>
+
+**Key insight:** CLIP's InfoNCE loss requires a global softmax across all N image-text pairs in the batch, creating a hard scaling constraint — larger batches become numerically difficult. SigLIP computes an independent sigmoid per pair, so batch size is no longer a bottleneck. This is why most 2025-2026 open-source VLMs (LLaVA-NeXT, InternVL3.5, Qwen2.5-VL) use SigLIP as their vision backbone.
+
+---
+
+## Exercise 3: Choosing a Fusion Strategy
+
+<Scenario
+  title="Designing a Real-Time Multimodal Assistant"
+  context="You are architecting a consumer AI assistant that must process text, images, and audio simultaneously and respond within 350ms. The system will be trained from scratch on a massive interleaved dataset. Which fusion strategy aligns with this requirement?"
+>
+  <Decision label="Late Fusion — process each modality through separate encoders, combine only via cosine similarity at the end">
+    <Outcome quality="suboptimal">Late fusion is computationally efficient and modular, but cross-modal interaction only happens at the final layer. Deep reasoning that requires correlating what is seen and heard with what is said — essential for a real-time assistant — is severely limited. This is the CLIP-style approach, suited for retrieval, not real-time dialogue.</Outcome>
+  </Decision>
+  <Decision label="Early Fusion — interleave image patches, text tokens, and audio frames into a single shared sequence from the first transformer layer">
+    <Outcome quality="optimal">Early fusion gives the transformer free cross-modal attention from the very first layer. Every layer can relate a spoken word to a visual patch, enabling the deep multimodal reasoning a real-time assistant needs. GPT-4o and Gemini use this approach and achieve ~320ms latency at scale. The quadratic attention cost is managed through efficient attention implementations and hardware — acceptable when training from scratch with the right infrastructure.</Outcome>
+  </Decision>
+  <Decision label="Cross-Attention Fusion — insert cross-attention layers into the text decoder so text attends to vision tokens">
+    <Outcome quality="suboptimal">Cross-attention fusion (as in Flamingo) enables richer vision-text interaction than late fusion, but it is designed for adding vision to a pre-trained text LLM — not for native trimodal (text + image + audio) systems built from scratch. It does not naturally extend to audio without additional architectural changes.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 4: VLM Training Stages
+
+<Quiz question="During the pre-training (feature alignment) stage of a LLaVA-style VLM, which components are updated?">
+  <Option>Only the vision encoder (SigLIP/CLIP ViT) is fine-tuned; everything else is frozen</Option>
+  <Option>All components are trained end-to-end: vision encoder, projection layer, and LLM decoder</Option>
+  <Option correct>Only the projection layer is trained; both the vision encoder and the LLM decoder remain frozen</Option>
+  <Option>The projection layer and LLM decoder are trained together; the vision encoder is frozen</Option>
+</Quiz>
+
+**Key insight:** Stage 1 is about alignment, not capability. The goal is to teach the projection layer to translate visual features into the LLM's language — without disturbing either the vision encoder (which already knows how to represent images) or the LLM (which already knows language). Stage 2 (visual instruction tuning) then unfreezes the projection layer and the LLM together and fine-tunes on instruction-following data with images.
+
+---
+
+## Exercise 5: ColPali vs. Traditional Document RAG
+
+<Scenario
+  title="Building a Document Retrieval System for Financial Reports"
+  context="Your team needs to retrieve relevant pages from thousands of annual reports and earnings filings. These documents contain dense tables, annotated charts, highlighted figures, and multi-column layouts. You have two pipeline options to evaluate."
+>
+  <Decision label="Traditional Pipeline — run OCR on every page, chunk extracted text, embed text chunks with a text encoder, retrieve via vector similarity">
+    <Outcome quality="suboptimal">OCR introduces errors on complex layouts, tables lose structure during text extraction, and charts become meaningless text. Embedding plain extracted text discards all visual structure that makes financial documents meaningful. You will miss retrieval on questions that depend on chart trends or table relationships. Additionally, maintaining an OCR pipeline adds operational complexity and failure modes.</Outcome>
+  </Decision>
+  <Decision label="ColPali — screenshot each document page, produce multi-vector patch embeddings from the visual representation using a VLM, retrieve via ColBERT-style late interaction">
+    <Outcome quality="optimal">ColPali keeps documents in their native visual form. Each page screenshot is encoded into multi-vector patch embeddings by PaliGemma-3B, preserving layout, charts, and tables as visual structure. At query time, late interaction finds the document patch most similar to each query token — handling precise financial data retrieval without OCR. Benchmarks show 20-40% better retrieval than text-based RAG on document tasks. No OCR pipeline to maintain.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 6: Token Cost and Production Optimization
+
+<Quiz question="A 2048x2048 image in high-detail mode costs approximately 2,890 tokens. If you are building a batch invoice-processing pipeline at scale, which strategy produces the largest token reduction without losing critical information?">
+  <Option>Switch from Claude Vision to GPT-4o, which uses a more efficient tokenizer for high-res images</Option>
+  <Option correct>Resize images to a maximum of 1024px before sending — most VLMs do not benefit from higher resolution for typical extraction tasks</Option>
+  <Option>Use late-fusion models instead of early-fusion models to reduce visual token count</Option>
+  <Option>Send multiple invoices in a single request to amortize the fixed prompt token overhead</Option>
+</Quiz>
+
+**Key insight:** A 2048x2048 high-detail image uses ~2,890 tokens; the same image at 1024x1024 uses ~765 tokens — a 73% reduction. For structured extraction tasks like invoice parsing, the VLM does not gain meaningful accuracy from the extra resolution. Resizing is free, deterministic, and the single highest-leverage cost optimization before considering model tier changes.
+
+---
+
+## Exercise 7: When Not to Use Multimodal AI
+
+<TeachBack
+  concept="Multimodal AI limitations and anti-patterns"
+  referenceAnswer="Multimodal AI should be avoided in several specific situations. First, when text-only input is sufficient — sending a screenshot of text instead of the text itself wastes tokens and adds latency with no accuracy benefit. Second, when latency budgets are tight (under 500ms) — vision tokens increase inference time significantly. Third, when cost sensitivity is high — visual tokens are expensive, scaling with resolution; a single 1024x1024 high-detail image costs as much as a 1,000-word document. Fourth, when deterministic structured output is required — VLMs can hallucinate visual details, misread fine text (critical for invoice amounts or phone numbers), and are unreliable at spatial reasoning tasks like counting objects or measuring distances. For these cases, prefer traditional OCR, text extraction, or rule-based approaches that give deterministic and auditable results."
+/>

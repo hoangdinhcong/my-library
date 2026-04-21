@@ -1,0 +1,377 @@
+---
+title: "Tạo Ảnh AI & Mô Hình Khuếch Tán (Diffusion Models)"
+domain: "ai-engineering"
+tags: [diffusion-models, stable-diffusion, image-generation, controlnet, lora, comfyui, text-to-image, generative-ai]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://lilianweng.github.io/posts/2021-07-11-diffusion-models/"
+  - "https://stable-diffusion-art.com/prompt-guide/"
+  - "https://civitai.com/articles/6515/sdxl-vs-sd3-vs-flux"
+  - "https://docs.comfy.org/development/core-concepts/workflow"
+  - "https://medium.com/@drmarcosv/how-does-flux-work-the-new-image-generation-ai-that-rivals-midjourney-7f81f6f354da"
+  - "https://iclr-blogposts.github.io/2026/blog/2026/diffusion-architecture-evolution/"
+  - "https://www.sotaaz.com/post/sd3-flux-architecture-en"
+connections:
+  - "transformer-architecture-attention-mechanisms"
+  - "prompt-engineering-llm-optimization"
+  - "llm-fine-tuning-model-customization"
+  - "rag-retrieval-augmented-generation"
+status: "draft"
+---
+
+## Tổng Quan
+
+Diffusion models là kiến trúc chiếm ưu thế trong các hệ thống tạo ảnh AI hiện đại. Chúng hoạt động bằng cách học cách đảo ngược quá trình thêm nhiễu dần dần: trong quá trình huấn luyện, nhiễu được thêm từng bước vào ảnh cho đến khi chúng trở thành nhiễu Gaussian thuần túy, và một mạng nơ-ron học cách khử nhiễu từng bước. Khi tạo ảnh, mô hình bắt đầu từ nhiễu ngẫu nhiên và khử nhiễu lặp đi lặp lại để tạo ra một ảnh có nghĩa. Cách tiếp cận này tạo ra đầu ra có chất lượng cao hơn và đa dạng hơn so với GAN, đồng thời ổn định hơn trong quá trình huấn luyện.
+
+Hệ sinh thái thực tế đã bùng nổ kể từ khi Stable Diffusion mã nguồn mở latent diffusion vào năm 2022. Hiện nay, có nhiều dòng mô hình (SDXL, SD3, Flux), kỹ thuật tinh chỉnh (LoRA), phương pháp kiểm soát cấu trúc (ControlNet), và công cụ quy trình làm việc dạng node (ComfyUI). Với các kỹ sư đang xây dựng sản phẩm hoặc tạo nội dung, việc hiểu pipeline khuếch tán — từ mã hóa văn bản đến khử nhiễu latent đến giải mã pixel — là điều cần thiết để đạt được kết quả dự đoán được, chất lượng cao.
+
+Ghi chú này bao gồm trực giác toán học, kiến trúc Stable Diffusion và sự phát triển của nó, hệ sinh thái công cụ thực tế, và chiến lược prompt engineering cho tạo ảnh. Nếu bạn đã hiểu về transformers và cơ chế attention, bạn đã có nền tảng — các diffusion models hiện đại ngày càng sử dụng transformer-based denoisers (DiT) thay vì U-Net ban đầu.
+
+## Khái Niệm Cốt Lõi
+
+### Quá Trình Khuếch Tán
+
+**Quá trình thuận (thêm nhiễu):** Cho một ảnh sạch x_0, chúng ta tạo ra chuỗi các phiên bản nhiễu dần tăng x_1, x_2, ..., x_T bằng cách thêm lượng nhỏ nhiễu Gaussian ở mỗi bước. Lượng nhiễu thêm vào ở bước t được kiểm soát bởi lịch phương sai beta_t. Sau T bước (thường là 1000), x_T xấp xỉ là nhiễu Gaussian thuần túy.
+
+Thuộc tính toán học quan trọng: bạn có thể nhảy thẳng đến bất kỳ timestep t nào mà không cần tính tất cả các bước trung gian:
+
+```
+x_t = sqrt(alpha_bar_t) * x_0 + sqrt(1 - alpha_bar_t) * epsilon
+```
+
+trong đó `alpha_bar_t` là tích lũy tích của (1 - beta_t) và epsilon là nhiễu ngẫu nhiên. Điều này giúp việc huấn luyện hiệu quả — bạn lấy mẫu một timestep ngẫu nhiên, tính x_t trực tiếp, và huấn luyện mô hình dự đoán nhiễu.
+
+**Quá trình ngược (khử nhiễu):** Một mạng nơ-ron (U-Net hoặc Transformer) được huấn luyện để dự đoán nhiễu epsilon được thêm vào ở mỗi bước. Trong quá trình tạo ảnh, bắt đầu từ nhiễu thuần x_T, mô hình dự đoán và loại bỏ nhiễu từng bước để khôi phục lại ảnh sạch.
+
+**Lịch nhiễu** kiểm soát tốc độ thêm nhiễu:
+- **Lịch tuyến tính:** beta tăng tuyến tính. Đơn giản nhưng lãng phí các bước đầu trên ảnh gần như không có nhiễu.
+- **Lịch cosine:** Phân phối đồng đều hơn các tỷ lệ tín hiệu-nhiễu qua các bước. Chất lượng ảnh tốt hơn.
+- **Scaled linear:** Mặc định của SDXL. Cân bằng tốc độ và chất lượng.
+
+<Diagram
+  title="Quá Trình Khuếch Tán: Thuận và Ngược"
+  steps={[
+    "Clean Image (x_0)",
+    "Add Noise — T steps (Forward process)",
+    "Pure Gaussian Noise (x_T)",
+    "Denoise — T steps (Reverse process, neural net predicts noise)",
+    "Generated Image (x_0')"
+  ]}
+/>
+
+### Latent Diffusion (Cải Tiến Cốt Lõi của Stable Diffusion)
+
+Chạy diffusion trực tiếp trên không gian pixel (512x512x3 = 786K chiều) rất tốn kém về mặt tính toán. Cải tiến chính của Stable Diffusion là thực hiện diffusion trong **không gian latent** nén:
+
+1. **VAE Encoder** nén ảnh 512x512x3 thành latent 64x64x4 (nén 48x)
+2. **Diffusion** diễn ra trong không gian latent compact này
+3. **VAE Decoder** tái tạo ảnh đầy đủ từ latent đã khử nhiễu
+
+Điều này giúp việc huấn luyện và suy diễn rẻ hơn đáng kể trong khi vẫn giữ được chất lượng nhận thức, vì VAE được pre-train để giữ lại thông tin quan trọng về mặt ngữ nghĩa.
+
+<WhyPrompt
+  question="Tại sao thực hiện diffusion trong latent space thay vì pixel space?"
+  answer="Pixel space cho một ảnh RGB 512x512 là 786,432 chiều — chạy hàng nghìn bước khử nhiễu ở đó rất tốn kém về mặt tính toán. VAE nén xuống còn latent 64x64x4 (giảm 48x), vì vậy mỗi bước khử nhiễu chỉ xử lý ~16,000 giá trị thay vì vậy. Điều quan trọng là VAE được pre-train để giữ thông tin quan trọng về mặt nhận thức (cạnh, kết cấu, ngữ nghĩa), có nghĩa là tổn thất chất lượng là tối thiểu trong khi chi phí tính toán giảm đáng kể. Đây là cải tiến cốt lõi giúp các diffusion models mã nguồn mở trở nên thực tế."
+/>
+
+### Classifier-Free Guidance (CFG)
+
+Để hướng dẫn quá trình tạo ảnh theo một text prompt, mô hình chạy khử nhiễu hai lần mỗi bước:
+- Một lần với điều kiện văn bản (dự đoán có điều kiện)
+- Một lần không có văn bản (dự đoán vô điều kiện)
+
+Dự đoán nhiễu cuối cùng là:
+
+```
+noise_final = noise_unconditional + guidance_scale * (noise_conditional - noise_unconditional)
+```
+
+CFG scale cao hơn (7-12 thường dùng) có nghĩa là tuân thủ prompt mạnh hơn nhưng có thể tạo ra artifacts. Giá trị thấp hơn (1-3) cho kết quả sáng tạo/đa dạng hơn.
+
+<Quiz question="Đánh đổi chính khi tăng CFG (guidance) scale lên trên 12 là gì?">
+  <Option>Mô hình chạy gấp đôi số bước khử nhiễu, làm đôi thời gian tạo ảnh</Option>
+  <Option correct>Mức độ tuân thủ prompt tăng nhưng ảnh có nguy cơ bị bão hòa quá mức và xuất hiện artifacts</Option>
+  <Option>VAE decoder tạo ra đầu ra độ phân giải thấp hơn để bù đắp</Option>
+  <Option>Dự đoán vô điều kiện bị tắt, loại bỏ hoàn toàn sự biến đổi sáng tạo</Option>
+</Quiz>
+
+## Cách Hoạt Động
+
+### Kiến Trúc Stable Diffusion (SD 1.5 / SDXL)
+
+Pipeline có ba thành phần chính:
+
+```
+Text Prompt → [CLIP Text Encoder] → text embeddings
+                                         ↓
+Random Noise → [U-Net Denoiser] ← cross-attention with text embeddings
+                     ↓
+              Denoised Latent → [VAE Decoder] → Final Image
+```
+
+<Diagram
+  title="Pipeline Stable Diffusion"
+  steps={[
+    "Text Prompt",
+    "CLIP Text Encoder — tokenize and embed to 77-token sequence",
+    "U-Net Denoiser — iteratively denoise latent via cross-attention with text embeddings",
+    "VAE Decoder — decompress 64x64x4 latent to full-resolution pixels",
+    "Generated Image"
+  ]}
+/>
+
+**1. Text Encoder (CLIP ViT-L/14)**
+- Chuyển đổi text prompt thành chuỗi embedding 77 token (768-dim cho SD1.5, 1024-dim cho SDXL)
+- SDXL sử dụng HAI text encoders: CLIP ViT-L/14 + OpenCLIP ViT-bigG/14 (lớn hơn, tốt hơn với các prompt phức tạp)
+- Đây là các mô hình pre-trained đông lạnh — không được huấn luyện cùng với diffusion model
+- Text embeddings hướng dẫn U-Net qua cross-attention ở nhiều cấp độ độ phân giải
+
+**2. U-Net Denoiser**
+- Encoder-decoder với skip connections (hình dạng "U")
+- Đầu vào: latent nhiễu + timestep embedding + text embeddings
+- Các khối tích chập thu nhỏ rồi khuếch đại latent
+- Các lớp cross-attention ở mỗi độ phân giải: các đặc trưng latent chú ý đến text embeddings
+- Các lớp self-attention nắm bắt các mối quan hệ không gian trong ảnh
+- Dự đoán nhiễu cần trừ đi ở mỗi bước
+- SDXL U-Net: ~2.6B params (gấp 3 lần SD1.5 với ~860M)
+
+**3. VAE (Variational Autoencoder)**
+- Encoder: ảnh (H x W x 3) → latent (H/8 x W/8 x 4)
+- Decoder: latent → ảnh
+- Được huấn luyện riêng biệt trên việc tái tạo ảnh
+- Chất lượng VAE ảnh hưởng trực tiếp đến các chi tiết tinh tế (khuôn mặt, văn bản, kết cấu)
+
+### Sự Chuyển Dịch Sang Transformers: DiT và MMDiT
+
+Các mô hình hiện đại (SD3, Flux) thay thế U-Net bằng **Diffusion Transformer (DiT)**:
+
+**SD3 — MMDiT (Multi-Modal Diffusion Transformer):**
+- Thay thế hoàn toàn U-Net bằng các khối transformer
+- Các token văn bản và ảnh được xử lý song song qua cùng một transformer
+- Sử dụng ba text encoders: CLIP ViT-L, OpenCLIP ViT-bigG, T5-XXL (để hiểu ngôn ngữ tự nhiên)
+- Thuộc tính scaling tốt hơn U-Net (transformers scale dự đoán được hơn)
+
+**Flux.1 — Hybrid DiT:**
+- Mô hình transformer 11.9B tham số từ Black Forest Labs (những người sáng lập cũ của Stability AI)
+- Kết hợp double-stream blocks (xử lý văn bản/ảnh riêng biệt với cross-attention) và single-stream blocks (xử lý chung)
+- Sử dụng **rectified flow** thay vì diffusion tiêu chuẩn — huấn luyện với các đường thẳng từ nhiễu đến dữ liệu, cho phép ít bước hơn
+- Text encoders: CLIP ViT-L + T5-XXL
+- Khả năng hiển thị văn bản tốt nhất trong các mô hình mã nguồn mở
+
+**Flux.2:**
+- Kiến trúc MM-DiT giống Flux.1
+- Thay thế CLIP + T5 bằng một text encoder Mistral Small 3.1 duy nhất
+- Hiểu theo chỉ dẫn tốt hơn thông qua hiểu văn bản dựa trên LLM
+
+### Samplers và Scheduling
+
+Samplers xác định cách mô hình đi từ nhiễu đến ảnh sạch:
+
+| Sampler | Steps | Tốc Độ | Chất Lượng | Tốt Nhất Cho |
+|---------|-------|--------|------------|--------------|
+| Euler | 20-30 | Nhanh | Tốt | Lặp nhanh |
+| Euler a | 20-30 | Nhanh | Tốt | Sáng tạo/đa dạng |
+| DPM++ 2M Karras | 20-30 | Trung bình | Xuất sắc | Mục đích chung |
+| DPM++ SDE Karras | 20-30 | Chậm hơn | Xuất sắc | Chi tiết tinh tế |
+| UniPC | 10-15 | Rất nhanh | Tốt | Ưu tiên tốc độ |
+| DDIM | 20-50 | Trung bình | Tốt | Xác định/tái tạo được |
+
+Ít bước hơn = nhanh hơn nhưng có thể chất lượng thấp hơn. Hầu hết các mô hình hiện đại hoạt động tốt ở 20-30 bước. Flux có thể tạo ra kết quả tốt chỉ với 4-8 bước với các biến thể đã distilled (Flux-Schnell).
+
+## Ứng Dụng Thực Tế
+
+### Tinh Chỉnh với LoRA
+
+**LoRA (Low-Rank Adaptation)** cho phép bạn tùy chỉnh phong cách, chủ thể hoặc khái niệm của mô hình mà không cần huấn luyện lại tất cả các tham số:
+
+- Chèn các ma trận phân rã hạng thấp có thể huấn luyện nhỏ vào các lớp attention
+- LoRA điển hình: 10-100MB so với 2-7GB cho mô hình đầy đủ
+- Huấn luyện: 500-1500 bước trên 10-50 ảnh
+- Nhiều LoRA có thể được xếp chồng với các trọng số khác nhau
+
+**Các trường hợp sử dụng LoRA phổ biến:**
+- Nhất quán nhân vật (huấn luyện trên 20+ ảnh của một người/nhân vật)
+- Chuyển phong cách (huấn luyện trên 50+ ảnh theo phong cách nghệ thuật cụ thể)
+- Hiển thị sản phẩm (huấn luyện trên ảnh sản phẩm cho tài liệu marketing)
+- Chèn khái niệm (dạy mô hình một khái niệm mới như logo hoặc yếu tố thiết kế cụ thể)
+
+```
+# Pseudocode: using LoRA with diffusers
+pipe = StableDiffusionXLPipeline.from_pretrained("stabilityai/sdxl-base-1.0")
+pipe.load_lora_weights("path/to/my-style-lora.safetensors")
+pipe.fuse_lora(lora_scale=0.8)  # 0.0-1.0 controls influence
+image = pipe("a cat in my-custom-style").images[0]
+```
+
+### ControlNet: Kiểm Soát Cấu Trúc
+
+ControlNet thêm điều kiện không gian để hướng dẫn cấu trúc ảnh trong khi giữ nguyên mô hình pre-trained:
+
+| Loại Điều Khiển | Đầu Vào | Trường Hợp Sử Dụng |
+|----------------|---------|-------------------|
+| Canny Edge | Ảnh phát hiện cạnh | Giữ nguyên đường viền/hình dạng |
+| Depth | Bản đồ độ sâu | Bố cục không gian 3D |
+| OpenPose | Bộ khung/tư thế | Kiểm soát tư thế người |
+| Segmentation | Bản đồ ngữ nghĩa | Bố cục cảnh |
+| Scribble | Phác thảo tay | Nghệ thuật concept nhanh |
+| IP-Adapter | Ảnh tham chiếu | Chuyển phong cách/chủ thể |
+| Inpainting | Ảnh có mặt nạ | Chỉnh sửa vùng cụ thể |
+
+Các ControlNet có thể được kết hợp — ví dụ: Canny để giữ cấu trúc + Depth để giữ bố cục không gian. Mỗi ControlNet có `conditioning_scale` (0.0-1.0) kiểm soát mức ảnh hưởng.
+
+<Quiz question="Bạn cần tạo một bức chân dung trong đó tư thế cơ thể của chủ thể phải khớp chính xác với ảnh tham chiếu. Loại ControlNet nào phù hợp nhất?">
+  <Option>Canny Edge — trích xuất đường viền từ ảnh tham chiếu</Option>
+  <Option>Depth — giữ nguyên bố cục không gian 3D của nhân vật</Option>
+  <Option correct>OpenPose — phát hiện và điều kiện hóa trên vị trí khung xương/khớp</Option>
+  <Option>IP-Adapter — chuyển phong cách và ngoại hình của ảnh tham chiếu</Option>
+</Quiz>
+
+### ComfyUI: Quy Trình Làm Việc Dạng Node
+
+ComfyUI là công cụ dành cho người dùng nâng cao trong tạo ảnh — một trình chỉnh sửa trực quan dạng node trong đó mỗi node là một bước xử lý:
+
+**Các node quy trình làm việc cốt lõi:**
+```
+[Load Checkpoint] → model, clip, vae
+       ↓
+[CLIP Text Encode] → positive conditioning (prompt)
+[CLIP Text Encode] → negative conditioning (negative prompt)
+       ↓
+[KSampler] ← model + positive + negative + latent_image
+       ↓
+[VAE Decode] → image
+       ↓
+[Save Image]
+```
+
+**Tại sao nên dùng ComfyUI thay vì Automatic1111:**
+- Pipeline trực quan làm cho các quy trình phức tạp trở nên minh bạch
+- Các quy trình lưu dưới dạng metadata JSON trong ảnh đã tạo (hoàn toàn có thể tái tạo)
+- Dễ dàng hơn để chuỗi các thao tác: img2img → upscale → sửa khuôn mặt → ControlNet
+- Quản lý bộ nhớ tốt hơn cho các mô hình lớn
+- Tùy chỉnh cao hơn qua 1000+ node cộng đồng
+
+**Các mẫu quy trình chính:**
+- **Img2img:** Tải ảnh → VAE Encode → Thêm nhiễu → KSampler → VAE Decode
+- **Upscaling:** Tạo ảnh cơ bản → Upscale Latent (hoặc pixel) → KSampler (denoise thấp 0.3-0.5) → VAE Decode
+- **ControlNet:** Load ControlNet → Apply ControlNet → đưa vào điều kiện KSampler
+- **LoRA:** Load LoRA → vá model + clip → tiếp tục pipeline bình thường
+
+### Prompt Engineering Cho Ảnh
+
+Các prompt ảnh hoạt động khác với prompt LLM. Các nguyên tắc chính:
+
+**Cấu trúc prompt:**
+```
+[Chủ thể], [Phương tiện/Phong cách], [Bộ điều chỉnh chất lượng], [Ánh sáng], [Máy ảnh/Bố cục]
+```
+
+Ví dụ:
+```
+a software engineer working at a standing desk, digital illustration,
+highly detailed, warm ambient lighting, wide angle shot, trending on artstation
+```
+
+**Kỹ thuật hiệu quả:**
+- **Cụ thể:** "golden retriever puppy" > "dog"
+- **Tăng cường chất lượng:** "masterpiece, best quality, highly detailed, 8k" (đặc biệt cho anime/SDXL)
+- **Negative prompts:** "blurry, low quality, deformed hands, extra fingers, watermark"
+- **Neo phong cách:** Tham chiếu các nghệ sĩ, trào lưu nghệ thuật, loại phương tiện ("oil painting", "concept art", "photograph")
+- **Cú pháp trọng số:** `(important concept:1.3)` tăng trọng số, `(minor detail:0.7)` giảm
+- **Từ khóa BREAK:** Tách các khái niệm prompt để ngăn chúng hòa trộn
+
+**Mẹo dành riêng cho từng mô hình:**
+- SD1.5/SDXL: Các prompt nặng từ khóa hoạt động tốt. Bộ tăng cường chất lượng quan trọng.
+- SD3/Flux: Các prompt ngôn ngữ tự nhiên hoạt động tốt hơn. Mô tả cảnh theo cách trò chuyện.
+- Flux xuất sắc trong hiển thị văn bản — chỉ cần đưa văn bản tự nhiên vào prompt của bạn.
+
+### Các Trường Hợp Sử Dụng Thực Tế Cho Kỹ Sư
+
+**Mockup sản phẩm:** Huấn luyện LoRA trên ảnh sản phẩm → tạo ảnh marketing trong nhiều cảnh khác nhau.
+
+**Tạo nguyên mẫu UI:** Sử dụng ControlNet với phác thảo wireframe → tạo ra các mockup UI thực tế. Hữu ích cho việc trình bày ý tưởng trước khi xây dựng.
+
+**Nội dung cho các dự án phụ:** Tạo minh họa blog, tài sản mạng xã hội, ảnh chụp màn hình ứng dụng, ảnh hero cho trang đích.
+
+**Sơ đồ kỹ thuật:** Ít đáng tin cậy hơn cho sơ đồ chính xác, nhưng tốt cho các minh họa khái niệm với tinh chỉnh img2img.
+
+## Đánh Đổi Chính
+
+### Lựa Chọn Mô Hình
+
+| Mô Hình | Ưu Điểm | Nhược Điểm | Tốt Nhất Cho |
+|---------|---------|-----------|--------------|
+| SDXL | Nhanh (13s/4 ảnh), hệ sinh thái LoRA lớn, VRAM 8GB | Hiển thị văn bản yếu, kiến trúc đang lỗi thời | Phong cách nghệ thuật, tốc độ, phần cứng cấp thấp |
+| SD3.5 | Tuân thủ prompt tốt hơn, chất lượng cải thiện | Cộng đồng nhỏ hơn, ít LoRA hơn | Cân bằng chất lượng/hệ sinh thái |
+| Flux.1 Dev | Photorealism tốt nhất, hiển thị văn bản tốt nhất, hiểu T5 | Chậm (57s/4 ảnh), VRAM 24GB, LoRA hạn chế | Photorealism, văn bản trong ảnh, phần cứng cao cấp |
+| Flux Schnell | Tạo ảnh 4-8 bước, gần như tốt như Dev | Chất lượng thấp hơn đôi chút | Cân bằng tốc độ + chất lượng |
+
+<CompareTable
+  items={["SDXL", "SD3.5", "Flux.1 Dev", "Flux Schnell"]}
+  dimensions={["Speed", "VRAM Required", "Text Rendering", "LoRA Ecosystem", "Best For"]}
+  data={[
+    ["Fast (13s/4 imgs)", "8GB", "Weak", "Huge", "Art styles, speed, low-end GPU"],
+    ["Medium", "10GB", "Good", "Growing", "Balanced quality and ecosystem"],
+    ["Slow (57s/4 imgs)", "24GB", "Best", "Limited", "Photorealism, text in images"],
+    ["Very fast (4-8 steps)", "16GB", "Good", "Limited", "Speed + quality balance"]
+  ]}
+/>
+
+### Local vs. Cloud
+
+- **Local (ComfyUI):** Toàn quyền kiểm soát, không tốn phí API, riêng tư, offline. Yêu cầu GPU (VRAM 8-24GB).
+- **Cloud APIs (Replicate, fal.ai, Together):** Không cần phần cứng, trả tiền theo ảnh, dễ tích hợp. Ít kiểm soát hơn, chi phí liên tục.
+- **Hybrid:** Tạo nguyên mẫu locally, triển khai qua API cho production.
+
+### Khi Diffusion Models Gặp Khó Khăn
+
+- Đặt văn bản chính xác (cải thiện với Flux nhưng vẫn chưa hoàn hảo)
+- Nhân vật nhất quán qua nhiều ảnh (yêu cầu LoRA hoặc IP-Adapter)
+- Quan hệ không gian chính xác ("quả bóng đỏ ở bên trái hình khối xanh")
+- Đếm chính xác số lượng đối tượng
+- Bàn tay và ngón tay (cải thiện nhiều trong các mô hình mới hơn nhưng vẫn là điểm yếu đã biết)
+
+## Tài Liệu Tham Khảo
+
+- [Lil'Log: What are Diffusion Models?](https://lilianweng.github.io/posts/2021-07-11-diffusion-models/) — Giải thích toán học tiêu chuẩn vàng
+- [Stable Diffusion Art: Beginner's Guide](https://stable-diffusion-art.com/prompt-guide/) — Prompt engineering thực tế
+- [ICLR 2026: From U-Nets to DiTs](https://iclr-blogposts.github.io/2026/blog/2026/diffusion-architecture-evolution/) — Khảo sát sự phát triển kiến trúc
+- [ComfyUI Documentation](https://docs.comfy.org/) — Tài liệu chính thức quy trình làm việc dạng node
+- [Civitai](https://civitai.com/) — Mô hình cộng đồng, LoRA, và quy trình làm việc
+- [HuggingFace Diffusers](https://huggingface.co/docs/diffusers/) — Thư viện Python để sử dụng theo chương trình
+- [Flux Architecture Explained](https://medium.com/@drmarcosv/how-does-flux-work-the-new-image-generation-ai-that-rivals-midjourney-7f81f6f354da)
+
+## Cheatsheet
+
+**Diffusion trong một câu:** Huấn luyện mạng nơ-ron dự đoán nhiễu, sau đó lặp lại khử nhiễu từ nhiễu ngẫu nhiên thành ảnh.
+
+**Pipeline Stable Diffusion:** Văn bản → CLIP encoder → embeddings → U-Net khử nhiễu latent (được hướng dẫn bởi văn bản qua cross-attention) → VAE giải mã thành pixel.
+
+**Các tham số chính:**
+- **CFG Scale:** 1-30. Cao hơn = tuân thủ prompt nhiều hơn, ít đa dạng hơn. Điểm lý tưởng: 7-12.
+- **Steps:** 20-30 cho hầu hết các sampler. Flux Schnell: 4-8.
+- **Denoise strength (img2img):** 0.0-1.0. Thấp hơn = gần với đầu vào hơn. 0.3-0.5 để tinh chỉnh, 0.7-1.0 để sáng tạo lại.
+- **LoRA weight:** 0.0-1.0. Bắt đầu ở 0.7-0.8, điều chỉnh theo đầu ra.
+- **ControlNet scale:** 0.0-1.0. 0.5-0.8 thường dùng. Cao hơn = tuân thủ cấu trúc chặt chẽ hơn.
+
+**Sự phát triển của mô hình:**
+- SD 1.5 → U-Net, CLIP, 860M params
+- SDXL → U-Net lớn hơn (2.6B), dual CLIP encoders, native 1024px
+- SD3 → MMDiT transformer, ba text encoders (CLIP + OpenCLIP + T5)
+- Flux.1 → Hybrid DiT (11.9B), rectified flow, CLIP + T5, chất lượng tốt nhất
+- Flux.2 → Same DiT, single Mistral text encoder
+
+**Công thức prompt:** `[chủ thể], [phong cách/phương tiện], [chất lượng], [ánh sáng], [máy ảnh]`
+
+**Negative prompt thiết yếu:** `blurry, low quality, deformed, extra fingers, watermark, text, cropped`
+
+**Luồng cốt lõi ComfyUI:** Load Checkpoint → CLIP Encode (positive + negative) → KSampler → VAE Decode → Save Image
+
+**Quy tắc ngón tay cái huấn luyện LoRA:** 10-50 ảnh tham chiếu, 500-1500 bước, rank 16-64, learning rate 1e-4.
+
+**Chọn nhanh ControlNet:**
+- Giữ nguyên cấu trúc → Canny Edge
+- Kiểm soát tư thế → OpenPose
+- Bố cục độ sâu/3D → Depth
+- Chuyển phong cách → IP-Adapter

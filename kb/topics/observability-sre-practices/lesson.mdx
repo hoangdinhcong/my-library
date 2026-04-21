@@ -1,0 +1,61 @@
+---
+title: "Observability & SRE Practices — Interactive Lesson"
+topic: "observability-sre-practices"
+domain: "devops"
+---
+
+## Exercise 1: The Three Pillars
+
+<Quiz question="An LLM service is responding slowly. Which observability signal tells you *where* the bottleneck is in the request chain — gateway, auth, prompt builder, or LLM call itself?">
+  <Option>Logs — search for slow entries across services</Option>
+  <Option>Metrics — check RED method dashboards for each service</Option>
+  <Option correct>Traces — a distributed trace shows span durations across the full request path</Option>
+  <Option>Alerts — burn rate alerts will point to the slow component</Option>
+</Quiz>
+
+## Exercise 2: Choosing the Right Metric Type
+
+<Quiz question="Your team wants to track the total number of LLM tokens consumed across all requests since the service started. Which Prometheus metric type should you use?">
+  <Option>Gauge — because token count can vary between requests</Option>
+  <Option correct>Counter — because total cumulative tokens only ever increases</Option>
+  <Option>Histogram — because you want to see the distribution of tokens per request</Option>
+  <Option>Summary — because you need percentile summaries</Option>
+</Quiz>
+
+## Exercise 3: Error Budget & Burn Rate
+
+<Quiz question="Your SLO is 99.9% availability over 30 days. You observe a burn rate of 14.4x sustained for 1 hour. What is the correct interpretation and action?">
+  <Option>14.4% of all users are experiencing errors — investigate capacity</Option>
+  <Option>The SLA has been violated — notify customers immediately</Option>
+  <Option correct>The entire monthly error budget will be exhausted in ~2 days — page the oncall engineer now</Option>
+  <Option>The burn rate is within acceptable range — a ticket is sufficient</Option>
+</Quiz>
+
+## Exercise 4: Incident Response Decision
+
+<Scenario
+  title="Production Incident: LLM Latency Spike"
+  context="It's 2am. Alertmanager fires: 'Chat API p99 latency > 10s for 5 minutes, burn rate 14.4x.' You are oncall. The service handles customer support for 50,000 active users. Your monitoring shows all slow requests share gen_ai.request.model=claude-sonnet-4-5."
+>
+  <Decision question="What is your first action?">
+    <Outcome value="Immediately roll back the last deployment to restore service.">
+      Risky without confirmation. A rollback won't fix a provider-side latency issue and may cause a second incident. First, identify whether this is your code or the upstream LLM provider.
+    </Outcome>
+    <Outcome value="Check Grafana traces filtered to slow spans, confirm the bottleneck is in the LLM provider span, then enable the fallback model via feature flag." correct>
+      Correct approach. Confirm root cause using traces (the gen_ai.request.model attribute is a strong signal), then mitigate by switching to a fallback model. Mitigation first, deep investigation after service is restored.
+    </Outcome>
+    <Outcome value="Open a postmortem document and begin root cause analysis before taking any action.">
+      Postmortems happen after resolution. During an active SEV1/SEV2 incident, mitigation comes first. Document as you go in an incident Slack channel.
+    </Outcome>
+    <Outcome value="Scale up the Kubernetes deployment to add more pods.">
+      Adding pods won't reduce LLM provider latency. This is a provider-side issue, not a capacity issue on your end.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5: AI Observability Strategy
+
+<TeachBack
+  concept="Why do AI services require observability beyond standard RED metrics and infrastructure monitoring?"
+  referenceAnswer="AI services have unique failure modes that RED metrics miss: (1) Model drift — quality degrades silently without error rate changes. Standard RED shows 0 errors but users get bad responses. (2) Token cost spikes — a runaway agent loop burns thousands of dollars in minutes; no error fires because the requests succeed. (3) Non-determinism — the same input can produce different outputs, making regression testing insufficient; you need production sampling with quality evaluations. (4) LLM provider health — latency from OpenAI or Anthropic looks like your service being slow unless you trace provider spans separately. (5) Agent loop detection — multi-step agents can get stuck calling the same tool repeatedly; you need iteration count metrics with hard limits. Solution: add LLM-specific metrics (token cost, cache hit ratio, quality score, agent loop iterations), use distributed tracing with gen_ai.* semantic conventions, and integrate an LLM observability platform like Langfuse or OpenLLMetry on top of your existing OTel setup."
+/>

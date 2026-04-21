@@ -1,0 +1,702 @@
+---
+title: "Vector Databases & Embedding Systems"
+domain: "ai-engineering"
+tags: [vector-database, embeddings, similarity-search, HNSW, ANN, hybrid-search, RAG-infrastructure]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://www.firecrawl.dev/blog/best-vector-databases"
+  - "https://milvus.io/ai-quick-reference/how-does-indexing-work-in-a-vector-db-ivf-hnsw-pq-etc"
+  - "https://huggingface.co/spaces/mteb/leaderboard"
+  - "https://weaviate.io/blog/hybrid-search-explained"
+  - "https://qdrant.tech/articles/vector-search-resource-optimization/"
+  - "https://huggingface.co/blog/matryoshka"
+  - "https://towardsdatascience.com/649627-2/"
+  - "https://www.pinecone.io/learn/series/faiss/hnsw/"
+  - "https://milvus.io/blog/matryoshka-embeddings-detail-at-multiple-scales.md"
+  - "https://encore.dev/articles/best-vector-databases"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "llm-fine-tuning-model-customization"
+  - "ai-agents-agentic-workflows"
+status: "draft"
+---
+
+## Overview
+
+Vector databases are purpose-built storage and retrieval systems for high-dimensional vector representations (embeddings) of data. While traditional databases index rows by keys or columns, vector databases index points in high-dimensional space and answer the question "what is most similar to this?" using approximate nearest neighbor (ANN) algorithms. They are the infrastructure layer beneath every RAG pipeline, semantic search system, recommendation engine, and multimodal AI application you will build.
+
+Understanding the embedding-to-retrieval pipeline end-to-end -- from how embedding models map semantics into geometric space, through the indexing algorithms that make billion-scale search tractable, to the production tuning that keeps p99 latency under 50ms -- is what separates an AI engineer who "uses" vector search from one who can architect, optimize, and debug it. This topic goes deep on that infrastructure layer: the math of similarity metrics, the data structures behind HNSW and IVF, the architecture differences between Pinecone and Qdrant, and the cost-optimization techniques (quantization, Matryoshka embeddings, tiered storage) that determine whether your system costs $50/month or $5,000/month.
+
+If you have built RAG pipelines before (see [RAG notes](../rag-retrieval-augmented-generation/note.md)), this topic gives you the mental model to understand *why* your retrieval quality varies, *how* to tune it, and *when* to choose one vector database over another for production workloads.
+
+<WhyPrompt
+  question="Why can't a traditional relational database handle vector similarity search efficiently?"
+  answer="Traditional databases index data by exact value (B-tree) or full-text keywords (inverted index). They have no concept of geometric proximity in high-dimensional space. A query like 'find the 10 most semantically similar documents' would require computing the distance between the query vector and every stored vector — O(n) per query. At 10M vectors, that is 10 million distance computations per search. Vector databases use ANN indexes (HNSW, IVF) that pre-structure the space during ingestion so each query only visits a tiny fraction of vectors, achieving sub-millisecond search at scale."
+/>
+
+## Core Concepts
+
+### What Embeddings Represent
+
+An embedding is a learned mapping from discrete input (text, images, audio) into a continuous vector space where geometric proximity encodes semantic similarity. Key properties:
+
+- **Dimensionality**: The number of coordinates in the vector. Common ranges: 384 (lightweight), 768 (standard), 1024-1536 (high-fidelity), 3072 (OpenAI text-embedding-3-large). Higher dimensions capture more nuance but cost more to store and search.
+- **Embedding space geometry**: Trained models organize vectors such that related concepts cluster together. "King - Man + Woman ~ Queen" is the classic demonstration, but modern embedding spaces encode far richer relationships.
+- **Dense vs. sparse**: Dense embeddings (from neural models) have non-zero values in most dimensions. Sparse embeddings (BM25, SPLADE) have mostly zeros, representing term weights. Production systems increasingly combine both.
+
+### Similarity Metrics
+
+How you measure "closeness" between vectors matters. The choice is not just mathematical preference -- it affects index structure, query speed, and result quality.
+
+| Metric | Formula | Range | Best For | Notes |
+|--------|---------|-------|----------|-------|
+| **Cosine similarity** | `cos(a,b) = (a . b) / (\|a\| \|b\|)` | [-1, 1] | Text embeddings | Direction-only, ignores magnitude. Most common for NLP. |
+| **Dot product** | `a . b = sum(a_i * b_i)` | (-inf, +inf) | Normalized embeddings, MIPS | Equivalent to cosine when vectors are unit-normalized. Faster to compute. |
+| **Euclidean (L2)** | `sqrt(sum((a_i - b_i)^2))` | [0, +inf) | Image embeddings, clustering | Sensitive to magnitude. Lower = more similar. |
+| **Manhattan (L1)** | `sum(\|a_i - b_i\|)` | [0, +inf) | High-dimensional sparse data | More robust to outliers than L2 in high dimensions. |
+
+**Practical rule**: If your embedding model normalizes output vectors (most text models do), cosine similarity and dot product are equivalent -- use dot product because it is faster (one less division). If vectors are not normalized (some image models), use cosine.
+
+<Quiz question="You are building a text search system. Your embedding model outputs unit-normalized vectors. Which similarity metric gives the best performance with no quality loss?">
+  <Option>Euclidean (L2) distance — measures spatial separation between vector endpoints</Option>
+  <Option correct>Dot product — equivalent to cosine similarity for normalized vectors, with one fewer division</Option>
+  <Option>Manhattan (L1) distance — more robust to outliers in high dimensions</Option>
+  <Option>Cosine similarity — always the safest choice regardless of normalization</Option>
+</Quiz>
+
+### The Embedding Pipeline
+
+The end-to-end architecture from raw data to queryable index:
+
+```
+Raw Data -> Chunking -> Embedding Model -> Vectors -> Indexing -> Vector DB
+                                                                    |
+User Query -> Embedding Model -> Query Vector -> ANN Search -> Top-K Results
+                                                                    |
+                                                            -> Reranking (optional)
+                                                            -> LLM Generation
+```
+
+Each stage has tunable parameters that compound:
+1. **Chunking**: Size (256-1024 tokens), overlap (10-20%), strategy (semantic, recursive, sentence-level)
+2. **Embedding**: Model choice, dimension, instruction prefix
+3. **Indexing**: Algorithm (HNSW, IVF), parameters (M, ef_construction)
+4. **Querying**: ef_search, top-k, metadata filters, reranking
+
+<Diagram
+  title="Embedding Pipeline: Raw Data to Search Results"
+  steps={[
+    "Raw Data (documents, images, audio)",
+    "Chunking Service — split into 256-1024 token segments with overlap",
+    "Embedding Model — encode each chunk to a dense vector",
+    "Vector Index — HNSW/IVF builds navigable graph or cluster structure",
+    "Vector Database — stores vectors + metadata payload",
+    "Query Embedding — encode user query with the same model",
+    "ANN Search — traverse index to find top-K similar vectors",
+    "Reranker (optional) — cross-encoder rescores top candidates",
+    "LLM Generation — augment prompt with retrieved context"
+  ]}
+/>
+
+## Embedding Models
+
+### Model Comparison (March 2026 MTEB Benchmarks)
+
+| Model | Provider | Dimensions | MTEB Score | Max Tokens | Price (per 1M tokens) | Notes |
+|-------|----------|-----------|------------|------------|----------------------|-------|
+| NV-Embed-v2 | NVIDIA | 4096 | 69.3 | 32K | Self-hosted | SOTA, fine-tuned from Llama-3.1-8B |
+| Cohere embed-v4 | Cohere | 1024 | 65.2 | 512 | $0.10 | Best commercial API, Matryoshka support |
+| text-embedding-3-large | OpenAI | 3072 | 64.6 | 8191 | $0.13 | Matryoshka (truncate to 256-3072), most popular |
+| text-embedding-3-small | OpenAI | 1536 | 62.3 | 8191 | $0.02 | Best cost/performance ratio for most use cases |
+| Voyage AI voyage-3-large | Voyage AI | 1024 | 64.8 | 32K | $0.18 | Excellent for long documents, code |
+| BGE-M3 | BAAI | 1024 | 63.0 | 8192 | Free (self-hosted) | Best open-source, 100+ languages, dense+sparse |
+| Nomic-embed-text-v1.5 | Nomic | 768 | 62.3 | 8192 | Free (self-hosted) | Matryoshka support, Apache 2.0 |
+| Jina-embeddings-v3 | Jina | 1024 | 63.5 | 8192 | $0.02 | Task-specific LoRA adapters, multilingual |
+| GTE-Qwen2-7B | Alibaba | 3584 | 65.4 | 128K | Free (self-hosted) | Ultra-long context, excellent multilingual |
+
+**Selection framework**:
+- **Quick start / prototype**: OpenAI text-embedding-3-small ($0.02/1M tokens, solid quality)
+- **Production at scale**: Cohere embed-v4 or Voyage-3-large (quality + reasonable cost)
+- **Self-hosted / privacy**: BGE-M3 (free, multilingual, dense+sparse in one model)
+- **Maximum quality**: NV-Embed-v2 (requires GPU infrastructure)
+- **Long documents**: GTE-Qwen2-7B (128K context) or Voyage-3-large (32K)
+
+**Critical warning**: Always evaluate on YOUR data. MTEB is a general benchmark. Run MRR@10 and NDCG@10 on a test set from your domain before committing.
+
+## How It Works: Vector Indexing Algorithms
+
+The core challenge: given a query vector, find the k most similar vectors among millions or billions. Brute-force (compare against every vector) is O(n) and exact, but impractical at scale. ANN algorithms trade a small amount of accuracy (recall) for dramatic speed improvements.
+
+### Flat / Brute-Force (Exact Search)
+
+- **How**: Compare query against every vector using chosen similarity metric.
+- **Complexity**: O(n * d) where n = total vectors, d = dimensions
+- **Recall**: 100% (exact)
+- **When to use**: &lt; 50K vectors, accuracy-critical applications, ground truth for benchmarking
+- **Example**: FAISS IndexFlatL2, pgvector without an index
+
+### IVF (Inverted File Index)
+
+- **How**: Pre-clusters vectors into `nlist` groups using k-means. At query time, identifies the `nprobe` nearest cluster centroids and only searches vectors within those clusters.
+- **Build time**: O(n * k * d * iterations) for k-means
+- **Query time**: O(nprobe * cluster_size * d)
+- **Key parameters**:
+  - `nlist`: Number of clusters (typical: sqrt(n) to 4*sqrt(n))
+  - `nprobe`: Clusters to search at query time (trade-off: more = better recall, slower)
+- **Recall**: 85-99% depending on nprobe
+- **When to use**: Large static datasets, batch workloads, memory-constrained environments
+- **Weakness**: Poor with frequent updates (requires re-clustering), cold-start with empty clusters
+
+### HNSW (Hierarchical Navigable Small World)
+
+The most widely deployed ANN algorithm in production vector databases (used by Qdrant, Weaviate, pgvector, Milvus, Pinecone internally).
+
+- **How**: Builds a multi-layer graph. Each layer is a navigable small-world graph where nodes connect to their approximate nearest neighbors. Top layers are sparse (long-range links for fast navigation), bottom layers are dense (fine-grained connections for precision). Search starts at the top layer, greedily descending to find the entry point for the next layer, until reaching layer 0.
+
+```
+Layer 3:  A -------- D                    (sparse, long jumps)
+Layer 2:  A --- C -- D --- F              (medium density)
+Layer 1:  A - B - C - D - E - F - G       (denser)
+Layer 0:  A B C D E F G H I J K L M N     (all nodes, densest)
+```
+
+- **Key parameters**:
+  - `M`: Max connections per node (4-64, default 16). Higher = better recall + more memory. Memory per vector ~ 4 * M * d bytes.
+  - `ef_construction`: Search breadth during build (100-500, default 200). Higher = better graph quality + slower build.
+  - `ef_search`: Search breadth at query time (>= k, typical 64-512). The primary latency/recall knob.
+- **Performance**: ~95% recall@10 in 1-2ms on SIFT1M (1M 128-dim vectors) on CPU
+- **Memory**: High. Each vector stores M bidirectional links per layer. For 1M vectors at 768-dim float32: ~3GB for vectors + ~0.5GB for graph.
+- **When to use**: Real-time applications, dynamic datasets (supports online insertion), most production use cases
+- **Weakness**: Memory-intensive, index build is slow for billions of vectors
+
+**Production tuning guide for HNSW**:
+
+| Scenario | M | ef_construction | ef_search | Notes |
+|----------|---|-----------------|-----------|-------|
+| Low latency, acceptable recall (~90%) | 16 | 128 | 64 | Default starting point |
+| High recall (>95%), moderate latency | 32 | 256 | 256 | Most production RAG systems |
+| Maximum recall (>99%) | 48-64 | 512 | 512+ | Accuracy-critical, accept 5-10ms latency |
+| Memory-constrained | 8-12 | 100 | 128 | Pair with quantization |
+
+### PQ (Product Quantization)
+
+- **How**: Splits each d-dimensional vector into m subvectors, then clusters each subspace independently into 256 centroids (8-bit codebook). Original vector compressed to m bytes.
+- **Compression**: A 768-dim float32 vector (3072 bytes) compressed to e.g. 96 bytes (m=96) = **32x reduction**
+- **Recall**: Lower than HNSW/IVF alone; typically used as a second stage (IVF-PQ, HNSW-PQ)
+- **When to use**: Billion-scale datasets where memory is the bottleneck
+- **Common combos**: IVF-PQ (cluster + compress), HNSW-PQ (graph + compress)
+
+### ScaNN (Google)
+
+- **How**: Uses anisotropic vector quantization -- instead of minimizing overall quantization error, it minimizes error specifically in the direction that matters for inner product search. Combines with IVF for partitioning.
+- **Performance**: Matches or exceeds HNSW on inner product benchmarks, particularly at high recall targets
+- **When to use**: Google Cloud deployments, inner product / MIPS workloads
+- **Availability**: Open-source (google/scann), integrated in Vertex AI
+
+### DiskANN (Microsoft)
+
+- **How**: Builds a Vamana graph (variant of HNSW) with PQ-compressed vectors in memory and full-precision vectors on SSD. Search uses in-memory PQ for candidate generation, then fetches exact vectors from SSD for reranking.
+- **Scale**: Designed for billion-scale datasets on commodity SSDs
+- **Performance**: Achieves 95%+ recall with 5-10ms latency on billion-vector datasets using &lt;64GB RAM
+- **When to use**: Datasets too large for memory, cost-sensitive billion-scale deployments
+- **Availability**: Open-source (microsoft/DiskANN), used in Azure AI Search, Milvus (as DiskANN index type)
+
+### Algorithm Selection Guide
+
+```
+Vectors < 100K?          --> Flat (exact search)
+Vectors < 10M, in-memory --> HNSW (best latency + recall)
+Vectors 10M-100M         --> HNSW + scalar/binary quantization
+Vectors 100M-1B          --> IVF-PQ or HNSW-PQ
+Vectors > 1B             --> DiskANN or IVF-PQ on disk
+Static, batch workloads  --> IVF (faster build, lower memory)
+Streaming inserts         --> HNSW (supports online insertion)
+```
+
+## Vector Database Comparison
+
+### Architecture Overview
+
+| Database | Type | Language | Index Types | Hosting | Open Source | Pricing Model |
+|----------|------|----------|-------------|---------|-------------|---------------|
+| **Pinecone** | Managed cloud | C++ | Proprietary (HNSW-based) | Cloud only | No (serverless pods) | Pay-per-query + storage ($0.04/1M reads) |
+| **Qdrant** | Dedicated vector DB | Rust | HNSW, scalar/binary quant | Self-hosted + cloud | Yes (Apache 2.0) | Free self-hosted, cloud from $25/mo |
+| **Weaviate** | Dedicated vector DB | Go | HNSW, flat, dynamic | Self-hosted + cloud | Yes (BSD-3) | Free self-hosted, cloud from $25/mo |
+| **Milvus** | Dedicated vector DB | Go/C++ | IVF, HNSW, DiskANN, GPU | Self-hosted + Zilliz Cloud | Yes (Apache 2.0) | Free self-hosted, Zilliz from $0.08/CU-hr |
+| **Chroma** | Embedded / client-server | Rust (2025 rewrite) | HNSW | Embedded + cloud | Yes (Apache 2.0) | Free embedded, cloud in beta |
+| **pgvector** | Postgres extension | C | IVF, HNSW | Any Postgres host | Yes (PostgreSQL) | Free (Postgres hosting costs) |
+| **LanceDB** | Embedded, disk-native | Rust | IVF-PQ, DiskANN | Embedded + cloud | Yes (Apache 2.0) | Free embedded, cloud from usage-based |
+
+### Detailed Comparison
+
+**Pinecone** -- Best for teams that want zero-ops vector search.
+- Serverless architecture (2024): pay only for reads/writes/storage, no provisioned pods
+- Integrated sparse-dense hybrid search
+- Automatic scaling, replication, backup
+- Limitation: no self-hosting, limited index configuration, vendor lock-in
+- Best for: Startups, teams without infra engineers, moderate scale (&lt;100M vectors)
+
+**Qdrant** -- Best balance of performance, features, and operability.
+- ACORN algorithm (2025): filtered HNSW that maintains recall even with tight filters (&lt;1% selectivity)
+- Named vectors: store multiple vector types per point (e.g., title_vector, content_vector)
+- Scalar quantization (int8), binary quantization, product quantization built-in
+- Snapshot-based backup, distributed mode with sharding + replication
+- gRPC and REST APIs
+- Best for: Production RAG systems, teams comfortable with self-hosting
+
+**Weaviate** -- Best native hybrid search implementation.
+- BlockMax WAND + Relative Score Fusion for hybrid search (most mature native implementation)
+- Built-in vectorization modules (OpenAI, Cohere, Hugging Face)
+- Multi-tenancy with tenant-level isolation
+- GraphQL query API
+- Limitation: Higher memory consumption at very large scale (>50M vectors)
+- Best for: Hybrid search workloads, multi-tenant SaaS applications
+
+**Milvus / Zilliz Cloud** -- Best for billion-scale deployments.
+- Most index type support (IVF, HNSW, DiskANN, GPU-IVF, ScaNN)
+- Milvus 2.5: native full-text search with Sparse-BM25 (6ms vs Elasticsearch 200ms on 1M vectors)
+- Separation of storage and compute
+- GPU-accelerated indexing and search
+- Limitation: Complex to operate self-hosted, heavier resource requirements
+- Best for: Large-scale production, teams with infra expertise, billion-vector workloads
+
+**Chroma** -- Best for prototyping and small-scale embedded use.
+- Simplest API (4 functions: add, query, update, delete)
+- 2025 Rust rewrite: 4x faster than Python version
+- Runs in-process (embedded) or client-server
+- Limitation: Not yet battle-tested at scale, limited production features
+- Best for: Prototypes, local development, small datasets (&lt;1M vectors)
+
+**pgvector** -- Best for PostgreSQL shops that want vector search without new infra.
+- HNSW and IVF index types
+- Full SQL integration (JOIN vectors with relational data, ACID transactions)
+- pgvector 0.8.0 (2025): iterative scans, dramatically improved query planner
+- Limitation: Single-node performance ceiling, no distributed mode, HNSW build locks table
+- Performance: Adequate for &lt;5M vectors, competitive with dedicated DBs at small scale
+- Best for: Existing Postgres apps adding semantic search, small-medium scale
+
+**LanceDB** -- Best for embedded, disk-native, multimodal workloads.
+- Lance columnar format: stores vectors + raw data (images, audio) together
+- Zero-copy, memory-mapped, versioned datasets
+- IVF-PQ and DiskANN indexes for large-than-memory datasets
+- $30M Series A (June 2025): active development, growing ecosystem
+- Best for: ML pipelines, multimodal data, larger-than-memory datasets, edge/local deployment
+
+### Decision Matrix
+
+```
+Already using Postgres?      --> pgvector (simplest path)
+Prototype / small scale?     --> Chroma or LanceDB
+Zero-ops, managed?           --> Pinecone
+Production RAG, self-hosted? --> Qdrant
+Hybrid search is core?       --> Weaviate
+Billion-scale?               --> Milvus / Zilliz Cloud
+Multimodal + disk-native?    --> LanceDB
+```
+
+<CompareTable
+  items={["Pinecone", "Qdrant", "Weaviate", "Milvus", "pgvector"]}
+  dimensions={["Open Source", "Self-Hosted", "Hybrid Search", "Max Scale", "Best For"]}
+  data={[
+    ["No", "Cloud only", "Integrated (sparse-dense)", "~100M vectors", "Zero-ops, no infra team"],
+    ["Yes (Apache 2.0)", "Yes + Cloud", "ACORN filtered HNSW", ">1B (distributed)", "Production RAG, self-hosted"],
+    ["Yes (BSD-3)", "Yes + Cloud", "BlockMax WAND + RSF", "~50M vectors", "Multi-tenant, hybrid search"],
+    ["Yes (Apache 2.0)", "Yes + Zilliz Cloud", "Sparse-BM25 native", "Billions (GPU support)", "Billion-scale, GPU acceleration"],
+    ["Yes (PostgreSQL)", "Any Postgres host", "Limited (manual)", "<5M vectors", "Existing Postgres apps"]
+  ]}
+/>
+
+## Hybrid Search: Dense + Sparse
+
+Pure dense vector search misses exact keyword matches. Pure keyword search misses semantic meaning. Hybrid search combines both for higher recall, especially in production RAG systems.
+
+### Architecture
+
+```
+Query: "HNSW algorithm time complexity"
+    |
+    +--> Dense encoder --> query_vector --> ANN search --> dense_results
+    |
+    +--> Sparse encoder (BM25/SPLADE) --> sparse_vector --> sparse search --> sparse_results
+    |
+    +--> Fusion (RRF / weighted sum) --> merged_results --> Reranker --> final_results
+```
+
+### Sparse Retrieval Methods
+
+**BM25** -- The baseline. Term frequency * inverse document frequency with length normalization. No ML required, excellent for exact term matching, technical jargon, proper nouns.
+
+**SPLADE** -- Learned sparse model. A transformer generates sparse vectors where non-zero dimensions correspond to vocabulary terms. Handles vocabulary mismatch (synonyms, paraphrases) unlike BM25. Requires GPU at index time but produces sparse vectors that are fast to search.
+
+**ColBERT** -- Late interaction model. Instead of compressing a document into one vector, ColBERT keeps per-token embeddings and computes similarity via MaxSim (max similarity between each query token and all document tokens). ColBERT v2 uses residual compression to reduce storage by 6-10x. Best as a reranker over initial retrieval results rather than first-stage retrieval.
+
+### Fusion Methods
+
+**Reciprocal Rank Fusion (RRF)**:
+```
+RRF_score(doc) = sum( 1 / (k + rank_i(doc)) ) for each result list i
+```
+Where k is typically 60. Simple, parameter-free (beyond k), robust. Does not require score normalization across lists.
+
+**Relative Score Fusion (RSF)**: Normalizes scores from each list to [0,1] using min-max scaling, then combines with weights. More tunable than RRF, used by Weaviate's BlockMax WAND implementation.
+
+**Weighted Sum**: `alpha * dense_score + (1 - alpha) * sparse_score`. Requires score normalization. alpha=0.7 (favoring dense) is a common starting point for general text.
+
+### Production Hybrid Search Pattern
+
+```python
+# Qdrant hybrid search example
+from qdrant_client import QdrantClient, models
+
+client = QdrantClient(url="http://localhost:6333")
+
+results = client.query_points(
+    collection_name="documents",
+    prefetch=[
+        models.Prefetch(
+            query=dense_vector,       # Dense search
+            using="dense",
+            limit=100,
+        ),
+        models.Prefetch(
+            query=sparse_vector,      # Sparse search
+            using="sparse",
+            limit=100,
+        ),
+    ],
+    query=models.FusionQuery(         # RRF fusion
+        fusion=models.Fusion.RRF
+    ),
+    limit=20,
+)
+```
+
+## Metadata Filtering
+
+Most real queries include filters: "find similar documents **from this tenant** **in the last 30 days**." How filtering interacts with ANN search is a critical production concern.
+
+### Pre-filter vs. Post-filter
+
+| Strategy | How | Pros | Cons |
+|----------|-----|------|------|
+| **Pre-filter** | Filter first, then ANN on remaining vectors | Accurate count, respects top-k | Slow if filter is broad, may not use ANN index efficiently |
+| **Post-filter** | ANN first, then filter results | Fast, uses index optimally | May return fewer than k results if filter is selective |
+| **Integrated** (ACORN) | Filter-aware graph traversal | Best of both worlds | Complex implementation, Qdrant-specific (2025) |
+
+**Qdrant's ACORN** (2025): Modifies HNSW traversal to be filter-aware. Maintains recall even when the filter passes &lt;1% of data. This is a significant advancement -- previously, highly selective filters degraded HNSW recall dramatically.
+
+**Namespace strategies**:
+- **Tenant-per-collection**: Full isolation, easy deletion, but more resource overhead
+- **Tenant-as-metadata-filter**: Shared collection, filter by tenant_id. Simpler, but noisy neighbor risk
+- **Partitioned namespaces** (Pinecone): Dedicated partitions per namespace within a single index
+
+## Multimodal Embeddings
+
+### CLIP (OpenAI, 2021)
+
+Contrastive Language-Image Pre-training. Jointly trains an image encoder and text encoder so that matching image-text pairs have similar embeddings. Enables:
+- Text-to-image search ("a sunset over mountains")
+- Image-to-image similarity
+- Zero-shot image classification
+
+Dimensions: 512 (ViT-B/32) to 768 (ViT-L/14). Open-source, widely adopted.
+
+### ImageBind (Meta, 2023)
+
+Extends CLIP to 6 modalities: text, image, audio, depth, thermal, IMU (motion). Uses images as the anchor modality -- all other modalities are aligned to the image embedding space. Enables cross-modal retrieval (e.g., find images matching an audio clip) without explicit paired training data.
+
+### 2025-2026 State of the Art
+
+- **Omni-Embed**: Instruction-tuned multimodal embeddings. Instead of fixed vectors, generates embeddings conditional on both content AND instruction. "Embed this image for product similarity" vs "Embed this image for aesthetic similarity" produce different vectors from the same image.
+- **Cohere embed-v4**: Supports text + image in a single model with 65.2 MTEB.
+- **Nomic embed-vision**: Open-source text-image embedding model, Apache 2.0.
+
+### Vector DB Support for Multimodal
+
+- **Weaviate**: Built-in multi2vec modules (CLIP, BIND) that vectorize at import time
+- **Qdrant**: Named vectors allow storing text_vector and image_vector per point
+- **Milvus**: Dynamic schema supports multiple vector fields per entity
+- **Pinecone**: Single vector per record, multimodal via pre-computed embeddings
+
+## Cost Optimization
+
+Vector search costs scale with three factors: **storage** (how much memory/disk), **compute** (CPU/GPU for indexing and queries), and **API calls** (embedding model costs). Here are the key optimization levers.
+
+### Quantization
+
+Reduces vector precision to shrink memory and speed up distance computation.
+
+| Method | Precision | Memory Reduction | Recall Impact | When to Use |
+|--------|-----------|-----------------|---------------|-------------|
+| **Float32** (baseline) | 32-bit | 1x | 100% | Small datasets, ground truth |
+| **Float16** | 16-bit | 2x | ~99.9% | Almost always a free win |
+| **Scalar (int8)** | 8-bit | 4x | ~99% | Production default for most workloads |
+| **Binary** | 1-bit | 32x | ~90-95% | Candidate generation + reranking |
+| **Product (PQ)** | Variable | 10-50x | 90-97% | Billion-scale, memory-critical |
+
+**Two-stage pattern**: Binary quantization for fast candidate generation (32x memory savings), then rescore top candidates with full-precision vectors. Qdrant supports this natively.
+
+<WhyPrompt
+  question="Why does binary quantization still achieve high end-to-end recall (90-95%) even though each vector is compressed from 32 bits to 1 bit per dimension?"
+  answer="Binary quantization is used only for the first-stage candidate generation, not final scoring. You retrieve a large oversampled candidate set (e.g., top-200) using the compressed binary vectors, then rescore just those 200 candidates using the original full-precision float32 vectors. The binary vectors are good enough to surface the rough neighborhood of the true nearest neighbors. The rescoring step then produces accurate final rankings. This 'funnel search' pattern exploits the fact that binary vectors are 32x smaller and SIMD-parallel to compare, making the first stage extremely fast, while the expensive full-precision pass only runs on a tiny fraction of the corpus."
+/>
+
+<Quiz question="You have 10M float32 vectors at 768 dimensions. You apply Matryoshka truncation to 256 dims, then int8 scalar quantization. What is the approximate total memory reduction factor?">
+  <Option>4x — only the quantization step reduces memory meaningfully</Option>
+  <Option>8x — truncation and quantization each contribute roughly equally</Option>
+  <Option correct>12x — 3x from truncation (768 to 256 dims) times 4x from int8 (float32 to int8)</Option>
+  <Option>48x — combining all optimization techniques simultaneously</Option>
+</Quiz>
+
+### Matryoshka Embeddings (Dimensionality Reduction)
+
+Models trained with Matryoshka Representation Learning (MRL) front-load semantic information into earlier dimensions. You can truncate vectors without catastrophic quality loss:
+
+| Model | Full Dims | Truncated To | MTEB Delta | Memory Saving |
+|-------|-----------|-------------|------------|---------------|
+| text-embedding-3-large | 3072 | 1024 | -1.5% | 3x |
+| text-embedding-3-large | 3072 | 256 | -5.1% | 12x |
+| Cohere embed-v4 | 1024 | 512 | -1.2% | 2x |
+| Nomic-embed-text-v1.5 | 768 | 256 | -2.8% | 3x |
+
+**Funnel search**: Use truncated vectors (e.g., 256-dim) for initial candidate generation, then rerank top 100 candidates using full-dimension vectors. Achieves near-full-precision recall with dramatically lower memory.
+
+**Combining MRL + quantization**: Truncate 3072 -> 256 dimensions (12x), then binary quantize (32x) = **384x total memory reduction** with roughly 90% of original recall. A 10M vector dataset goes from ~115GB to ~300MB.
+
+### Tiered Storage
+
+- **Hot tier**: In-memory HNSW for frequently accessed collections
+- **Warm tier**: Memory-mapped files (mmap) -- vectors on SSD, OS page cache handles hot vectors
+- **Cold tier**: Object storage (S3) with on-demand loading
+
+Qdrant and Milvus support mmap natively. LanceDB is designed from the ground up for disk-native operation.
+
+### Embedding API Cost Reduction
+
+- **Batch embedding calls** (avoid per-document API calls)
+- **Cache embeddings** for repeated queries (semantic cache layer)
+- **Use smaller models** for prototype, upgrade for production
+- **Self-host** BGE-M3 or Nomic for high-volume workloads (eliminates per-token cost)
+
+## Practical Applications
+
+### Production Embedding Pipeline Architecture
+
+```
+                   +-------------------+
+                   |  Document Store   |
+                   |  (S3/GCS/DB)      |
+                   +--------+----------+
+                            |
+                   +--------v----------+
+                   |  Chunking Service  |
+                   |  (semantic/recursive)|
+                   +--------+----------+
+                            |
+                   +--------v----------+
+                   |  Embedding Service |
+                   |  (batch, async)    |
+                   +--------+----------+
+                            |
+                   +--------v----------+
+                   |  Vector Database   |
+                   |  (Qdrant/Milvus)   |
+                   +--------+----------+
+                            |
+            +---------------+---------------+
+            |                               |
+   +--------v----------+          +--------v----------+
+   |  Query Service     |          |  Index Management  |
+   |  (hybrid search)   |          |  (HNSW tuning)     |
+   +-------------------+          +-------------------+
+```
+
+### Example: Production RAG with Qdrant
+
+```python
+from qdrant_client import QdrantClient, models
+from openai import OpenAI
+
+# Initialize
+qdrant = QdrantClient(url="http://qdrant:6333")
+openai_client = OpenAI()
+
+# Create collection with quantization
+qdrant.create_collection(
+    collection_name="documents",
+    vectors_config={
+        "dense": models.VectorParams(
+            size=1536,
+            distance=models.Distance.COSINE,
+            on_disk=True,  # mmap for memory efficiency
+        ),
+    },
+    sparse_vectors_config={
+        "sparse": models.SparseVectorParams(),
+    },
+    quantization_config=models.ScalarQuantization(
+        scalar=models.ScalarQuantizationConfig(
+            type=models.ScalarType.INT8,
+            quantile=0.99,
+            always_ram=True,  # Keep quantized vectors in RAM
+        ),
+    ),
+    hnsw_config=models.HnswConfigDiff(
+        m=32,
+        ef_construct=256,
+    ),
+)
+
+# Index documents
+def index_document(doc_id, text, metadata):
+    embedding = openai_client.embeddings.create(
+        model="text-embedding-3-small",
+        input=text,
+    ).data[0].embedding
+
+    qdrant.upsert(
+        collection_name="documents",
+        points=[models.PointStruct(
+            id=doc_id,
+            vector={"dense": embedding},
+            payload=metadata,  # {"tenant_id": "acme", "created_at": "2026-01-15", ...}
+        )],
+    )
+
+# Query with filtering
+def search(query, tenant_id, top_k=10):
+    query_vec = openai_client.embeddings.create(
+        model="text-embedding-3-small",
+        input=query,
+    ).data[0].embedding
+
+    return qdrant.query_points(
+        collection_name="documents",
+        query=query_vec,
+        using="dense",
+        query_filter=models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="tenant_id",
+                    match=models.MatchValue(value=tenant_id),
+                ),
+            ],
+        ),
+        limit=top_k,
+        search_params=models.SearchParams(
+            hnsw_ef=128,           # Query-time recall tuning
+            quantization=models.QuantizationSearchParams(
+                rescore=True,       # Rescore top candidates with full vectors
+                oversampling=2.0,   # Fetch 2x candidates before rescoring
+            ),
+        ),
+    )
+```
+
+### Monitoring Metrics
+
+| Metric | Target | Why |
+|--------|--------|-----|
+| p50 latency | &lt;10ms | User-facing queries |
+| p99 latency | &lt;50ms | Tail latency SLA |
+| Recall@10 | >95% | Quality threshold for RAG |
+| Index build time | Hours, not days | Deployment velocity |
+| Memory per vector | Track trend | Cost forecasting |
+| QPS per node | >1000 | Capacity planning |
+
+## Key Trade-offs
+
+### Managed vs. Self-Hosted
+
+| Factor | Managed (Pinecone, Zilliz) | Self-Hosted (Qdrant, Milvus) |
+|--------|---------------------------|------------------------------|
+| Setup time | Minutes | Hours to days |
+| Operational burden | Zero | Significant (monitoring, scaling, backup) |
+| Cost at small scale | Lower | Higher (minimum infra) |
+| Cost at large scale | Higher (margin) | Lower (raw compute) |
+| Data sovereignty | Cloud provider region | Full control |
+| Customization | Limited | Full index/config control |
+| Vendor lock-in | High | Low |
+
+### Dedicated Vector DB vs. Postgres + pgvector
+
+**Use pgvector when**: You already run Postgres, have &lt;5M vectors, need ACID transactions with vector data, want simple JOINs between vectors and relational data.
+
+**Use a dedicated vector DB when**: You need >10M vectors, require sub-10ms p99 latency, need advanced features (hybrid search, multi-tenancy, quantization), or expect rapid scale growth.
+
+### Embedding Model: API vs. Self-Hosted
+
+- **API** (OpenAI, Cohere): Fast to start, consistent quality, per-token cost. At 100M embeddings/month, cost becomes significant (~$2000/month with text-embedding-3-small).
+- **Self-hosted** (BGE-M3, Nomic): Zero marginal cost after GPU investment. A single A10G ($0.75/hr on AWS) can serve ~500 embeddings/sec. Break-even at ~50M embeddings/month.
+
+## Common Pitfalls
+
+1. **Embedding model lock-in**: Changing models means re-embedding your entire corpus. Design for this: store raw text alongside vectors, version your embedding model.
+2. **Stale embeddings**: Source documents change but embeddings are not updated. Implement a change-detection pipeline (hash source content, re-embed on change).
+3. **Dimension mismatch**: Querying with a different model than indexing. Always embed queries with the same model and parameters used for indexing.
+4. **Over-reliance on similarity scores**: Cosine similarity 0.85 does not mean 85% relevant. Scores are relative within a model, not absolute. Always rerank and validate.
+5. **Ignoring metadata filtering performance**: Filters that pass &lt;1% of data can degrade HNSW recall to &lt;50% without filter-aware algorithms (ACORN).
+6. **Skipping quantization**: Running float32 in production when int8 quantization gives 4x memory savings with ~1% recall loss.
+7. **Wrong chunking size**: Too large = diluted embeddings, too small = lost context. Benchmark chunking strategies on your data.
+8. **No evaluation pipeline**: Deploying without measuring recall, MRR, or NDCG. Set up ground-truth test sets and automated retrieval quality checks.
+9. **Single point of failure**: Running a single-node vector DB without replication in production.
+10. **Premature optimization**: Starting with a complex distributed setup when pgvector with 500K vectors would suffice.
+
+## Further Reading
+
+- [Pinecone Learning Center: HNSW](https://www.pinecone.io/learn/series/faiss/hnsw/) -- Best visual explanation of the HNSW algorithm
+- [Qdrant Resource Optimization Guide](https://qdrant.tech/articles/vector-search-resource-optimization/) -- Production tuning for Qdrant
+- [Weaviate Hybrid Search Explained](https://weaviate.io/blog/hybrid-search-explained) -- Deep dive on fusion methods
+- [MTEB Leaderboard](https://huggingface.co/spaces/mteb/leaderboard) -- Current embedding model benchmarks
+- [Matryoshka Representation Learning](https://huggingface.co/blog/matryoshka) -- HuggingFace guide to MRL
+- [Milvus Documentation](https://milvus.io/docs) -- Best technical docs on index types
+- [DiskANN Paper](https://proceedings.neurips.cc/paper/2019/file/09853c7fb1d3f8ee67a61b6bf4a7f8e6-Paper.pdf) -- Microsoft's billion-scale algorithm
+- [The Data Quarry: Vector DB Series](https://thedataquarry.com/blog/vector-db-1/) -- Excellent independent comparison
+- [Scaling Vector Search (TDS)](https://towardsdatascience.com/649627-2/) -- Quantization + Matryoshka cost reduction
+
+## Cheatsheet
+
+**Similarity Metrics**:
+- Cosine similarity: direction-based, use for text embeddings (most models normalize)
+- Dot product: fastest, equivalent to cosine when vectors are normalized
+- Euclidean (L2): magnitude-sensitive, use for image embeddings
+
+**Index Selection**:
+- &lt;100K vectors: Flat (exact)
+- &lt;10M, real-time: HNSW (M=32, ef_construction=256)
+- 10M-1B: HNSW + quantization or IVF-PQ
+- >1B: DiskANN
+
+**HNSW Tuning** (the three knobs):
+- `M`: graph connectivity (16=default, 32=production, 48+=max recall)
+- `ef_construction`: build quality (200=default, 256-512=production)
+- `ef_search`: query recall/latency trade-off (tune at query time, start at 128)
+
+**Database Quick Pick**:
+- Already have Postgres? pgvector
+- Zero-ops? Pinecone
+- Production self-hosted? Qdrant
+- Billion-scale? Milvus
+- Hybrid search core? Weaviate
+- Prototype? Chroma
+
+**Cost Optimization Stack** (cumulative):
+1. Matryoshka truncation: 3072 -> 256 dims = 12x savings
+2. Scalar quantization: float32 -> int8 = 4x savings
+3. Mmap / disk storage: move cold data off RAM
+4. Self-host embeddings: eliminate per-token API costs at scale
+
+**Hybrid Search Formula**:
+- RRF: `score = sum(1/(k + rank_i))` where k=60
+- Weight tuning: start alpha=0.7 dense / 0.3 sparse, adjust per domain
+
+**Embedding Model Quick Pick**:
+- Cheapest good: text-embedding-3-small ($0.02/1M tokens)
+- Best commercial: Cohere embed-v4 or Voyage-3-large
+- Best open-source: BGE-M3 (free, multilingual, dense+sparse)
+
+**Memory Estimation** (float32, HNSW M=16):
+- 1M vectors x 768 dims = ~3GB vectors + ~0.5GB graph = ~3.5GB
+- With int8 quantization: ~1.25GB
+- With binary quantization: ~0.2GB (+ full vectors on disk for rescoring)

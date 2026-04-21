@@ -1,0 +1,585 @@
+---
+title: "GitOps with ArgoCD & Flux — Continuous Delivery for Kubernetes"
+domain: "devops"
+tags: [gitops, argocd, flux, kubernetes, continuous-delivery, deployment, reconciliation, declarative, helm, kustomize]
+created: "2026-04-02"
+updated: "2026-04-12"
+sources:
+  - "https://argo-cd.readthedocs.io/en/stable/"
+  - "https://fluxcd.io/flux/"
+  - "https://opengitops.dev/"
+  - "https://codefresh.io/learn/argo-cd/a-comprehensive-overview-of-argo-cd-architectures-2025/"
+  - "https://spacelift.io/blog/flux-vs-argo-cd"
+  - "https://dev.to/mechcloud_academy/the-gitops-standard-in-2026-a-comparative-research-analysis-of-argocd-and-fluxcd-46d8"
+  - "https://microsoft.github.io/code-with-engineering-playbook/CI-CD/gitops/secret-management/"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "docker-containerization"
+  - "observability-sre-practices"
+  - "platform-engineering-internal-developer-platforms"
+status: "draft"
+---
+
+## Overview
+
+GitOps is an operational model that takes DevOps best practices for application development — version control, collaboration, compliance, CI/CD — and applies them to infrastructure and deployment automation. The core idea is simple: **Git is the single source of truth for your desired system state.** A GitOps operator running inside your cluster continuously compares the live state against what is declared in Git and reconciles any drift. If you already know Terraform (declarative infrastructure) and CI/CD pipelines (automated delivery), GitOps is the natural next step — it closes the loop by making deployment itself declarative and self-healing rather than imperative ("run this pipeline to deploy").
+
+ArgoCD and Flux are the two CNCF-graduated projects that dominate the GitOps ecosystem. ArgoCD provides a rich web UI, RBAC, and multi-cluster management — think of it as the "batteries-included" option that is easy to demo and onboard teams with. Flux takes a different approach: it is a set of modular Kubernetes controllers (the GitOps Toolkit) that are composed via CRDs, offering no UI but maximum flexibility and Kubernetes-native extensibility. As of 2026, over 64% of enterprises report GitOps as their primary delivery mechanism, with ArgoCD holding larger market share due to its developer experience, while Flux dominates in edge computing and platform engineering scenarios.
+
+For a software engineer who already operates Kubernetes clusters and CI/CD pipelines, adopting GitOps means shifting the deployment trigger from "CI pushes to the cluster" to "Git merge triggers cluster reconciliation." This eliminates credential sprawl (CI no longer needs cluster access), provides an automatic audit trail (every deployment is a Git commit), and enables instant rollback (revert the commit). The learning curve is manageable — you are wiring together concepts you already understand in a new pattern.
+
+<WhyPrompt
+  question="Why does GitOps eliminate CI credential sprawl, and why does that matter for security?"
+  answer="In push-based CI/CD, every pipeline that deploys needs a kubeconfig or service account token with write access to the cluster. That credential must be stored as a CI secret, rotated regularly, and is a high-value target if leaked. In GitOps, the in-cluster agent already has cluster access by definition — it runs inside the cluster. The CI pipeline only needs write access to the Git repository, which is a much lower-privilege secret. If CI is compromised, an attacker can push to Git — but that change goes through your normal PR review process before the agent acts on it."
+/>
+
+## Core Concepts
+
+### The Four GitOps Principles (OpenGitOps)
+
+1. **Declarative** — The entire desired state of the system is expressed declaratively (Kubernetes manifests, Helm charts, Kustomize overlays).
+2. **Versioned and Immutable** — The desired state is stored in Git, providing a complete audit trail and the ability to roll back to any prior state.
+3. **Pulled Automatically** — Software agents (ArgoCD/Flux) automatically pull the desired state from Git, rather than being pushed by external CI systems.
+4. **Continuously Reconciled** — Agents continuously observe the live state and attempt to match it to the desired state, self-healing drift.
+
+### Pull vs Push Deployment
+
+<CompareTable
+  items={["Push (Traditional CI/CD)", "Pull (GitOps)"]}
+  dimensions={["Trigger", "Credentials", "Drift detection", "Rollback", "Audit trail"]}
+  data={[
+    ["CI pipeline runs kubectl apply", "Agent in cluster polls/watches Git"],
+    ["CI needs cluster credentials", "Only the in-cluster agent needs Git access"],
+    ["None — what was applied may diverge", "Continuous — agent reconciles every N seconds"],
+    ["Re-run old pipeline or manual", "git revert + auto-sync"],
+    ["CI logs (may expire)", "Git history (permanent)"]
+  ]}
+/>
+
+### Desired State vs Live State
+
+The GitOps controller continuously performs a **diff** between:
+- **Desired state**: The manifests stored in your Git repository
+- **Live state**: What is actually running in the Kubernetes cluster
+
+When they diverge, the system is **OutOfSync**. The controller can either auto-sync (apply the desired state) or alert and wait for manual approval, depending on your sync policy.
+
+### Reconciliation Loop
+
+<Diagram
+  title="GitOps Reconciliation Loop"
+  steps={[
+    "Git Repo stores desired state (YAML/Helm/Kustomize)",
+    "GitOps Controller polls Git or receives webhook",
+    "Controller diffs desired vs live Kubernetes state",
+    "If OutOfSync: apply manifests to cluster",
+    "If Synced: wait for next poll interval",
+    "If Degraded: alert + retry with backoff"
+  ]}
+/>
+
+The reconciliation interval is configurable (default: 3 minutes for ArgoCD, 1 minute for Flux Kustomizations). Webhooks can trigger immediate reconciliation on Git push.
+
+<Quiz question="What is the main security advantage of pull-based GitOps over push-based CI/CD?">
+  <Option>Git repos are encrypted by default</Option>
+  <Option correct>CI pipelines no longer need cluster credentials</Option>
+  <Option>Kubernetes RBAC is automatically configured</Option>
+  <Option>Deployments are faster because they skip CI</Option>
+</Quiz>
+
+## How It Works
+
+### ArgoCD Architecture
+
+ArgoCD runs as a set of pods in an `argocd` namespace:
+
+| Component | Role |
+|-----------|------|
+| **API Server** | gRPC/REST gateway for UI, CLI, and CI/CD integrations. Handles auth, RBAC, SSO |
+| **Repo Server** | Clones Git repos, runs manifest generation (Helm template, Kustomize build, plain YAML) |
+| **Application Controller** | Core reconciliation loop — compares desired vs live state, triggers sync operations |
+| **Redis** | Cache layer for repo state and app manifests (not persistent — can be rebuilt) |
+| **Dex** (optional) | SSO/OIDC provider for UI authentication |
+| **ApplicationSet Controller** | Generates ArgoCD Applications from templates (for multi-cluster/multi-tenant) |
+
+Key design choices: ArgoCD stores all configuration as Kubernetes CRDs (`Application`, `AppProject`, `ApplicationSet`), not in a database. This means ArgoCD itself is GitOps-manageable.
+
+**Installation:**
+
+```bash
+# Create namespace and install
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Install CLI (macOS)
+brew install argocd
+
+# Get initial admin password
+argocd admin initial-password -n argocd
+
+# Login
+argocd login localhost:8080
+
+# Port-forward to access UI
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+```
+
+**Application resource (declarative):**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: my-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/myorg/k8s-manifests.git
+    targetRevision: main
+    path: apps/my-app/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: my-app
+  syncPolicy:
+    automated:
+      prune: true        # Delete resources removed from Git
+      selfHeal: true     # Revert manual changes in cluster
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+```
+
+**ApplicationSet for multi-environment:**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: my-app-set
+  namespace: argocd
+spec:
+  generators:
+    - list:
+        elements:
+          - cluster: staging
+            url: https://staging-cluster.example.com
+          - cluster: production
+            url: https://prod-cluster.example.com
+  template:
+    metadata:
+      name: 'my-app-{{cluster}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/myorg/k8s-manifests.git
+        targetRevision: main
+        path: 'apps/my-app/overlays/{{cluster}}'
+      destination:
+        server: '{{url}}'
+        namespace: my-app
+```
+
+### Flux Architecture
+
+Flux is built as composable controllers (the GitOps Toolkit):
+
+| Controller | CRDs | Role |
+|-----------|------|------|
+| **Source Controller** | `GitRepository`, `OCIRepository`, `HelmRepository`, `Bucket` | Fetches and produces artifacts from Git repos, OCI registries, Helm repos, S3 buckets |
+| **Kustomize Controller** | `Kustomization` | Applies Kustomize overlays or plain YAML from source artifacts |
+| **Helm Controller** | `HelmRelease` | Manages Helm chart lifecycle (install, upgrade, test, rollback) |
+| **Notification Controller** | `Alert`, `Provider`, `Receiver` | Sends alerts (Slack, Teams, PagerDuty) and receives webhooks |
+| **Image Automation** | `ImageRepository`, `ImagePolicy`, `ImageUpdateAutomation` | Scans container registries, updates Git with new image tags |
+
+Key design: Each controller watches specific CRDs and reconciles independently. They communicate through artifacts on disk, not API calls to each other. This makes Flux highly composable — you can use just the source + kustomize controllers and skip Helm entirely.
+
+**Bootstrap (GitHub):**
+
+```bash
+# Install CLI
+brew install fluxcd/tap/flux
+
+# Pre-flight check
+flux check --pre
+
+# Bootstrap — this installs Flux AND commits its own manifests to Git
+flux bootstrap github \
+  --owner=myorg \
+  --repository=fleet-infra \
+  --branch=main \
+  --path=clusters/production \
+  --personal
+
+# Check status
+flux get all
+```
+
+**GitRepository + Kustomization (declarative):**
+
+```yaml
+# Source: tell Flux where to fetch manifests
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: my-app
+  namespace: flux-system
+spec:
+  interval: 1m
+  ref:
+    branch: main
+  url: https://github.com/myorg/k8s-manifests.git
+
+---
+# Kustomization: tell Flux what to apply from that source
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: my-app
+  namespace: flux-system
+spec:
+  interval: 10m
+  targetNamespace: my-app
+  sourceRef:
+    kind: GitRepository
+    name: my-app
+  path: ./apps/my-app/overlays/production
+  prune: true         # Delete resources removed from Git
+  wait: true           # Wait for resources to be ready
+  timeout: 5m
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: my-app
+      namespace: my-app
+```
+
+**HelmRelease:**
+
+```yaml
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: nginx-ingress
+  namespace: flux-system
+spec:
+  interval: 30m
+  chart:
+    spec:
+      chart: ingress-nginx
+      version: "4.x"
+      sourceRef:
+        kind: HelmRepository
+        name: ingress-nginx
+      interval: 12h
+  values:
+    controller:
+      replicaCount: 2
+```
+
+<WhyPrompt
+  question="Why does Flux use separate controllers that communicate via artifacts on disk rather than direct API calls?"
+  answer="This is the Unix philosophy applied to Kubernetes operators: small focused tools that do one thing well and compose cleanly. Each controller (Source, Kustomize, Helm) can be upgraded, replaced, or omitted independently. They communicate through a shared artifact store rather than tight coupling. If the Helm controller crashes, the Source and Kustomize controllers continue working. You can also extend the system by writing your own controller that consumes Source artifacts without modifying Flux internals."
+/>
+
+### Repository Structure Patterns
+
+**Pattern 1: Monorepo (small team, &lt; 5 services)**
+
+```
+fleet-repo/
+  clusters/
+    staging/
+      flux-system/        # Flux bootstrap (auto-generated)
+      apps.yaml           # Kustomization pointing to apps/staging
+      infra.yaml          # Kustomization pointing to infra/staging
+    production/
+      flux-system/
+      apps.yaml
+      infra.yaml
+  apps/
+    my-api/
+      base/
+        deployment.yaml
+        service.yaml
+        kustomization.yaml
+      overlays/
+        staging/
+          kustomization.yaml    # patches: replicas=1, image tag
+        production/
+          kustomization.yaml    # patches: replicas=3, image tag
+    frontend/
+      base/
+      overlays/
+  infra/
+    staging/
+      ingress.yaml
+      cert-manager.yaml
+    production/
+      ingress.yaml
+      cert-manager.yaml
+```
+
+**Pattern 2: Multi-repo (large org, team autonomy)**
+
+```
+# Repo 1: platform-infra (owned by platform team)
+clusters/
+  staging/
+    flux-system/
+    infra.yaml       # Points to infra/ in this repo
+    tenants.yaml     # Points to each team's repo
+  production/
+infra/
+  cert-manager/
+  ingress-nginx/
+  monitoring/
+
+# Repo 2: team-a-apps (owned by Team A)
+apps/
+  service-1/
+    base/
+    overlays/
+  service-2/
+    base/
+    overlays/
+```
+
+**Pattern 3: App repo + Config repo (recommended starting point)**
+
+```
+# Repo 1: my-app (application code)
+src/
+Dockerfile
+.github/workflows/ci.yaml    # Build, test, push image
+
+# Repo 2: my-app-config (deployment manifests)
+base/
+  deployment.yaml
+  service.yaml
+overlays/
+  staging/
+  production/
+```
+
+CI builds and pushes the image. Either a human or image automation updates the image tag in the config repo. The GitOps controller deploys from the config repo.
+
+### Sync Strategies
+
+**ArgoCD sync options:**
+- `automated.prune: true` — Delete resources that are no longer in Git
+- `automated.selfHeal: true` — Revert manual kubectl changes
+- `syncOptions: [ApplyOutOfSyncOnly=true]` — Only apply changed resources (faster)
+- `syncOptions: [ServerSideApply=true]` — Use server-side apply for large CRDs
+- Sync waves and hooks — Control ordering: `argocd.argoproj.io/sync-wave: "1"`
+
+**Flux sync options:**
+- `prune: true` — Delete removed resources
+- `force: true` — Recreate resources that fail to update
+- `dependsOn` — Explicit ordering between Kustomizations
+- Health checks — Wait for Deployments/StatefulSets to be ready before proceeding
+
+### Secrets Management in GitOps
+
+You cannot store plain Kubernetes Secrets in Git. Three main approaches:
+
+| Approach | Tool | How it works | Best for |
+|----------|------|-------------|----------|
+| **Encrypt in Git** | Sealed Secrets | `kubeseal` encrypts → SealedSecret CRD → controller decrypts in cluster | Simple setups, single cluster |
+| **Encrypt in Git** | SOPS + age/KMS | Encrypt YAML values in-place → decrypt at apply time | Flux native support, multi-cloud |
+| **Reference external** | External Secrets Operator | ExternalSecret CRD → ESO fetches from Vault/AWS SM/GCP SM | Enterprise, existing secret stores |
+
+**SOPS with Flux (recommended for new projects):**
+
+```yaml
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: my-app
+  namespace: flux-system
+spec:
+  # ... source, path, etc.
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age-key    # Age private key stored as K8s secret
+```
+
+**Sealed Secrets with ArgoCD:**
+
+```bash
+# Install kubeseal
+brew install kubeseal
+
+# Encrypt a secret
+kubectl create secret generic db-creds \
+  --from-literal=password=hunter2 \
+  --dry-run=client -o yaml | kubeseal -o yaml > sealed-db-creds.yaml
+
+# Commit sealed-db-creds.yaml to Git — safe to store
+```
+
+## Practical Applications
+
+### Scenario 1: Migrating from CI-Push to GitOps
+
+If you currently have a GitHub Actions workflow that runs `kubectl apply` at the end:
+
+1. **Separate concerns**: Move Kubernetes manifests from your app repo to a dedicated config repo (or a `deploy/` directory)
+2. **Install ArgoCD** on your cluster and create an Application pointing to that config repo
+3. **Modify CI**: Instead of `kubectl apply`, your CI now updates the image tag in the config repo (via a commit or PR)
+4. **Enable auto-sync**: ArgoCD detects the tag change and deploys
+5. **Remove cluster credentials from CI** — they are no longer needed
+
+### Scenario 2: Multi-Environment Promotion
+
+```
+Git branch: main
+  └── overlays/staging/   ← ArgoCD auto-syncs staging cluster
+  └── overlays/production/ ← ArgoCD manual sync (requires approval)
+
+Promotion flow:
+1. Developer merges PR → CI builds image, pushes tag v1.2.3
+2. Automation opens PR: update staging overlay → image: v1.2.3
+3. PR merges → ArgoCD syncs staging within 3 min
+4. After testing, open PR: update production overlay → image: v1.2.3
+5. PR merges → ArgoCD shows OutOfSync → team clicks "Sync" (or auto-syncs)
+```
+
+### Scenario 3: Drift Detection and Self-Healing
+
+A team member runs `kubectl scale deployment my-app --replicas=5` directly against production (bypassing Git):
+
+- **Without GitOps**: The change persists silently. Nobody knows the declared replicas don't match reality.
+- **With GitOps (selfHeal=true)**: Within the reconciliation interval, the controller detects the drift and reverts to the Git-declared replica count. The unauthorized change is automatically undone.
+
+<Quiz question="A team member runs kubectl scale deployment my-app --replicas=5 on a cluster with ArgoCD selfHeal: true. What happens next?">
+  <Option>The change persists permanently</Option>
+  <Option>ArgoCD shows a warning but takes no action</Option>
+  <Option correct>ArgoCD detects the drift and reverts replicas to the Git-declared value</Option>
+  <Option>Kubernetes rejects the command because ArgoCD is managing the resource</Option>
+</Quiz>
+
+### Scenario 4: Rollback
+
+A bad config is deployed. With GitOps:
+
+```bash
+# Find the last good commit
+git log --oneline
+
+# Revert
+git revert HEAD
+git push
+
+# ArgoCD/Flux detects the change and rolls back automatically
+# Total rollback time: seconds (not "find the old pipeline and re-run it")
+```
+
+## Key Trade-offs
+
+### GitOps Advantages
+- **Audit trail** — Every deployment is a Git commit with author, timestamp, and diff
+- **Rollback** — `git revert` is the universal rollback mechanism
+- **Drift detection** — Unauthorized manual changes are caught and optionally reverted
+- **Reduced attack surface** — CI pipelines no longer need cluster credentials
+- **Developer experience** — Deploy via PR review, not pipeline triggers
+- **Disaster recovery** — Reinstall the GitOps controller, point at Git, cluster reconstructs itself
+
+### GitOps Challenges
+- **Learning curve** — Teams need to understand the reconciliation model
+- **Secret management** — Requires additional tooling (Sealed Secrets, SOPS, ESO)
+- **Debugging** — When sync fails, you troubleshoot through the controller logs, not the familiar CI output
+- **Eventual consistency** — There is a delay between Git push and cluster state (seconds to minutes)
+- **Manifest explosion** — Multi-env setups generate many overlays to maintain
+
+### ArgoCD vs Flux Decision Matrix
+
+<CompareTable
+  items={["ArgoCD", "Flux"]}
+  dimensions={["Team experience", "UI requirement", "Multi-cluster", "Helm management", "Secret encryption", "Resource footprint", "Customization", "Ecosystem maturity"]}
+  data={[
+    ["Mixed (devs + ops)", "Kubernetes-savvy"],
+    ["Needed for visibility/demos", "CLI/CRD is fine"],
+    ["Built-in multi-cluster", "Hub-spoke via CRDs"],
+    ["Good (via Application)", "Excellent (native HelmRelease lifecycle)"],
+    ["Plugin-based", "Native SOPS support"],
+    ["Heavier (~500MB RAM)", "Lighter (~200MB RAM)"],
+    ["AppProject, sync waves", "Composable controllers"],
+    ["Larger community, more tutorials", "Strong in platform engineering"]
+  ]}
+/>
+
+### GitOps vs Terraform: Complementary, Not Competing
+
+Since you already know Terraform — GitOps and Terraform solve different layers:
+
+- **Terraform** manages the infrastructure layer: VPCs, EKS/GKE clusters, databases, DNS
+- **GitOps** manages the workload layer: Deployments, Services, ConfigMaps, Ingresses
+
+A typical flow: Terraform provisions the cluster → GitOps controller is bootstrapped → all workloads are managed via Git.
+
+## Further Reading
+
+- [OpenGitOps Principles](https://opengitops.dev/) — The official specification
+- [ArgoCD Docs](https://argo-cd.readthedocs.io/en/stable/) — Official documentation
+- [Flux Docs](https://fluxcd.io/flux/) — Official documentation
+- [ArgoCD Architectures 2025 - Codefresh](https://codefresh.io/learn/argo-cd/a-comprehensive-overview-of-argo-cd-architectures-2025/)
+- [Flux vs Argo CD - Spacelift](https://spacelift.io/blog/flux-vs-argo-cd)
+- [GitOps Secret Management - Microsoft Engineering Playbook](https://microsoft.github.io/code-with-engineering-playbook/CI-CD/gitops/secret-management/)
+- [ArgoCD vs FluxCD 2026 Analysis](https://dev.to/mechcloud_academy/the-gitops-standard-in-2026-a-comparative-research-analysis-of-argocd-and-fluxcd-46d8)
+- [AWS Prescriptive Guidance: ArgoCD and Flux Use Cases](https://docs.aws.amazon.com/prescriptive-guidance/latest/eks-gitops-tools/use-cases.html)
+
+## Cheatsheet
+
+**GitOps Principles**: Declarative, Versioned, Pulled Automatically, Continuously Reconciled
+
+**ArgoCD Quick Reference:**
+```bash
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+argocd login localhost:8080
+argocd app create my-app --repo <url> --path <path> --dest-server https://kubernetes.default.svc --dest-namespace <ns>
+argocd app sync my-app
+argocd app get my-app
+argocd app diff my-app
+argocd app history my-app
+argocd app rollback my-app <history-id>
+```
+
+**Flux Quick Reference:**
+```bash
+flux bootstrap github --owner=<org> --repository=<repo> --path=clusters/<cluster>
+flux create source git <name> --url=<url> --branch=main --interval=1m
+flux create kustomization <name> --source=<git-source> --path=<path> --prune=true
+flux get all
+flux reconcile kustomization <name>
+flux suspend kustomization <name>
+flux resume kustomization <name>
+flux logs --all-namespaces
+```
+
+**Key Sync Policies:**
+- `prune: true` — Remove orphaned resources
+- `selfHeal: true` (ArgoCD) — Revert manual cluster changes
+- `dependsOn` (Flux) — Explicit ordering
+- Sync waves (ArgoCD) — Numeric ordering via annotations
+
+**Secrets Strategy Quick Pick:**
+- Small/single cluster → Sealed Secrets
+- Flux + multi-cloud → SOPS with age keys
+- Enterprise with Vault/AWS SM → External Secrets Operator
+
+**Repo Structure Quick Pick:**
+- Starting out → App repo + Config repo (separate)
+- Small team → Monorepo with overlays
+- Large org → Multi-repo with tenant isolation
+
+**Mental Model:** GitOps = "Terraform for your Kubernetes workloads" — Git is the source of truth, the controller is the reconciler, drift is detected and fixed automatically.

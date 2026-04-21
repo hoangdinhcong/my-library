@@ -1,0 +1,106 @@
+---
+title: "System Design Thinking for AI Systems — Interactive Lesson"
+topic: "system-design-ai-systems"
+domain: "ai-engineering"
+---
+
+## Lesson: System Design for AI Platforms
+
+### 1. The Mental Model Shift
+
+An AI agent platform is not a web API that calls OpenAI. It is an **operating system for autonomous software agents** — one where you control scheduling, isolation, permissions, resource allocation, and lifecycle, just like a kernel does for processes.
+
+<Quiz question="An AI platform differs from traditional SaaS most critically because:">
+  <Option>It uses more expensive cloud instances</Option>
+  <Option>Requests are handled by a third-party LLM instead of your own code</Option>
+  <Option correct>A single bad request can drain your LLM budget, exfiltrate data, or collapse other tenants' workloads — not just return a 500 error</Option>
+  <Option>It requires GPU infrastructure</Option>
+</Quiz>
+
+---
+
+### 2. Multi-Tenancy and Isolation
+
+Every layer of an AI platform must be tenant-scoped: data, LLM configs, tools, MCP connections, and rate limits.
+
+<Quiz question="Which of the following is NOT sufficient for tenant isolation in a production AI platform?">
+  <Option>Per-tenant LLM provider configurations with separate API keys</Option>
+  <Option>Scoped DB queries with WHERE tenant_id = $N on every query</Option>
+  <Option correct>Separate Kubernetes namespaces without network policies or per-tenant tool whitelists</Option>
+  <Option>Per-tenant MCP server connection configs and tool permission lists</Option>
+</Quiz>
+
+---
+
+### 3. Steering Pipeline: Track, Guard, Hint
+
+Every request passes through Track (assign lane) → Guard (enforce permissions) → Hint (inject guidance) → Agent Loop → Guard (output validation).
+
+<Quiz question="A tenant's agent tries to run 'rm -rf /tmp/*' in a shell tool. Which pipeline component should block this?">
+  <Option>Track — reroute to a lower-priority lane</Option>
+  <Option correct>Guard — specifically the ShellDenyGuard that runs before each tool execution</Option>
+  <Option>Hint — inject a warning message into the system prompt</Option>
+  <Option>The LLM itself will refuse if given the right system prompt</Option>
+</Quiz>
+
+---
+
+### 4. Hints vs Guards — The Critical Distinction
+
+Guards **block** — they enforce hard constraints. Hints **guide** — they inject soft context. Mixing them causes either false blocks or ignored violations.
+
+<Scenario
+  title="Budget Warning Scenario"
+  context="An agent has consumed 85% of its token budget mid-task. There are still 3 subtasks queued. You need to prevent budget exhaustion without hard-stopping the agent."
+>
+  <Decision>Implement a BudgetGuard that raises an error when tokens used exceeds 85%</Decision>
+  <Outcome correct>
+    Wrong approach. A hard guard here abruptly terminates the agent mid-work, potentially leaving state corrupt and the user with no response. Guards should block on absolute limits (e.g., budget already exceeded), not on approaching-limit warnings.
+  </Outcome>
+  <Decision>Implement a BudgetHint that injects "~15K tokens remaining, wrap up concisely" into the system prompt</Decision>
+  <Outcome correct>
+    Correct approach. A hint lets the LLM adapt its behavior — it can summarize, skip non-essential subtasks, and finish gracefully. Reserve hard guards for actual policy violations (budget already exceeded, not 85% used).
+  </Outcome>
+</Scenario>
+
+---
+
+### 5. Lane Scheduling and Session Modes
+
+The lane system prevents a single tenant's batch jobs from starving interactive requests. DM sessions are serial (max 1 concurrent); Group sessions are parallel (max 3).
+
+<Quiz question="Why are DM (direct message) sessions limited to serial execution (max 1 concurrent request per agent)?">
+  <Option>To reduce LLM costs by batching fewer requests</Option>
+  <Option>Because WebSocket connections don't support multiplexing</Option>
+  <Option correct>To prevent race conditions in stateful conversations — the agent must finish processing one message before receiving the next</Option>
+  <Option>Because DM sessions use the Main Lane which has lower capacity</Option>
+</Quiz>
+
+---
+
+### 6. Cost Optimization — Lifecycle States
+
+Agent lifecycle management is the biggest lever for cost control: Active (~$5/mo) → Paused (~$1.60/mo) → Archived (~$0.50/mo).
+
+<Scenario
+  title="Idle Agent Cost Decision"
+  context="Your platform has 500 agents. Most are used by individual users who check in once or twice a day. Keeping all pods running costs $2,500/month just in compute. You need to cut costs without degrading user experience."
+>
+  <Decision>Delete idle agents after 30 minutes and re-create them on demand</Decision>
+  <Outcome>
+    Risky — re-creation requires volume provisioning (~10-30 seconds) and loses any in-flight workspace state. Users will notice the cold-start delay.
+  </Outcome>
+  <Decision>Use lifecycle states: pause after 30 min idle (terminate pod, keep volume), archive after 7 days (snapshot, delete volume). Maintain a warm pool for fast resume.</Decision>
+  <Outcome correct>
+    Correct approach. Pausing saves ~68% compute cost while keeping workspace state on the EBS volume (resume in ~3s). Archiving after 7 days saves ~90% total cost (restore in ~15s from snapshot). The warm pool ensures new agent creation stays under 1s.
+  </Outcome>
+</Scenario>
+
+---
+
+### 7. Teach-Back: The Steering Pipeline
+
+<TeachBack
+  concept="Explain the Track → Guard → Hint steering pipeline and why the order matters."
+  referenceAnswer="Track determines WHERE the request runs: which lane (Main/Subagent/Team/Cron), queue position, and priority. Guard determines WHAT IS ALLOWED: input validation (PII, prompt injection), tool permissions (SkillGuard, ShellDenyGuard), and budget checks — these run before the LLM call and block if violated. Hint determines WHAT SHOULD HAPPEN: soft guidance injected at system prompt, LLM iteration, or tool result phases — budget warnings, channel formatting, sandbox capabilities. The order matters: you route first (Track), then enforce hard constraints (Guard), then inject guidance (Hint). Running Guard before Hint means you never waste LLM budget on disallowed requests. Guards block; hints guide — mixing them causes either over-blocking or unenforceable soft rules."
+/>

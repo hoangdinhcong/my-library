@@ -1,0 +1,505 @@
+---
+title: "LLM Agent Frameworks — LangGraph, CrewAI & AutoGen"
+domain: "ai-engineering"
+tags: [llm-agents, langgraph, crewai, autogen, multi-agent-systems, orchestration, ag2]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://www.langchain.com/langgraph"
+  - "https://crewai.com/"
+  - "https://github.com/microsoft/autogen"
+  - "https://docs.ag2.ai/"
+  - "https://www.datacamp.com/tutorial/crewai-vs-langgraph-vs-autogen"
+  - "https://latenode.com/blog/platform-comparisons-alternatives/automation-platform-comparisons/langgraph-vs-autogen-vs-crewai-complete-ai-agent-framework-comparison-architecture-analysis-2025"
+  - "https://www.zenml.io/blog/llm-agents-in-production-architectures-challenges-and-best-practices"
+connections:
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+  - "prompt-engineering-llm-optimization"
+  - "model-context-protocol-mcp"
+status: "draft"
+---
+
+## Tổng Quan
+
+Các framework agent LLM cung cấp tầng điều phối biến các mô hình ngôn ngữ đơn lẻ thành hệ thống tự chủ có khả năng suy luận, lập kế hoạch, sử dụng công cụ và phối hợp với các agent khác. Dù bạn có thể tự xây dựng vòng lặp ReAct cơ bản bằng API thuần, các framework như **LangGraph**, **CrewAI** và **AutoGen (AG2)** giải quyết những vấn đề hạ tầng khó: lưu trữ trạng thái, khôi phục lỗi, điểm kiểm tra human-in-the-loop, streaming và điều phối đa agent. Chọn framework phù hợp không phải về cái nào "tốt nhất" mà là phù hợp với nhu cầu kiểm soát, tốc độ phát triển của team và yêu cầu production.
+
+Bối cảnh năm 2026 đã hội tụ quanh ba triết lý kiến trúc riêng biệt. **LangGraph** coi workflow agent như đồ thị có hướng với trạng thái tường minh — kiểm soát tối đa, linh hoạt tối đa, đã được kiểm chứng trong production. **CrewAI** mô hình hóa agent như các thành viên nhóm đóng vai — nhanh nhất để tạo prototype, mô hình trực giác, nhưng ít kiểm soát chi tiết hơn. **AutoGen/AG2** điều phối agent thông qua hội thoại nhiều lượt với messaging hướng sự kiện — mạnh nhất cho các tác vụ suy luận hợp tác, nhưng chi phí thực thi khó dự đoán nhất.
+
+Hiểu các framework này quan trọng vì hệ thống đa agent đang trở thành kiến trúc mặc định cho các ứng dụng AI phức tạp: trợ lý nghiên cứu, pipeline sinh code, escalation hỗ trợ khách hàng, workflow phân tích dữ liệu, và kỹ thuật phần mềm tự động. Framework bạn chọn định hình trải nghiệm debug, mô hình triển khai và khả năng lặp lại trong production.
+
+<WhyPrompt
+  question="Tại sao không chỉ dùng API thuần để xây dựng agent?"
+  answer="API thuần ổn cho các vòng lặp đơn giản, nhưng bạn sẽ phải tự xây dựng checkpointing, xử lý lỗi, quản lý trạng thái nhiều thread và streaming. Các framework giải quyết phần hạ tầng này để bạn có thể tập trung vào logic agent."
+/>
+
+## Khái Niệm Cốt Lõi
+
+### Trừu Tượng Hóa Agent
+
+Cả ba framework đều chia sẻ một trừu tượng agent chung với các trọng tâm khác nhau:
+
+<CompareTable
+  items={["LangGraph", "CrewAI", "AutoGen/AG2"]}
+  dimensions={["Định nghĩa agent", "Quản lý trạng thái", "Gắn công cụ", "Điều phối", "Luồng điều khiển"]}
+  data={[
+    ["Node trong đồ thị (hàm)", "TypedDict tường minh truyền giữa các node", "Công cụ gắn vào node hoặc LLM", "Cạnh đồ thị (định tuyến tường minh)", "Cạnh có điều kiện, vòng lặp, subgraph"],
+    ["Thực thể dựa trên vai trò (role, goal, backstory)", "Bộ nhớ crew chia sẻ (ngắn hạn, dài hạn, thực thể)", "Công cụ gán theo agent", "Loại process (sequential, hierarchical)", "Crew điều phối thứ tự task"],
+    ["ConversableAgent với system message", "Lịch sử tin nhắn trong luồng hội thoại", "Công cụ đăng ký trên agent", "GroupChat với chọn người nói", "Agent quản lý hoặc round-robin"]
+  ]}
+/>
+
+### Các Mẫu Điều Phối
+
+Ba mẫu cơ bản xuất hiện trong tất cả các framework:
+
+<Diagram
+  title="Các Mẫu Điều Phối Agent"
+  steps={[
+    "Pipeline Tuần Tự: Agent A → Agent B → Agent C (đơn giản, dự đoán được)",
+    "Ủy Thác Phân Cấp: Agent Quản Lý phân tách task → ủy thác cho agent chuyên gia",
+    "Thảo Luận Hợp Tác: Nhiều agent tranh luận, phê bình và cải thiện output lẫn nhau"
+  ]}
+/>
+
+1. **Pipeline Tuần Tự** — Agent A hoàn thành, truyền output cho Agent B, rồi C. Đơn giản nhất, dễ dự đoán nhất. Cả ba framework đều hỗ trợ sẵn.
+
+2. **Ủy Thác Phân Cấp** — Một agent quản lý phân tách tác vụ và ủy thác cho các agent chuyên gia. CrewAI có sẵn dạng process type. LangGraph mô hình hóa như node supervisor với conditional routing. AutoGen sử dụng GroupChatManager.
+
+3. **Thảo Luận Hợp Tác** — Nhiều agent tranh luận, phê bình và cải thiện output của nhau. GroupChat của AutoGen được thiết kế cho điều này. LangGraph có thể mô hình bằng vòng lặp. CrewAI hỗ trợ thông qua ủy thác agent.
+
+### Trạng Thái và Bộ Nhớ
+
+Điểm khác biệt kiến trúc then chốt là cách trạng thái luân chuyển trong hệ thống:
+
+- **LangGraph**: Trạng thái là một typed dictionary mà mọi node đọc và ghi. Framework checkpoint trạng thái tại mỗi chuyển đổi node. Bạn có thể replay, fork và kiểm tra bất kỳ điểm nào trong quá trình thực thi. Đây là tiêu chuẩn vàng cho khả năng debug.
+
+- **CrewAI**: Bộ nhớ hoạt động ở cấp crew với bốn loại — ngắn hạn (bối cảnh task hiện tại), dài hạn (bền vững qua các lần chạy), thực thể (kiến thức về các thực thể cụ thể), và bối cảnh (thông tin nền liên quan). Ít tường minh hơn LangGraph nhưng tự động hơn.
+
+- **AutoGen/AG2**: Trạng thái nằm trong lịch sử hội thoại. Agent đọc và ghi vào luồng tin nhắn chia sẻ. Phiên bản v0.4 viết lại đã thêm messaging hướng sự kiện, nhưng cơ chế phối hợp chính vẫn là hội thoại.
+
+<WhyPrompt
+  question="Tại sao quản lý trạng thái quan trọng đến vậy trong hệ thống agent?"
+  answer="Agent thực thi trong nhiều bước qua thời gian — đôi khi mất hàng phút. Nếu có sự cố xảy ra, bạn cần khôi phục từ checkpoint thay vì bắt đầu lại. Trạng thái tường minh cũng cho phép human-in-the-loop: tạm dừng thực thi, để con người phê duyệt và tiếp tục."
+/>
+
+## Cách Hoạt Động
+
+### Kiến Trúc LangGraph
+
+LangGraph mô hình workflow như **đồ thị có hướng** trong đó các node là bước tính toán và cạnh định nghĩa luồng điều khiển.
+
+```
+                    ┌─────────────┐
+                    │    START    │
+                    └──────┬──────┘
+                           │
+                    ┌──────▼──────┐
+                    │   Router    │
+                    └──────┬──────┘
+                      ┌────┴────┐
+                 ┌────▼───┐ ┌──▼─────┐
+                 │Research│ │Direct  │
+                 │ Agent  │ │Response│
+                 └────┬───┘ └──┬─────┘
+                      │        │
+                 ┌────▼───┐    │
+                 │Analyze │    │
+                 │Results │    │
+                 └────┬───┘    │
+                      └────┬───┘
+                    ┌──────▼──────┐
+                    │  Synthesize │
+                    └──────┬──────┘
+                    ┌──────▼──────┐
+                    │     END     │
+                    └─────────────┘
+```
+
+**Mẫu code cốt lõi:**
+
+```python
+from typing import TypedDict, Annotated, Literal
+from langgraph.graph import StateGraph, START, END
+from langgraph.graph.message import add_messages
+from langgraph.checkpoint.postgres import PostgresSaver
+from langchain_anthropic import ChatAnthropic
+
+class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]
+    research_results: list[str]
+    final_answer: str
+    requires_research: bool
+
+llm = ChatAnthropic(model="claude-sonnet-4-20250514")
+
+def router(state: AgentState) -> AgentState:
+    """Quyết định có cần nghiên cứu hay trả lời trực tiếp."""
+    decision = llm.invoke([
+        {"role": "system", "content": "Decide if this needs research."},
+        *state["messages"]
+    ])
+    return {"requires_research": "research" in decision.content.lower()}
+
+def research(state: AgentState) -> AgentState:
+    """Thực hiện nghiên cứu với công cụ."""
+    # Gọi LLM có trang bị công cụ
+    result = llm.bind_tools([search_tool, fetch_tool]).invoke(state["messages"])
+    return {"research_results": [result.content]}
+
+def synthesize(state: AgentState) -> AgentState:
+    """Tạo câu trả lời cuối cùng từ nghiên cứu."""
+    context = "\n".join(state.get("research_results", []))
+    response = llm.invoke(f"Synthesize this research:\n{context}")
+    return {"final_answer": response.content}
+
+def route_decision(state: AgentState) -> Literal["research", "synthesize"]:
+    return "research" if state["requires_research"] else "synthesize"
+
+# Xây dựng đồ thị
+graph = StateGraph(AgentState)
+graph.add_node("router", router)
+graph.add_node("research", research)
+graph.add_node("synthesize", synthesize)
+
+graph.add_edge(START, "router")
+graph.add_conditional_edges("router", route_decision)
+graph.add_edge("research", "synthesize")
+graph.add_edge("synthesize", END)
+
+# Compile với persistence cho production
+checkpointer = PostgresSaver.from_conn_string("postgresql://...")
+app = graph.compile(checkpointer=checkpointer)
+
+# Chạy với cách ly trạng thái theo thread
+result = app.invoke(
+    {"messages": [{"role": "user", "content": "Explain quantum computing"}]},
+    config={"configurable": {"thread_id": "user-123"}}
+)
+```
+
+**Tính năng production quan trọng:**
+- `checkpointer` — Lưu trữ trạng thái tại mỗi node. Sống sót qua restart.
+- `thread_id` — Cách ly hội thoại. Nhiều user, không rò rỉ trạng thái.
+- `interrupt_before` / `interrupt_after` — Tạm dừng để chờ phê duyệt của người dùng tại bất kỳ node nào.
+- Streaming qua `app.stream()` — Streaming cấp token, cấp node, hoặc cập nhật trạng thái.
+
+### Kiến Trúc CrewAI
+
+CrewAI sử dụng kiến trúc hai tầng: **Crew** (hợp tác agent linh hoạt) và **Flow** (điều phối task xác định).
+
+```
+                    ┌──────────────────┐
+                    │      Flow        │
+                    │  (orchestrator)  │
+                    └────────┬─────────┘
+                             │
+              ┌──────────────┼──────────────┐
+              │              │              │
+        ┌─────▼────┐  ┌─────▼────┐  ┌─────▼────┐
+        │  Crew 1  │  │  Crew 2  │  │  Crew 3  │
+        │ Research │  │ Analysis │  │ Writing  │
+        └────┬─────┘  └────┬─────┘  └────┬─────┘
+             │              │              │
+        ┌────▼────┐   ┌────▼────┐   ┌────▼────┐
+        │Agent:   │   │Agent:   │   │Agent:   │
+        │Researcher│  │Analyst  │   │Writer   │
+        │+ tools  │   │+ tools  │   │+ tools  │
+        └─────────┘   └─────────┘   └─────────┘
+```
+
+**Mẫu code cốt lõi:**
+
+```python
+from crewai import Agent, Task, Crew, Process
+
+# Định nghĩa agent với vai trò (the "who")
+researcher = Agent(
+    role="Senior Research Analyst",
+    goal="Uncover cutting-edge developments in AI",
+    backstory="You are a veteran researcher at a leading AI think tank.",
+    tools=[search_tool, scrape_tool],
+    llm="claude-sonnet-4-20250514",
+    verbose=True,
+    allow_delegation=True  # Có thể ủy thác cho agent khác
+)
+
+writer = Agent(
+    role="Technical Content Strategist",
+    goal="Craft compelling technical content from research",
+    backstory="You are a renowned tech writer known for clear explanations.",
+    llm="claude-sonnet-4-20250514",
+    verbose=True
+)
+
+# Định nghĩa task (the "what")
+research_task = Task(
+    description="Research the latest AI agent frameworks. Focus on {topic}.",
+    expected_output="Detailed report with key findings, comparisons, and trends.",
+    agent=researcher
+)
+
+writing_task = Task(
+    description="Write a technical blog post based on the research findings.",
+    expected_output="A polished blog post of 1500+ words with code examples.",
+    agent=writer,
+    context=[research_task]  # Task này phụ thuộc vào output của research_task
+)
+
+# Tập hợp crew
+crew = Crew(
+    agents=[researcher, writer],
+    tasks=[research_task, writing_task],
+    process=Process.sequential,  # hoặc Process.hierarchical
+    memory=True,                 # Bật bộ nhớ chia sẻ
+    verbose=True
+)
+
+# Thực thi
+result = crew.kickoff(inputs={"topic": "LangGraph vs CrewAI"})
+```
+
+**Đặc điểm chính:**
+- `allow_delegation=True` — Agent có thể chuyển giao sub-task cho nhau.
+- `Process.hierarchical` — Agent quản lý tự động phân tách và gán task.
+- `memory=True` — Bật bộ nhớ ngắn hạn, dài hạn, thực thể và bối cảnh.
+- `context=[research_task]` — Đồ thị phụ thuộc task tường minh.
+
+### Kiến Trúc AutoGen/AG2
+
+AutoGen (nay chia thành Microsoft Agent Framework và cộng đồng AG2) sử dụng **agent hội thoại** phối hợp qua truyền tin nhắn.
+
+```
+        ┌─────────────────────────────────┐
+        │         GroupChatManager        │
+        │    (chọn người nói tiếp theo)   │
+        └────────────────┬────────────────┘
+                         │
+           ┌─────────────┼─────────────┐
+           │             │             │
+     ┌─────▼─────┐ ┌────▼─────┐ ┌────▼─────┐
+     │  Coder    │ │ Reviewer │ │ Executor │
+     │  Agent    │ │  Agent   │ │  Agent   │
+     └───────────┘ └──────────┘ └──────────┘
+           │             ▲             │
+           └─────────────┴─────────────┘
+              Hội thoại nhiều lượt
+```
+
+**Mẫu code cốt lõi (AG2 v0.4+):**
+
+```python
+from autogen import ConversableAgent, GroupChat, GroupChatManager
+
+config_list = [{"model": "claude-sonnet-4-20250514", "api_key": "..."}]
+
+# Định nghĩa agent
+coder = ConversableAgent(
+    name="Coder",
+    system_message="You are an expert Python programmer. Write clean, tested code.",
+    llm_config={"config_list": config_list}
+)
+
+reviewer = ConversableAgent(
+    name="Reviewer",
+    system_message="You review code for bugs, security issues, and best practices.",
+    llm_config={"config_list": config_list}
+)
+
+executor = ConversableAgent(
+    name="Executor",
+    system_message="You execute code and report results.",
+    llm_config={"config_list": config_list},
+    code_execution_config={"work_dir": "workspace", "use_docker": True}
+)
+
+user_proxy = ConversableAgent(
+    name="User",
+    human_input_mode="TERMINATE",  # Chỉ hỏi người dùng khi kết thúc
+    max_consecutive_auto_reply=10
+)
+
+# Tạo group chat
+group_chat = GroupChat(
+    agents=[user_proxy, coder, reviewer, executor],
+    messages=[],
+    max_round=15,
+    speaker_selection_method="auto"  # LLM quyết định ai nói tiếp
+)
+
+manager = GroupChatManager(groupchat=group_chat, llm_config={"config_list": config_list})
+
+# Bắt đầu hội thoại
+user_proxy.initiate_chat(
+    manager,
+    message="Build a FastAPI endpoint that validates email addresses."
+)
+```
+
+**Đặc điểm chính:**
+- `speaker_selection_method="auto"` — LLM chọn người nói tiếp (không xác định).
+- `code_execution_config` — Thực thi code trong sandbox tích hợp (Docker).
+- `human_input_mode` — Kiểm soát khi nào hỏi ý kiến người dùng (ALWAYS, TERMINATE, NEVER).
+- Hướng hội thoại — Agent tự nhiên xây dựng trên tin nhắn của nhau.
+
+<Quiz question="Framework nào cho phép bạn replay bất kỳ bước thực thi nào từ checkpoint được lưu?">
+  <Option>CrewAI với memory=True</Option>
+  <Option correct>LangGraph với PostgresSaver checkpointer</Option>
+  <Option>AutoGen với GroupChatManager</Option>
+  <Option>Tất cả ba framework đều hỗ trợ replay</Option>
+</Quiz>
+
+## Ứng Dụng Thực Tế
+
+### Khi Nào Dùng Framework Nào
+
+**Chọn LangGraph khi:**
+- Bạn cần kiểm soát chi tiết luồng thực thi
+- Độ tin cậy production là quan trọng (checkpointing, khôi phục lỗi)
+- Bạn cần human-in-the-loop tại các điểm quyết định cụ thể
+- Workflow có logic điều kiện phức tạp hoặc vòng lặp
+- Bạn đã trong hệ sinh thái LangChain
+- Ví dụ: Pipeline escalation hỗ trợ khách hàng, xử lý dữ liệu nhiều bước
+
+**Chọn CrewAI khi:**
+- Bạn muốn prototype nhanh với ít boilerplate
+- Bài toán phù hợp tự nhiên với nhóm chuyên gia
+- Bạn muốn bộ nhớ tích hợp mà không cần quản lý trạng thái thủ công
+- Bạn đang xây dựng công cụ nội bộ hoặc proof-of-concept
+- Ví dụ: Pipeline tạo nội dung, tự động hóa nghiên cứu, tạo báo cáo
+
+**Chọn AutoGen/AG2 khi:**
+- Tác vụ được hưởng lợi từ thảo luận hợp tác giữa các agent
+- Bạn cần thực thi code tích hợp và lặp lại
+- Bài toán mở và được hưởng lợi từ hội thoại tự nhiên
+- Bạn trong hệ sinh thái Microsoft
+- Ví dụ: Sinh code có review, nghiên cứu hợp tác, brainstorming
+
+### Kiến Trúc Thực Tế: Hệ Thống Nghiên Cứu Đa Agent
+
+Dưới đây là cách bạn có thể thiết kế cùng một hệ thống trong mỗi framework — trợ lý nghiên cứu tìm kiếm, phân tích, kiểm tra sự thật và viết báo cáo:
+
+| Giai đoạn | LangGraph | CrewAI | AutoGen |
+|-----------|-----------|--------|---------|
+| Tìm kiếm | `search_node` với conditional retry | Agent Researcher có search tool | Agent Researcher trong GroupChat |
+| Phân tích | `analyze_node` đọc state.results | Agent Analyst, context=[search_task] | Agent Analyst nói sau Researcher |
+| Kiểm chứng | `verify_node` với sub-graph song song | Agent Fact-checker, allow_delegation | Agent Critic thách thức các tuyên bố |
+| Viết | `write_node` với interrupt human review | Agent Writer tạo output cuối | Agent Writer tổng hợp thread |
+| **Kiểm soát** | Cạnh tường minh, conditional routing | Process sequential/hierarchical | Thứ tự người nói do LLM chọn |
+| **Debug** | Replay bất kỳ node nào từ checkpoint | Log chi tiết theo agent/task | Bản ghi hội thoại đầy đủ |
+
+<Quiz question="Bạn đang xây dựng pipeline escalation hỗ trợ khách hàng cần tạm dừng để con người phê duyệt ở các bước quan trọng. Framework nào phù hợp nhất?">
+  <Option>AutoGen vì GroupChat hỗ trợ human_input_mode</Option>
+  <Option>CrewAI vì có bộ nhớ tích hợp</Option>
+  <Option correct>LangGraph vì interrupt_before/interrupt_after và checkpointing</Option>
+  <Option>Tất cả đều phù hợp như nhau</Option>
+</Quiz>
+
+## Đánh Giá Ưu Nhược Điểm
+
+### Ma Trận So Sánh Framework
+
+<CompareTable
+  items={["LangGraph", "CrewAI", "AutoGen/AG2"]}
+  dimensions={["Đường cong học tập", "Kiểm soát", "Sẵn sàng production", "Debug", "Dự đoán chi phí", "Khả năng mở rộng", "Cộng đồng", "Hỗ trợ MCP"]}
+  data={[
+    [
+      "Dốc — khái niệm đồ thị, thiết kế trạng thái",
+      "Tối đa — mọi thứ tường minh",
+      "Cao nhất — checkpointing, streaming, LangSmith",
+      "Xuất sắc — replay trạng thái, LangSmith trace",
+      "Cao — đường token xác định",
+      "Đã chứng minh ở quy mô lớn (Uber, JP Morgan)",
+      "126K+ GitHub star, hệ sinh thái lớn",
+      "Qua LangChain tools"
+    ],
+    [
+      "Thoải — ẩn dụ vai trò trực giác",
+      "Trung bình — framework quản lý luồng",
+      "Đang phát triển — có gói Enterprise",
+      "Tốt — log chi tiết, output task",
+      "Trung bình — ủy thác thêm lượt gọi",
+      "Đang tăng trưởng doanh nghiệp",
+      "46K+ GitHub star, hoạt động tích cực",
+      "Native từ v1.10"
+    ],
+    [
+      "Trung bình — mẫu hội thoại",
+      "Thấp — hội thoại tự phát",
+      "Chưa đồng đều — v0.4 viết lại còn đang hoàn thiện",
+      "Khó — trace hội thoại",
+      "Thấp — độ dài hội thoại biến động",
+      "Enterprise qua Microsoft Agent Framework",
+      "Chia tách giữa Microsoft và AG2",
+      "Qua extension"
+    ]
+  ]}
+/>
+
+### Cân Nhắc Quan Trọng Cho Production
+
+1. **Kiểm soát chi phí**: Hội thoại hợp tác của AutoGen có thể phình to — một GroupChat 3 agent có thể dùng gấp 10 lần token so với pipeline tuần tự LangGraph cho cùng một tác vụ. Luôn đặt giới hạn `max_round`.
+
+2. **Tính xác định**: LangGraph cho thực thi xác định nhất. CrewAI với `Process.sequential` có thể dự đoán. AutoGen với `speaker_selection_method="auto"` về bản chất là không xác định.
+
+3. **Xử lý lỗi**: LangGraph cho phép định nghĩa node lỗi và logic retry tường minh trong đồ thị. CrewAI có retry task tích hợp. AutoGen dựa vào agent tự sửa trong hội thoại (không đáng tin cho đường dẫn quan trọng).
+
+4. **Kiểm thử**: LangGraph dễ test nhất — mock từng node, assert chuyển đổi trạng thái. Task CrewAI có thể test riêng lẻ. Hội thoại AutoGen khó viết test xác định nhất.
+
+5. **Phụ thuộc vendor**: LangGraph gắn bạn vào hệ sinh thái LangChain. CrewAI độc lập nhưng có quan điểm riêng. AutoGen/AG2 hỗ trợ backend LLM linh hoạt nhất.
+
+### Lộ Trình Chuyển Đổi
+
+Một mẫu phổ biến trong ngành: **prototype với CrewAI, đưa lên production với LangGraph**. Các trừu tượng cấp cao của CrewAI cho phép bạn xác nhận kiến trúc agent nhanh chóng. Khi workflow đã được chứng minh, chuyển sang LangGraph để có quản lý trạng thái, checkpointing và khả năng quan sát cấp production.
+
+<Quiz question="Vì sao AutoGen GroupChat có thể tốn nhiều token hơn đáng kể so với LangGraph cho cùng một tác vụ?">
+  <Option>AutoGen dùng model LLM lớn hơn theo mặc định</Option>
+  <Option correct>Độ dài hội thoại không xác định và agent tự nhiên mở rộng luồng tin nhắn</Option>
+  <Option>AutoGen không hỗ trợ nén context</Option>
+  <Option>LangGraph tự động cache kết quả trung gian</Option>
+</Quiz>
+
+## Tài Liệu Tham Khảo
+
+- [LangGraph Documentation](https://docs.langchain.com/oss/python/langgraph/overview) — Tài liệu chính thức với tutorial và API reference
+- [CrewAI Documentation](https://docs.crewai.com/) — Khái niệm cốt lõi, ví dụ và tính năng enterprise
+- [AG2 Documentation](https://docs.ag2.ai/) — Fork cộng đồng AG2 với ví dụ notebook
+- [Microsoft Agent Framework](https://www.microsoft.com/en-us/research/project/autogen/) — Đường production của Microsoft cho AutoGen
+- [Building LangGraph: Designing an Agent Runtime from First Principles](https://blog.langchain.com/building-langgraph/) — Phân tích kiến trúc sâu từ team LangGraph
+- [LLM Agents in Production: Architectures, Challenges, and Best Practices](https://www.zenml.io/blog/llm-agents-in-production-architectures-challenges-and-best-practices) — Các mẫu triển khai production
+- [Evaluating AI Agents: Real-World Lessons from Amazon](https://aws.amazon.com/blogs/machine-learning/evaluating-ai-agents-real-world-lessons-from-building-agentic-systems-at-amazon/) — Chiến lược đánh giá agent
+
+## Cheatsheet
+
+**LangGraph trong 30 giây:**
+- `StateGraph(TypedDict)` — Định nghĩa schema trạng thái
+- `graph.add_node("name", function)` — Thêm bước tính toán
+- `graph.add_edge(A, B)` — Kết nối các bước
+- `graph.add_conditional_edges(node, router_fn)` — Logic phân nhánh
+- `graph.compile(checkpointer=...)` — Bật persistence
+- `app.invoke(input, config={"configurable": {"thread_id": "..."}})` — Chạy với cách ly
+
+**CrewAI trong 30 giây:**
+- `Agent(role, goal, backstory, tools)` — Định nghĩa ai
+- `Task(description, expected_output, agent)` — Định nghĩa làm gì
+- `Crew(agents, tasks, process)` — Tập hợp nhóm
+- `crew.kickoff(inputs={...})` — Thực thi
+- Loại process: `sequential`, `hierarchical`
+
+**AutoGen trong 30 giây:**
+- `ConversableAgent(name, system_message, llm_config)` — Định nghĩa agent
+- `GroupChat(agents, max_round)` — Tạo hội thoại
+- `GroupChatManager(groupchat)` — Quản lý lượt nói
+- `agent.initiate_chat(manager, message)` — Bắt đầu
+- `human_input_mode`: ALWAYS, TERMINATE, NEVER
+
+**Sơ đồ quyết định:**
+- Cần kiểm soát tối đa + độ tin cậy production? → **LangGraph**
+- Cần prototype nhanh với nhóm theo vai trò? → **CrewAI**
+- Cần suy luận hợp tác + thực thi code? → **AutoGen**
+- Chưa chắc chắn? → Bắt đầu với CrewAI, chuyển sang LangGraph khi cần
+
+**Các con số chính (tháng 4/2026):**
+- LangGraph: 126K+ GitHub star, 90M lượt tải hàng tháng
+- CrewAI: 46K+ GitHub star, 12M lượt thực thi agent hàng ngày
+- AutoGen/AG2: 40K+ GitHub star (tổng cộng các fork)

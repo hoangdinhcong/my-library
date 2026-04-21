@@ -1,0 +1,585 @@
+---
+title: "AI Agents & Agentic Workflows"
+domain: "ai-engineering"
+tags: [ai-agents, agentic-workflows, llm, tool-use, multi-agent, react, planning, memory, orchestration]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://www.anthropic.com/research/building-effective-agents"
+  - "https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf"
+  - "https://arxiv.org/abs/2501.09136"
+  - "https://capabl.in/blog/agentic-ai-design-patterns-react-rewoo-codeact-and-beyond"
+  - "https://www.datacamp.com/tutorial/crewai-vs-langgraph-vs-autogen"
+  - "https://langfuse.com/blog/2025-03-19-ai-agent-comparison"
+  - "https://vellum.ai/blog/agentic-workflows-emerging-architectures-and-design-patterns"
+  - "https://www.ibm.com/think/topics/ai-agent-memory"
+  - "https://platform.claude.com/docs/en/agent-sdk/overview"
+  - "https://arxiv.org/html/2512.20845"
+  - "https://langfuse.com/blog/2024-07-ai-agent-observability-with-langfuse"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "llm-fine-tuning-model-customization"
+  - "prompt-engineering-llm-optimization"
+  - "model-context-protocol-mcp"
+  - "vector-databases-embeddings"
+  - "llm-agents-frameworks-langgraph-crewai"
+  - "system-design-ai-systems"
+  - "observability-sre-practices"
+  - "ai-code-generation-vibe-coding"
+  - "api-design-developer-experience"
+  - "ai-coding-assistants-copilot-cursor"
+status: "draft"
+---
+
+## Overview
+
+An AI agent is a system where an LLM dynamically decides what to do next -- choosing which tools to call, what information to retrieve, and when to stop -- rather than following a hardcoded sequence. The critical distinction from Anthropic's guide: **workflows** are LLMs orchestrated through predefined code paths, while **agents** are systems where the LLM autonomously directs its own processes. Most production systems actually sit on a spectrum between these two, and the most practical advice is to start with deterministic workflows and introduce agent autonomy only where the problem demands it.
+
+For an AI engineer already working with RAG and LLMs, agents represent the next architectural evolution. Where RAG gives your LLM access to knowledge, agents give your LLM the ability to *act* -- query databases, call APIs, write code, delegate to other models, and iteratively refine results. The market is moving fast: Gartner predicts 40% of enterprise applications will embed AI agents by end of 2026 (up from under 5% in 2025), and multi-agent system inquiries surged 1,445% from Q1 2024 to Q2 2025.
+
+The practical challenge is that agents are fundamentally harder to build reliably than single-shot LLM calls. Every loop iteration compounds error probability, tool calls can fail, and autonomous decision-making means your system can go off the rails in ways you didn't anticipate. This note covers the design patterns, frameworks, and production strategies you need to build agentic systems that actually work.
+
+<Quiz question="What is the key distinction between a 'workflow' and an 'agent' in Anthropic's framework?">
+  <Option>Agents use more powerful models than workflows</Option>
+  <Option correct>Workflows follow predefined code paths; agents have the LLM dynamically direct its own processes</Option>
+  <Option>Agents are always multi-model; workflows use a single model</Option>
+  <Option>Workflows cannot use tools; only agents can call external APIs</Option>
+</Quiz>
+
+## Core Concepts
+
+### The Agent Loop
+
+Every agent, regardless of framework, runs some variation of this loop:
+
+```
+while not done:
+    observe()    # Read environment state, tool results, user input
+    think()      # LLM reasons about what to do next
+    act()        # Execute tool call, generate output, or delegate
+    evaluate()   # Check if task is complete or needs another iteration
+```
+
+The loop continues until a termination condition is met: task completion, max iterations reached, confidence threshold crossed, or human intervention requested. The quality of your agent depends on how well you design each phase of this loop.
+
+<Diagram steps="Observe -> Think -> Act -> Evaluate -> (loop or stop)" title="The Agent Loop" />
+
+<WhyPrompt question="Why does the agent loop repeat rather than executing a fixed sequence of steps?" answer="Because the environment is dynamic and the task path cannot always be predetermined. After each action, the agent observes new results -- a tool call might return unexpected data, a query might fail, or partial results might reveal a new subproblem. The loop structure lets the agent adapt its plan based on what it actually sees, rather than blindly executing a plan that may no longer fit reality." />
+
+### Tool Use
+
+Tools are the bridge between reasoning and reality. Without tools, an agent is just an LLM talking to itself. Tool design is arguably more important than prompt engineering for agent quality.
+
+**Tool categories:**
+- **Data tools** -- read from databases, APIs, file systems, search engines
+- **Action tools** -- send emails, create records, deploy code, make purchases
+- **Computation tools** -- run code, perform calculations, transform data
+- **Communication tools** -- message other agents, escalate to humans
+
+**Tool design principles (from Anthropic's guide):**
+- Invest as much effort in agent-computer interfaces (ACI) as you would in human-computer interfaces (HCI)
+- Make tool descriptions crystal clear with example usage and edge cases
+- Use poka-yoke design: structure arguments to prevent misuse
+- Keep formats close to natural text patterns -- avoid unnecessary complexity
+- Test extensively with real LLM calls to identify and fix model mistakes
+
+```python
+# Good tool definition -- clear, constrained, documented
+tools = [{
+    "name": "search_orders",
+    "description": "Search customer orders by order ID, email, or date range. "
+                   "Returns max 10 results. Use order_id for exact lookup, "
+                   "email for customer history, date range for bulk queries.",
+    "parameters": {
+        "order_id": {"type": "string", "description": "Exact order ID (e.g., 'ORD-12345')"},
+        "email": {"type": "string", "description": "Customer email for history lookup"},
+        "start_date": {"type": "string", "description": "ISO date, inclusive (e.g., '2026-01-01')"},
+        "end_date": {"type": "string", "description": "ISO date, inclusive"},
+    }
+}]
+```
+
+<WhyPrompt question="Why does Anthropic say tool design matters as much as prompt engineering?" answer="Prompt engineering shapes how the LLM reasons, but tool design shapes what the LLM can actually do -- and how accurately it does it. A poorly described tool leads to wrong parameter choices, incorrect usage, and cascading failures in the agent loop. Since every agent action goes through a tool call, a bad tool interface multiplies errors across every iteration. Clear descriptions, constrained types, and examples let the model use tools correctly without guess-work." />
+
+### Memory
+
+Agents need memory to maintain context across interactions and learn from past experience. There are three distinct types:
+
+**Short-term memory (conversation context):** The current conversation history sitting in the LLM context window. This is the simplest form -- just pass previous messages. Limited by context window size, so you need strategies for summarization or sliding windows on long conversations.
+
+**Working memory (scratchpad):** The agent's internal reasoning state during a task -- intermediate results, current plan, hypotheses being tested. Distinct from conversation history: short-term memory is *what was said*, working memory is *what the agent is currently thinking*. Often implemented as a structured state object passed between loop iterations.
+
+**Long-term memory (persistent):** Information that persists across sessions. Three subtypes mirror human cognition:
+- **Episodic** -- past experiences and outcomes ("last time this customer complained, offering a 10% discount resolved it")
+- **Semantic** -- facts and knowledge ("our return policy is 30 days")
+- **Procedural** -- learned procedures and skills ("to process a refund, first check order status, then verify payment method, then issue credit")
+
+Implementation approaches: vector databases for semantic search over past interactions, structured databases for factual knowledge, and in some advanced systems, fine-tuning or prompt caching for procedural learning.
+
+### Planning
+
+Planning is how agents decompose complex tasks into manageable steps. Two fundamental approaches:
+
+**Plan-then-execute:** Create the full plan upfront, then execute each step. More efficient for predictable tasks (fewer LLM calls), but brittle when unexpected results appear mid-execution.
+
+**Interleaved planning:** Plan one step, execute it, observe the result, then plan the next step. More adaptive but higher latency and token cost. ReAct is the canonical example.
+
+**Hierarchical planning:** A high-level planner decomposes the task into subtasks, each delegated to a specialist agent or sub-planner. This is how most multi-agent systems work in practice.
+
+### Reflection
+
+Reflection is when an agent evaluates its own outputs before delivering them. Patterns include:
+
+- **Self-critique:** Agent reviews its answer against quality criteria ("Is this response complete? Does it address the user's question? Are there factual errors?")
+- **Verification:** Agent uses tools to fact-check its own claims
+- **Iterative refinement:** Generate, evaluate, improve cycle (evaluator-optimizer pattern)
+
+Reflection significantly reduces hallucinations and improves output quality, but adds latency and cost. Use it for high-stakes outputs where quality justifies the overhead.
+
+<Quiz question="What distinguishes 'working memory' from 'short-term memory' in an agent system?">
+  <Option>Working memory is stored in a vector database; short-term memory is in RAM</Option>
+  <Option>They are the same thing -- both refer to the LLM context window</Option>
+  <Option correct>Short-term memory is what was said (conversation history); working memory is what the agent is currently thinking (scratchpad, intermediate results, active plan)</Option>
+  <Option>Working memory persists across sessions; short-term memory does not</Option>
+</Quiz>
+
+## How It Works: Agentic Design Patterns
+
+### ReAct (Reasoning + Acting)
+
+The most widely used pattern. The agent alternates between thinking (chain-of-thought reasoning) and acting (tool calls) in a continuous loop:
+
+```
+Thought: I need to find the customer's order history
+Action: search_orders(email="alice@example.com")
+Observation: [Order ORD-123: Widget, delivered 2026-03-15]
+Thought: Found one recent order. Let me check if there are return requests.
+Action: search_tickets(order_id="ORD-123")
+Observation: [Ticket #456: "Item arrived damaged"]
+Thought: Customer has a damaged item complaint. I should offer a replacement.
+```
+
+**When to use:** Interactive systems, troubleshooting, tasks requiring real-time adaptation.
+**Trade-offs:** High token usage due to verbose reasoning at every step. Sequential nature limits throughput. But excellent explainability -- you can trace exactly why the agent made each decision.
+
+<CompareTable items={["ReAct", "ReWOO"]} dimensions={["Execution model", "Token cost", "Adaptability", "Best for"]} data={[["Sequential: reason at every step", "Plan once, execute in parallel"], ["High (5-10x single call)", "Low (5-10x cheaper than ReAct)"], ["High -- adapts based on each observation", "Low -- cannot recover if initial plan is wrong"], ["Dynamic tasks, real-time troubleshooting", "Predictable batch tasks, structured extraction"]]} />
+
+### ReWOO (Reasoning Without Observation)
+
+Decouples planning from execution into three phases:
+
+1. **Planner:** LLM generates complete multi-step plan with abstract placeholders for tool results
+2. **Workers:** Execute all tool calls in parallel (no LLM reasoning between calls)
+3. **Solver:** LLM synthesizes all results into final answer
+
+**When to use:** Batch processing, structured data extraction, predictable workflows.
+**Trade-offs:** 5-10x token reduction vs ReAct. Enables parallel execution. But fragile -- cannot recover if the initial plan is wrong. No self-correction during execution.
+
+### Plan-and-Execute
+
+Similar to ReWOO but with explicit replanning:
+
+1. Create initial plan
+2. Execute first step
+3. Evaluate result -- does the plan need updating?
+4. If yes, replan from current state
+5. Continue until done
+
+**When to use:** Complex multi-step tasks where the path isn't fully predictable but you want more structure than pure ReAct.
+**Trade-offs:** Balances efficiency and adaptability. Less token overhead than ReAct, more resilient than ReWOO.
+
+### Orchestrator-Workers
+
+A central orchestrator LLM dynamically decomposes tasks and delegates to specialized worker LLMs:
+
+```python
+# Pseudocode
+orchestrator_prompt = """
+Given this task, break it into subtasks and assign each to a specialist:
+- researcher: finds information
+- analyst: processes data
+- writer: produces final output
+"""
+
+subtasks = orchestrator.plan(user_task)
+results = [worker.execute(subtask) for subtask in subtasks]
+final = orchestrator.synthesize(results)
+```
+
+**When to use:** Complex tasks requiring diverse capabilities, or when subtasks can't be predetermined.
+**Trade-offs:** Flexible but expensive (multiple LLM calls). Quality depends on orchestrator's ability to decompose well.
+
+### Evaluator-Optimizer
+
+One LLM generates, another evaluates, in a refinement loop:
+
+```
+Generator: [produces draft response]
+Evaluator: "The response misses the cost analysis. Score: 6/10"
+Generator: [revises with cost analysis added]
+Evaluator: "Comprehensive and accurate. Score: 9/10"
+-> Return final response
+```
+
+**When to use:** When clear evaluation criteria exist and iterative improvement demonstrably helps (writing, code generation, analysis).
+
+### Routing
+
+Classify input and direct to specialized handlers. Not agentic in itself, but a critical building block:
+
+```python
+route = classifier.classify(user_input)  # "billing" | "technical" | "general"
+if route == "billing":
+    response = billing_agent.handle(user_input)
+elif route == "technical":
+    response = technical_agent.handle(user_input)
+```
+
+**When to use:** When you have distinct categories of requests that benefit from specialized handling.
+
+### Reflexion
+
+A self-improving pattern where the agent reflects on failures to do better on subsequent attempts:
+
+1. **Actor** generates a response/action
+2. **Evaluator** scores the result (unit tests, heuristic checks, LLM judge)
+3. **Self-reflection** module produces verbal feedback explaining *what went wrong*
+4. Feedback is appended to the agent's working memory
+5. Actor retries with the accumulated self-reflections
+
+Reflexion is particularly effective for coding tasks (run tests, reflect on failures, fix code) and reasoning benchmarks. Multi-Agent Reflexion (MAR) extends this by having multiple agents debate before reflecting, improving accuracy further (47% vs 44% EM on HotPotQA) at ~3x computational cost.
+
+**When to use:** Tasks with verifiable success criteria (tests, factual checks). Iterative debugging. Not suitable for tasks where you cannot evaluate correctness automatically.
+
+### LATS (Language Agent Tree Search)
+
+Combines planning with Monte Carlo Tree Search (MCTS):
+
+1. **Selection** -- pick the most promising node in the search tree (using UCT formula)
+2. **Expansion** -- generate multiple candidate actions from that node
+3. **Evaluation** -- score each candidate using an LLM or external feedback
+4. **Backpropagation** -- propagate scores up the tree to inform future selections
+
+LATS explores multiple reasoning paths simultaneously rather than committing to a single trajectory. When one path fails, the agent backtracks and tries alternatives. This makes it significantly more robust than ReAct for complex reasoning tasks, at the cost of higher token usage (exploring many branches).
+
+**When to use:** Complex reasoning where the first attempt often fails. Programming contests, math problems, multi-step planning. Not suitable for latency-sensitive applications due to high computational cost.
+
+### Multi-Agent Collaboration
+
+Multiple agents with distinct roles communicate to solve problems. Common topologies:
+
+- **Sequential pipeline:** Agent A -> Agent B -> Agent C (assembly line)
+- **Hierarchical:** Manager agent delegates to worker agents
+- **Decentralized/swarm:** Agents communicate peer-to-peer, no central coordinator
+- **Debate:** Multiple agents argue different positions, a judge synthesizes
+
+<Quiz question="You need to build a batch data extraction pipeline with a predictable, structured workflow. Which pattern should you choose?">
+  <Option>ReAct -- because it is the most widely used and flexible</Option>
+  <Option correct>ReWOO -- plan all at once, execute tools in parallel, synthesize results; 5-10x cheaper and faster for predictable workflows</Option>
+  <Option>Reflexion -- because it can self-correct if something goes wrong</Option>
+  <Option>LATS -- because it explores multiple paths and backtracks on failure</Option>
+</Quiz>
+
+## Practical Applications
+
+### Agentic RAG
+
+The natural evolution of the RAG systems you already know. Instead of a static retrieve-then-read pipeline, an agent decides *how* to retrieve:
+
+```python
+# Static RAG: always the same flow
+docs = retriever.search(query)
+answer = llm.generate(query, docs)
+
+# Agentic RAG: agent decides retrieval strategy
+thought = "This is a multi-part question. I need to decompose it."
+sub_queries = llm.decompose(query)
+all_docs = []
+for sq in sub_queries:
+    docs = retriever.search(sq)
+    if not relevant_enough(docs):
+        sq_rewritten = llm.rewrite_query(sq)
+        docs = retriever.search(sq_rewritten)
+    all_docs.extend(docs)
+answer = llm.synthesize(query, all_docs)
+```
+
+Key capabilities agentic RAG adds: query decomposition, adaptive retrieval (retry with rewritten queries), multi-source retrieval (search different indexes or databases), self-verification (check retrieved docs for relevance before generating).
+
+### Customer Support Agents
+
+Natural fit: conversational interface, clear tool integration (order lookup, refund processing, ticket creation), and measurable success metrics.
+
+### Coding Agents
+
+Particularly effective because: solutions are verifiable (run tests), iterative feedback loops are natural (edit-compile-test), and the problem space is well-defined.
+
+### Research and Analysis Agents
+
+Multi-step research: search multiple sources, cross-reference findings, synthesize reports. The orchestrator-workers pattern shines here.
+
+### Workflow Automation
+
+Replace rigid RPA with adaptive agents that can handle edge cases, make judgment calls on ambiguous inputs, and recover from errors.
+
+## Key Trade-offs
+
+### Autonomy vs Control
+
+| More Autonomy | More Control |
+|---|---|
+| Handles edge cases | Predictable behavior |
+| Fewer hardcoded paths | Easier to debug |
+| Can be creative | Auditable decisions |
+| Risk of going off-rails | May fail on novel inputs |
+
+**Practical rule:** Start with maximum control (deterministic workflows). Add autonomy incrementally where you can measure improvement and have guardrails.
+
+### Cost and Latency
+
+Every loop iteration costs tokens and time. A ReAct agent might make 5-15 LLM calls to answer one question. At $3/M input tokens and $15/M output tokens (Claude Opus-class), a complex agent interaction can cost $0.10-0.50. Latency compounds similarly: 5 sequential LLM calls at 2 seconds each = 10 seconds minimum.
+
+**Mitigation strategies:**
+- Use smaller/faster models for routing and simple tool calls
+- Parallelize where possible (ReWOO pattern, parallel tool calls)
+- Cache common queries and tool results
+- Set iteration limits to prevent runaway costs
+
+### Reliability
+
+Compound failure is the fundamental challenge. If each step has 95% accuracy, a 5-step chain drops to ~77% accuracy. A 10-step chain: ~60%.
+
+**Mitigation strategies:**
+- Explicit verification steps after critical actions
+- Human-in-the-loop for high-stakes decisions
+- Comprehensive logging and observability
+- Graceful degradation -- fall back to simpler workflows when agent fails
+- Evaluation datasets and regression testing before deployment
+
+### Frameworks vs Custom
+
+| Framework (LangGraph, CrewAI) | Custom Implementation |
+|---|---|
+| Faster development | Full control |
+| Community patterns | No abstraction overhead |
+| Built-in observability | Easier to debug |
+| Vendor coupling risk | More maintenance burden |
+
+**Anthropic's recommendation:** Start with direct LLM API usage. Add frameworks only when proven necessary. If using frameworks, understand the underlying mechanisms thoroughly -- don't treat them as black boxes.
+
+## Interoperability Protocols
+
+The agent ecosystem is converging on standardized protocols for connecting agents to tools and to each other:
+
+### Model Context Protocol (MCP)
+
+Anthropic's open standard for connecting LLMs to external tools and data sources. Think of it as USB-C for AI -- a universal interface so agents can use any tool without custom integration code.
+
+- **Architecture:** Client-server model. Agent is the MCP client, tools are MCP servers
+- **Key benefit:** Write a tool once as an MCP server, any MCP-compatible agent can use it
+- **In practice:** Claude Agent SDK has native MCP support. Custom tools run as in-process MCP servers (no separate process needed)
+
+### Agent-to-Agent Protocol (A2A)
+
+Google's protocol for agent interoperability. Enables agents from different vendors/frameworks to discover each other and collaborate:
+
+- **Agent Cards:** JSON metadata describing an agent's capabilities, published at a known URL
+- **Task lifecycle:** Agents submit tasks to each other, track progress, receive results
+- **Use case:** Your internal agent needs to call a partner's agent -- A2A provides the handshake
+
+### AG-UI (Agent-User Interface)
+
+Emerging protocol for standardized agent-to-user interactions, handling streaming responses, tool approval flows, and structured UI elements.
+
+**Practical takeaway:** Build your tools as MCP servers from day one. This future-proofs your investment regardless of which agent framework or model you use later.
+
+## Observability and Evaluation
+
+You cannot debug what you cannot see. Agent observability is no longer optional in production.
+
+### Observability Stack
+
+| Tool | Type | Best For |
+|------|------|----------|
+| **Langfuse** | Open-source (MIT) | Teams wanting self-hosted, full-featured tracing |
+| **LangSmith** | Commercial | LangChain-native teams, near-zero overhead |
+| **AgentOps** | Commercial | Multi-agent monitoring, agent-to-agent communication |
+| **Arize Phoenix** | Open-source | ML teams already using Arize for model monitoring |
+
+### What to Trace
+
+Every agent execution should produce a trace containing:
+- **Span tree:** Each LLM call, tool call, and decision point as a nested span
+- **Input/output pairs:** Full prompts and responses at each step
+- **Token usage and cost:** Per-step and total
+- **Latency breakdown:** Where time is spent (LLM inference vs tool execution)
+- **Decision audit:** Why the agent chose action A over action B
+
+### Evaluation Approaches
+
+| Method | Usage Rate | When to Use |
+|--------|-----------|-------------|
+| Human-in-the-loop | 74.2% | Gold standard, expensive, use for calibration |
+| LLM-as-a-judge | 51.6% | Scalable quality assessment, needs calibration against human |
+| Rule-based checks | 42.9% | Format validation, safety checks, deterministic criteria |
+| End-to-end task completion | -- | The metric that matters most: did the agent solve the problem? |
+
+Build evaluation datasets covering common cases, edge cases, and adversarial inputs. Run regression tests before every deployment. Track task completion rate, cost per task, and latency P50/P95/P99.
+
+## Guardrails and Safety
+
+### Layered Guardrails Architecture
+
+```
+Layer 1: Input validation     (schema checks, PII detection, prompt injection defense)
+Layer 2: Tool-level controls  (rate limits, allowed actions, parameter bounds)
+Layer 3: Output filtering     (toxicity, hallucination detection, format validation)
+Layer 4: Human escalation     (confidence thresholds, risk-based routing)
+```
+
+**Critical principle:** The most reliable guardrails are implemented in code, not prompts. Prompt-based instructions can be circumvented; API-level permission systems cannot.
+
+### Human-in-the-Loop Patterns
+
+- **Approval gates:** Agent proposes action, human approves/rejects before execution. Use for irreversible or high-cost actions (financial transactions, data deletion, customer communications).
+- **Session tainting:** Once an agent encounters an edge case or low-confidence situation, the entire session is flagged for human review -- not just the single decision.
+- **Progressive autonomy:** Start with human approval on everything, then gradually whitelist action types as the agent proves reliable. Track approval rates to identify what to automate next.
+
+### Risk-Based Escalation Matrix
+
+```
+Low risk + High confidence    -> Full automation
+Low risk + Low confidence     -> Agent acts, log for review
+High risk + High confidence   -> Agent drafts, human approves
+High risk + Low confidence    -> Route to human immediately
+```
+
+## Frameworks Comparison
+
+### LangGraph
+- **Approach:** Graph-based workflow as a directed state machine
+- **Best for:** Complex stateful workflows, conditional branching, human-in-the-loop
+- **Strengths:** Most flexible, durable execution, production-tested
+- **Learning curve:** Steep -- requires understanding graph concepts and state management
+- **Code style:** Explicit nodes and edges, programmatic control flow
+
+### CrewAI
+- **Approach:** Role-based agent teams (like assigning job titles)
+- **Best for:** Multi-agent teams with clear role separation
+- **Strengths:** Intuitive mental model, YAML-driven config, fastest setup
+- **Learning curve:** Gentle -- role/task abstraction is easy to grasp
+- **Code style:** Declarative agent and task definitions
+
+### AutoGen (Microsoft)
+- **Approach:** Conversational agent architecture
+- **Best for:** Chat-driven multi-agent workflows, research prototyping
+- **Strengths:** Flexible conversation patterns, no-code Studio option
+- **Learning curve:** Moderate
+- **Code style:** Agent-to-agent message passing
+
+### Claude Agent SDK
+- **Approach:** Full agent runtime extracted from Claude Code (formerly Claude Code SDK)
+- **Best for:** Production agents with Claude, MCP tool integration
+- **Strengths:** Built-in agent loop, native MCP support, file/shell/web tools out of the box, in-process MCP servers for custom tools
+- **Learning curve:** Low-moderate -- familiar if you have used Claude Code
+- **Code style:** Pythonic agent definition with tool decorators, TypeScript also available
+- **Status (March 2026):** Python v0.1.48, TypeScript v0.2.71
+
+### Native API Tool Calling (Claude / OpenAI)
+- **Approach:** Raw API-level tool calling, build your own loop
+- **Best for:** Single-agent workflows, building custom frameworks, maximum control
+- **Strengths:** No dependency overhead, direct control, best model integration
+- **Learning curve:** Low -- just API calls
+- **Code style:** Bare-metal tool definitions and message handling
+
+### When to use what
+
+```
+Simple tool-calling agent     -> Native API (Claude/OpenAI)
+Claude-based production agent -> Claude Agent SDK (built-in MCP, agent loop)
+Complex stateful workflow     -> LangGraph
+Multi-agent team              -> CrewAI or AutoGen
+Research/prototype            -> AutoGen or CrewAI
+Production w/ max control     -> Custom on native API
+```
+
+## Production Best Practices
+
+1. **Start simple.** Single LLM call -> workflow -> single agent -> multi-agent. Only escalate complexity when you have evidence the simpler approach fails.
+
+2. **Design tools obsessively.** Your agent is only as good as its tools. Clear descriptions, constrained parameters, comprehensive error handling.
+
+3. **Make reasoning visible.** Log every thought, action, and observation. You cannot debug what you cannot see.
+
+4. **Set hard limits.** Max iterations, max tokens, max cost per request. Agents without guardrails will surprise you.
+
+5. **Evaluate systematically.** Build evaluation datasets. Measure task completion rate, tool call accuracy, cost per task, and latency. Regression test before every deployment.
+
+6. **Use human-in-the-loop for high stakes.** Approvals for actions with real-world consequences (sending money, deleting data, contacting customers).
+
+7. **Version everything.** Prompts, tool definitions, evaluation datasets, agent configurations. Treat agent development like software development.
+
+8. **Deploy gradually.** Internal users first, then small percentage of traffic, then full rollout. A/B test agent versions.
+
+## Further Reading
+
+- [Building Effective Agents (Anthropic)](https://www.anthropic.com/research/building-effective-agents) -- The definitive guide on when and how to build agents. Start here.
+- [A Practical Guide to Building Agents (OpenAI)](https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf) -- OpenAI's production-focused guide.
+- [Agentic RAG Survey (arXiv)](https://arxiv.org/abs/2501.09136) -- Comprehensive survey of agentic RAG architectures.
+- [ReAct Paper (Yao et al., 2023)](https://arxiv.org/abs/2210.03629) -- Original ReAct paper.
+- [LangGraph Documentation](https://langchain-ai.github.io/langgraph/) -- Most mature agent framework.
+- [AI Agent Comparison (Langfuse)](https://langfuse.com/blog/2025-03-19-ai-agent-comparison) -- Framework comparison with benchmarks.
+- [Agentic Design Patterns (Capabl)](https://capabl.in/blog/agentic-ai-design-patterns-react-rewoo-codeact-and-beyond) -- Pattern deep-dive with code examples.
+- [Claude Agent SDK Overview](https://platform.claude.com/docs/en/agent-sdk/overview) -- Anthropic's agent runtime with native MCP.
+- [Multi-Agent Reflexion (MAR)](https://arxiv.org/html/2512.20845) -- Multi-agent debate + reflection framework.
+- [AI Agent Observability with Langfuse](https://langfuse.com/blog/2024-07-ai-agent-observability-with-langfuse) -- Open-source tracing and evaluation.
+- [State of Agent Engineering (LangChain)](https://www.langchain.com/state-of-agent-engineering) -- 2025-2026 production survey data.
+
+## Cheatsheet
+
+**What makes it "agentic":** LLM decides what to do next (not hardcoded). Has a loop. Uses tools. Can adapt based on observations.
+
+**The agent loop:** Observe -> Think -> Act -> Evaluate -> (repeat or stop)
+
+**Key design patterns:**
+- **ReAct** -- think-act-observe loop. Flexible, explainable, expensive. Use for interactive/dynamic tasks.
+- **ReWOO** -- plan all at once, execute in parallel, synthesize. 5-10x cheaper. Use for predictable batch tasks.
+- **Plan-and-Execute** -- plan, execute, replan if needed. Middle ground.
+- **Reflexion** -- act, evaluate, self-reflect, retry. Use when success is verifiable (tests, checks).
+- **LATS** -- tree search over action space (MCTS). Use for hard reasoning. Very expensive.
+- **Orchestrator-Workers** -- central planner delegates to specialists. Use for complex multi-capability tasks.
+- **Evaluator-Optimizer** -- generate then critique in a loop. Use when quality criteria are clear.
+- **Routing** -- classify input, send to specialist handler. Use as a building block.
+
+**Memory types:** Short-term (conversation) | Working (scratchpad) | Long-term (episodic, semantic, procedural)
+
+**Protocols:** MCP (tools) | A2A (agent-to-agent) | AG-UI (agent-to-user)
+
+**Framework decision tree:**
+- Need max control? -> Native API
+- Claude-based production? -> Claude Agent SDK
+- Complex stateful workflow? -> LangGraph
+- Multi-agent team? -> CrewAI
+- Research prototype? -> AutoGen
+
+**Observability:** Langfuse (open-source) | LangSmith (LangChain) | AgentOps (multi-agent)
+
+**Guardrails layers:** Input validation -> Tool controls -> Output filtering -> Human escalation
+
+**Risk matrix:** Low-risk/high-confidence = automate | High-risk/low-confidence = route to human
+
+**Reliability formula:** 0.95^N accuracy for N steps. 5 steps = 77%. 10 steps = 60%. Add verification steps.
+
+**Cost rule of thumb:** Agent interaction = 5-15x cost of single LLM call. Budget accordingly.
+
+**Golden rules:**
+1. Start with the simplest solution that works
+2. Tool design matters more than prompt engineering
+3. Make reasoning visible (log everything)
+4. Set hard limits (iterations, tokens, cost)
+5. Evaluate with datasets, not vibes
+6. Human-in-the-loop for high-stakes actions
+7. Deploy gradually, measure everything
+8. Build tools as MCP servers from day one
+9. Guardrails in code, not prompts
+10. Progressive autonomy: earn trust before removing human oversight

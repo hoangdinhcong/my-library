@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MLOps & ML Deployment Pipelines - Interactive Lesson</title>
+<style>
+  :root {
+    --bg: #0f1117; --surface: #161b22; --surface2: #1c2129;
+    --border: #30363d; --text: #e1e4e8; --text-muted: #8b949e;
+    --accent: #58a6ff; --accent2: #a78bfa; --green: #3fb950;
+    --red: #f85149; --orange: #d29922; --pink: #f472b6;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+  .container { max-width: 900px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 28px; color: var(--accent); margin-bottom: 8px; }
+  h2 { font-size: 22px; color: var(--accent2); margin: 40px 0 16px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 17px; color: var(--text); margin: 24px 0 12px; }
+  p { margin: 8px 0; color: var(--text-muted); }
+  .progress-bar { width: 100%; height: 6px; background: var(--surface2); border-radius: 3px; margin: 16px 0 32px; overflow: hidden; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); border-radius: 3px; transition: width 0.5s ease; }
+  .section { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin: 20px 0; }
+  .highlight { background: var(--surface2); border-left: 3px solid var(--accent); padding: 12px 16px; margin: 12px 0; border-radius: 0 8px 8px 0; }
+  code { background: var(--surface2); color: var(--green); padding: 2px 6px; border-radius: 4px; font-size: 14px; }
+  pre { background: var(--surface2); padding: 16px; border-radius: 8px; overflow-x: auto; margin: 12px 0; font-size: 13px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  .btn { display: inline-block; padding: 10px 20px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); cursor: pointer; font-size: 14px; transition: all 0.2s; margin: 4px; }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.selected { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .btn.correct { background: var(--green); color: var(--bg); border-color: var(--green); }
+  .btn.incorrect { background: var(--red); color: #fff; border-color: var(--red); }
+  .quiz { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin: 20px 0; }
+  .quiz-question { font-size: 15px; color: var(--text); margin-bottom: 16px; font-weight: 500; }
+  .quiz-feedback { margin-top: 12px; padding: 12px 16px; border-radius: 8px; display: none; font-size: 14px; }
+  .quiz-feedback.show { display: block; }
+  .quiz-feedback.correct { background: rgba(63, 185, 80, 0.15); border: 1px solid var(--green); color: var(--green); }
+  .quiz-feedback.incorrect { background: rgba(248, 81, 73, 0.15); border: 1px solid var(--red); color: var(--red); }
+  .interactive { background: var(--surface); border: 1px solid var(--accent); border-radius: 12px; padding: 24px; margin: 20px 0; }
+  .interactive-title { color: var(--accent); font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .pipeline-viz { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  .pipeline-step { padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.3s; border: 2px solid transparent; text-align: center; min-width: 100px; }
+  .pipeline-arrow { color: var(--text-muted); font-size: 20px; }
+  .slider-container { margin: 16px 0; }
+  .slider-container label { display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 6px; }
+  .slider-container input[type=range] { width: 100%; accent-color: var(--accent); }
+  .metric-display { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+  .metric { background: var(--surface2); border-radius: 8px; padding: 12px; text-align: center; }
+  .metric-value { font-size: 24px; font-weight: 700; color: var(--accent); }
+  .metric-label { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+  .drag-container { display: flex; gap: 24px; flex-wrap: wrap; margin: 16px 0; }
+  .drag-column { flex: 1; min-width: 200px; }
+  .drag-column h4 { font-size: 13px; color: var(--text-muted); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 1px; }
+  .drag-zone { min-height: 60px; background: var(--surface2); border: 2px dashed var(--border); border-radius: 8px; padding: 8px; }
+  .drag-item { padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; margin: 4px 0; cursor: grab; font-size: 13px; transition: all 0.2s; user-select: none; }
+  .drag-item:hover { border-color: var(--accent); }
+  .drag-item.dragging { opacity: 0.5; }
+  .score-badge { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+  .tab-bar { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .tab { padding: 8px 16px; cursor: pointer; color: var(--text-muted); border-bottom: 2px solid transparent; font-size: 14px; transition: all 0.2s; }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+  .comparison-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; }
+  .comparison-table th { background: var(--surface2); padding: 10px; text-align: left; color: var(--accent); border: 1px solid var(--border); }
+  .comparison-table td { padding: 10px; border: 1px solid var(--border); }
+  .nav-buttons { display: flex; justify-content: space-between; margin: 32px 0; }
+  .nav-btn { padding: 12px 24px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); cursor: pointer; font-size: 14px; transition: all 0.2s; }
+  .nav-btn:hover { background: var(--accent); color: var(--bg); }
+  .nav-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .step-indicator { display: flex; justify-content: center; gap: 8px; margin: 16px 0; }
+  .step-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); transition: all 0.3s; }
+  .step-dot.active { background: var(--accent); }
+  .step-dot.completed { background: var(--green); }
+  .drift-chart { width: 100%; height: 200px; position: relative; margin: 16px 0; overflow: hidden; }
+  .drift-canvas { width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>MLOps & ML Model Deployment Pipelines</h1>
+  <p>Interactive lesson covering the end-to-end lifecycle of deploying ML models in production.</p>
+  <div class="step-indicator" id="stepIndicator"></div>
+  <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width: 0%"></div></div>
+
+  <!-- Section 1: MLOps Lifecycle -->
+  <div class="lesson-section" id="section-0">
+    <h2>1. The ML Lifecycle Loop</h2>
+    <div class="section">
+      <p>Unlike software that is "done" once deployed, ML systems are inherently cyclical. The model's operating environment (data) constantly changes, requiring continuous monitoring and retraining.</p>
+      <div class="interactive">
+        <div class="interactive-title">Click each step to learn what happens</div>
+        <div class="pipeline-viz" id="lifecyclePipeline"></div>
+        <div id="stepDetail" class="highlight" style="display:none"></div>
+      </div>
+    </div>
+
+    <div class="quiz" id="quiz1">
+      <div class="quiz-question">Q: What makes ML CI/CD fundamentally different from traditional software CI/CD?</div>
+      <div class="quiz-options">
+        <button class="btn" onclick="checkQuiz('quiz1', this, false)">ML uses containers while software doesn't</button>
+        <button class="btn" onclick="checkQuiz('quiz1', this, true)">ML CI tests data schemas and model quality, CD deploys training pipelines, and CT is unique to ML</button>
+        <button class="btn" onclick="checkQuiz('quiz1', this, false)">ML requires more compute resources</button>
+        <button class="btn" onclick="checkQuiz('quiz1', this, false)">ML uses Git while software uses other version control</button>
+      </div>
+      <div class="quiz-feedback" id="quiz1-feedback"></div>
+    </div>
+  </div>
+
+  <!-- Section 2: Maturity Levels -->
+  <div class="lesson-section" id="section-1" style="display:none">
+    <h2>2. MLOps Maturity Levels</h2>
+    <div class="interactive">
+      <div class="interactive-title">Explore Google's MLOps Maturity Model</div>
+      <div class="tab-bar">
+        <div class="tab active" onclick="switchTab('maturity', 0, this)">Level 0: Manual</div>
+        <div class="tab" onclick="switchTab('maturity', 1, this)">Level 1: Pipeline Automation</div>
+        <div class="tab" onclick="switchTab('maturity', 2, this)">Level 2: CI/CD/CT</div>
+      </div>
+      <div class="tab-content active" id="maturity-0">
+        <h3>Level 0 -- Manual Process</h3>
+        <div class="metric-display">
+          <div class="metric"><div class="metric-value" style="color:var(--red)">0%</div><div class="metric-label">Automation</div></div>
+          <div class="metric"><div class="metric-value" style="color:var(--red)">Weeks</div><div class="metric-label">Deploy Frequency</div></div>
+          <div class="metric"><div class="metric-value" style="color:var(--red)">None</div><div class="metric-label">Monitoring</div></div>
+        </div>
+        <p>Data scientists train in notebooks, hand off serialized model files to engineers. Every deployment is a snowflake. No reproducibility, no monitoring, no automated retraining.</p>
+        <div class="highlight">The "throw it over the wall" anti-pattern. Common in orgs just starting with ML.</div>
+      </div>
+      <div class="tab-content" id="maturity-1">
+        <h3>Level 1 -- ML Pipeline Automation</h3>
+        <div class="metric-display">
+          <div class="metric"><div class="metric-value" style="color:var(--orange)">60%</div><div class="metric-label">Automation</div></div>
+          <div class="metric"><div class="metric-value" style="color:var(--orange)">Days</div><div class="metric-label">Deploy Frequency</div></div>
+          <div class="metric"><div class="metric-value" style="color:var(--orange)">Basic</div><div class="metric-label">Monitoring</div></div>
+        </div>
+        <p>Training is a reproducible, containerized pipeline. Key principle: <strong>experimental-operational symmetry</strong> -- the pipeline in dev is identical to production.</p>
+        <p>Continuous Training (CT) triggers retraining on schedule, data arrival, or performance degradation.</p>
+        <div class="highlight">The minimum viable MLOps. Most production ML teams should target this level first.</div>
+      </div>
+      <div class="tab-content" id="maturity-2">
+        <h3>Level 2 -- Full CI/CD/CT Automation</h3>
+        <div class="metric-display">
+          <div class="metric"><div class="metric-value" style="color:var(--green)">95%</div><div class="metric-label">Automation</div></div>
+          <div class="metric"><div class="metric-value" style="color:var(--green)">Hours</div><div class="metric-label">Deploy Frequency</div></div>
+          <div class="metric"><div class="metric-value" style="color:var(--green)">Full</div><div class="metric-label">Monitoring</div></div>
+        </div>
+        <p>Full automation: CI tests data + schemas + models, CD deploys training pipelines, CT auto-retrains. Data scientists iterate rapidly with automated validation at every stage.</p>
+        <div class="highlight">The gold standard. Requires significant platform investment. Worth it at scale (10+ models).</div>
+      </div>
+    </div>
+
+    <div class="quiz" id="quiz2">
+      <div class="quiz-question">Q: What is "experimental-operational symmetry" in MLOps?</div>
+      <div class="quiz-options">
+        <button class="btn" onclick="checkQuiz('quiz2', this, false)">Running the same number of experiments in dev and prod</button>
+        <button class="btn" onclick="checkQuiz('quiz2', this, false)">Using symmetric encryption for model artifacts</button>
+        <button class="btn" onclick="checkQuiz('quiz2', this, true)">The ML pipeline in development is identical to the one running in production</button>
+        <button class="btn" onclick="checkQuiz('quiz2', this, false)">Having equal team sizes for data science and operations</button>
+      </div>
+      <div class="quiz-feedback" id="quiz2-feedback"></div>
+    </div>
+  </div>
+
+  <!-- Section 3: Deployment Strategies -->
+  <div class="lesson-section" id="section-2" style="display:none">
+    <h2>3. ML Deployment Strategies</h2>
+    <div class="interactive">
+      <div class="interactive-title">Traffic Routing Simulator</div>
+      <p style="margin-bottom:12px">Adjust the slider to see how different deployment strategies route traffic between model versions.</p>
+      <div class="tab-bar">
+        <div class="tab active" onclick="switchDeployTab(0, this)">Shadow</div>
+        <div class="tab" onclick="switchDeployTab(1, this)">Canary</div>
+        <div class="tab" onclick="switchDeployTab(2, this)">A/B Test</div>
+        <div class="tab" onclick="switchDeployTab(3, this)">Blue-Green</div>
+      </div>
+      <div id="deployViz">
+        <div class="slider-container" id="trafficSlider">
+          <label id="sliderLabel">Rollout Progress: <strong id="sliderValue">0%</strong></label>
+          <input type="range" min="0" max="100" value="0" id="trafficRange" oninput="updateDeployViz()">
+        </div>
+        <div class="metric-display" id="deployMetrics"></div>
+        <div id="deployDescription" class="highlight"></div>
+      </div>
+    </div>
+
+    <div class="quiz" id="quiz3">
+      <div class="quiz-question">Q: Your team is deploying a completely new model architecture for a healthcare diagnosis system. Which deployment strategy should you use first?</div>
+      <div class="quiz-options">
+        <button class="btn" onclick="checkQuiz('quiz3', this, true)">Shadow deployment -- log predictions without serving them to validate safety</button>
+        <button class="btn" onclick="checkQuiz('quiz3', this, false)">Canary -- route 5% of patients to the new model</button>
+        <button class="btn" onclick="checkQuiz('quiz3', this, false)">A/B test -- split patients 50/50 to compare outcomes</button>
+        <button class="btn" onclick="checkQuiz('quiz3', this, false)">Blue-green -- switch all traffic and roll back if issues</button>
+      </div>
+      <div class="quiz-feedback" id="quiz3-feedback"></div>
+    </div>
+  </div>
+
+  <!-- Section 4: Drift Detection -->
+  <div class="lesson-section" id="section-3" style="display:none">
+    <h2>4. Monitoring & Drift Detection</h2>
+    <div class="interactive">
+      <div class="interactive-title">Drift Simulation</div>
+      <p style="margin-bottom:8px">Watch how data drift affects model predictions. Click "Introduce Drift" to shift the input distribution.</p>
+      <canvas id="driftCanvas" class="drift-canvas" width="860" height="200"></canvas>
+      <div style="display:flex; gap:8px; margin:12px 0;">
+        <button class="btn" onclick="resetDrift()">Reset</button>
+        <button class="btn" onclick="introduceDrift('mild')">Mild Drift (PSI 0.12)</button>
+        <button class="btn" onclick="introduceDrift('severe')">Severe Drift (PSI 0.35)</button>
+      </div>
+      <div class="metric-display" id="driftMetrics">
+        <div class="metric"><div class="metric-value" id="psiValue">0.00</div><div class="metric-label">PSI Score</div></div>
+        <div class="metric"><div class="metric-value" id="psiVerdict" style="color:var(--green)">Stable</div><div class="metric-label">Status</div></div>
+        <div class="metric"><div class="metric-value" id="accuracyValue">94.2%</div><div class="metric-label">Model Accuracy</div></div>
+        <div class="metric"><div class="metric-value" id="actionValue" style="color:var(--green)">None</div><div class="metric-label">Action Required</div></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>Drift Types at a Glance</h3>
+      <table class="comparison-table">
+        <tr><th>Type</th><th>What Changes</th><th>Detection</th><th>Difficulty</th></tr>
+        <tr><td><strong>Data Drift</strong></td><td>Feature distributions</td><td>KS test, PSI, JS divergence</td><td>Easy (no labels needed)</td></tr>
+        <tr><td><strong>Concept Drift</strong></td><td>Input-output relationship</td><td>Ground truth comparison</td><td>Hard (labels delayed)</td></tr>
+        <tr><td><strong>Prediction Drift</strong></td><td>Output distribution</td><td>Output distribution monitoring</td><td>Medium (proxy for concept drift)</td></tr>
+      </table>
+    </div>
+
+    <div class="quiz" id="quiz4">
+      <div class="quiz-question">Q: Your fraud model's precision dropped from 82% to 68%, but data drift monitors show no feature distribution changes. What is most likely happening?</div>
+      <div class="quiz-options">
+        <button class="btn" onclick="checkQuiz('quiz4', this, false)">Data drift that your monitors missed</button>
+        <button class="btn" onclick="checkQuiz('quiz4', this, true)">Concept drift -- the relationship between features and fraud patterns has changed</button>
+        <button class="btn" onclick="checkQuiz('quiz4', this, false)">A bug in the serving infrastructure</button>
+        <button class="btn" onclick="checkQuiz('quiz4', this, false)">The model registry served the wrong version</button>
+      </div>
+      <div class="quiz-feedback" id="quiz4-feedback"></div>
+    </div>
+  </div>
+
+  <!-- Section 5: Tool Matching -->
+  <div class="lesson-section" id="section-4" style="display:none">
+    <h2>5. MLOps Tool Ecosystem</h2>
+    <div class="interactive">
+      <div class="interactive-title">Match the tool to its primary function</div>
+      <p style="margin-bottom:12px">Click a tool, then click its matching function.</p>
+      <div class="drag-container">
+        <div class="drag-column">
+          <h4>Tools</h4>
+          <div id="toolsColumn">
+            <div class="drag-item" data-match="experiment" onclick="selectTool(this)">MLflow</div>
+            <div class="drag-item" data-match="orchestrate" onclick="selectTool(this)">Kubeflow Pipelines</div>
+            <div class="drag-item" data-match="serve" onclick="selectTool(this)">KServe</div>
+            <div class="drag-item" data-match="features" onclick="selectTool(this)">Feast</div>
+            <div class="drag-item" data-match="monitor" onclick="selectTool(this)">Evidently</div>
+            <div class="drag-item" data-match="llm-serve" onclick="selectTool(this)">vLLM</div>
+          </div>
+        </div>
+        <div class="drag-column">
+          <h4>Functions</h4>
+          <div id="functionsColumn">
+            <div class="drag-item" data-id="experiment" onclick="selectFunction(this)">Experiment tracking + model registry</div>
+            <div class="drag-item" data-id="orchestrate" onclick="selectFunction(this)">ML pipeline orchestration on K8s</div>
+            <div class="drag-item" data-id="serve" onclick="selectFunction(this)">K8s-native model serving (scale-to-zero)</div>
+            <div class="drag-item" data-id="features" onclick="selectFunction(this)">Open-source feature store</div>
+            <div class="drag-item" data-id="monitor" onclick="selectFunction(this)">Drift detection + ML monitoring</div>
+            <div class="drag-item" data-id="llm-serve" onclick="selectFunction(this)">High-perf LLM serving (PagedAttention)</div>
+          </div>
+        </div>
+      </div>
+      <div id="matchScore" style="margin-top:12px; font-size:14px; color:var(--text-muted)"></div>
+    </div>
+
+    <div class="section">
+      <h3>Decision Framework: Build vs. Buy</h3>
+      <table class="comparison-table">
+        <tr><th>Approach</th><th>Best For</th><th>Trade-off</th></tr>
+        <tr><td><strong>Full OSS</strong><br>(MLflow + Kubeflow + KServe)</td><td>Strong platform team, multi-cloud</td><td>Full control but high operational burden</td></tr>
+        <tr><td><strong>Managed Platform</strong><br>(SageMaker, Vertex AI)</td><td>Small team, single cloud, speed priority</td><td>Fast setup but vendor lock-in</td></tr>
+        <tr><td><strong>Hybrid</strong><br>(OSS tracking + managed serving)</td><td>Most real teams</td><td>Best of both but integration complexity</td></tr>
+      </table>
+    </div>
+
+    <div class="quiz" id="quiz5">
+      <div class="quiz-question">Q: When do you NOT need a feature store?</div>
+      <div class="quiz-options">
+        <button class="btn" onclick="checkQuiz('quiz5', this, false)">When you have more than 5 models in production</button>
+        <button class="btn" onclick="checkQuiz('quiz5', this, false)">When multiple teams share features</button>
+        <button class="btn" onclick="checkQuiz('quiz5', this, true)">When you have fewer than 5 models, simple transformations, and batch-only inference</button>
+        <button class="btn" onclick="checkQuiz('quiz5', this, false)">When you need real-time features from streaming data</button>
+      </div>
+      <div class="quiz-feedback" id="quiz5-feedback"></div>
+    </div>
+  </div>
+
+  <!-- Section 6: Architecture Exercise -->
+  <div class="lesson-section" id="section-5" style="display:none">
+    <h2>6. Architecture Exercise</h2>
+    <div class="interactive">
+      <div class="interactive-title">Design an MLOps Architecture</div>
+      <p style="margin-bottom:12px">For each layer, select the most appropriate tool for a Kubernetes-based fraud detection system with real-time inference requirements.</p>
+      <div id="archExercise"></div>
+      <button class="btn" onclick="checkArchitecture()" style="margin-top:16px">Check Architecture</button>
+      <div class="quiz-feedback" id="arch-feedback"></div>
+    </div>
+
+    <div class="section">
+      <h3>Lesson Complete -- Key Takeaways</h3>
+      <div class="highlight">
+        <p><strong>1.</strong> MLOps extends CI/CD with Continuous Training (CT) -- models degrade, software doesn't.</p>
+        <p><strong>2.</strong> Target Level 1 first (pipeline automation + CT), then Level 2 (full CI/CD/CT).</p>
+        <p><strong>3.</strong> Feature stores solve training-serving skew. You need one when multiple teams share features or you serve real-time.</p>
+        <p><strong>4.</strong> Monitor data drift (easy) AND concept drift (hard). Not all drift degrades your model.</p>
+        <p><strong>5.</strong> Shadow deploy for high-stakes changes, canary for incremental improvements.</p>
+        <p><strong>6.</strong> The OSS stack (MLflow + Kubeflow + KServe/Seldon + Feast + Evidently) covers 90% of needs.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="nav-buttons">
+    <button class="nav-btn" id="prevBtn" onclick="navigate(-1)" disabled>Previous</button>
+    <span id="sectionLabel" style="color:var(--text-muted); font-size:14px; align-self:center">Section 1 of 6</span>
+    <button class="nav-btn" id="nextBtn" onclick="navigate(1)">Next</button>
+  </div>
+</div>
+
+<script>
+// State
+let currentSection = 0;
+const totalSections = 6;
+let quizScores = {};
+let selectedTool = null;
+let matchCount = 0;
+let matchTotal = 6;
+let matched = new Set();
+
+// Navigation
+function navigate(dir) {
+  const sections = document.querySelectorAll('.lesson-section');
+  sections[currentSection].style.display = 'none';
+  currentSection += dir;
+  sections[currentSection].style.display = 'block';
+  document.getElementById('prevBtn').disabled = currentSection === 0;
+  document.getElementById('nextBtn').textContent = currentSection === totalSections - 1 ? 'Finish' : 'Next';
+  if (currentSection >= totalSections) { currentSection = totalSections - 1; return; }
+  document.getElementById('sectionLabel').textContent = `Section ${currentSection + 1} of ${totalSections}`;
+  updateProgress();
+  window.scrollTo(0, 0);
+}
+
+function updateProgress() {
+  const pct = ((currentSection + 1) / totalSections) * 100;
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.querySelectorAll('.step-dot').forEach((d, i) => {
+    d.className = 'step-dot' + (i < currentSection ? ' completed' : i === currentSection ? ' active' : '');
+  });
+}
+
+// Init step indicators
+(function() {
+  const ind = document.getElementById('stepIndicator');
+  for (let i = 0; i < totalSections; i++) {
+    const d = document.createElement('div');
+    d.className = 'step-dot' + (i === 0 ? ' active' : '');
+    ind.appendChild(d);
+  }
+})();
+
+// Quiz
+function checkQuiz(id, btn, correct) {
+  const fb = document.getElementById(id + '-feedback');
+  const btns = btn.parentElement.querySelectorAll('.btn');
+  btns.forEach(b => { b.disabled = true; b.classList.remove('selected'); });
+  if (correct) {
+    btn.classList.add('correct');
+    fb.className = 'quiz-feedback show correct';
+    fb.textContent = 'Correct! ' + getExplanation(id);
+    quizScores[id] = true;
+  } else {
+    btn.classList.add('incorrect');
+    btns.forEach(b => { if (!b.classList.contains('incorrect')) { /* find correct */ } });
+    fb.className = 'quiz-feedback show incorrect';
+    fb.textContent = 'Not quite. ' + getExplanation(id);
+    quizScores[id] = false;
+  }
+}
+
+function getExplanation(id) {
+  const explanations = {
+    quiz1: 'ML CI tests data schemas and model quality beyond code. CD deploys training pipelines, not single artifacts. CT (Continuous Training) is unique to ML -- models degrade as data shifts.',
+    quiz2: 'The pipeline you use for experiments in development must be identical to the one that retrains models in production. Same code, containers, feature transformations. This eliminates the "works in my notebook" problem.',
+    quiz3: 'For high-stakes domains like healthcare with a fundamentally new architecture, shadow deployment is safest. It logs predictions without serving them, allowing thorough validation with zero patient risk.',
+    quiz4: 'Concept drift means the underlying relationship between features and outcomes changed (e.g., new fraud techniques). Feature distributions may look the same, but what constitutes fraud has shifted. This requires ground truth labels to detect.',
+    quiz5: 'Feature stores add complexity. With few models, simple features, and batch-only inference, the overhead is not justified. They become essential when training-serving skew is a real problem or multiple teams share features.',
+  };
+  return explanations[id] || '';
+}
+
+// Lifecycle Pipeline
+(function() {
+  const steps = [
+    { name: 'Data\nIngestion', color: '#60a5fa', desc: 'Collect raw data from sources (databases, APIs, streams). Version the dataset with DVC or lakeFS. Validate schema with Great Expectations.' },
+    { name: 'Feature\nEngineering', color: '#6bcb77', desc: 'Transform raw data into model features. Store in a feature store (Feast) to prevent training-serving skew. Both offline (training) and online (serving) stores.' },
+    { name: 'Training', color: '#ffd93d', desc: 'Execute training pipeline (Kubeflow). Log all parameters, metrics, and artifacts to MLflow. Use GPU nodes on K8s for compute-intensive training.' },
+    { name: 'Evaluation', color: '#f472b6', desc: 'Validate model quality on holdout sets. Compare against baseline model. Check for bias, fairness. Gate: model must exceed minimum metrics to proceed.' },
+    { name: 'Registry', color: '#a78bfa', desc: 'Register validated model in MLflow Model Registry. Transition through stages: None -> Staging -> Production. Attach model card with limitations and intended use.' },
+    { name: 'Deployment', color: '#4ecdc4', desc: 'Deploy via KServe/Seldon on K8s. Use shadow or canary strategy. Configure autoscaling. Set up inference endpoints (REST/gRPC).' },
+    { name: 'Monitoring', color: '#ff6b6b', desc: 'Track infrastructure metrics (Prometheus), data drift (Evidently), prediction drift, and business metrics. Set alert thresholds for PSI > 0.2.' },
+    { name: 'Retraining\nTrigger', color: '#9ca3af', desc: 'When drift detected or accuracy drops, trigger CT pipeline. Can be scheduled, data-driven, or performance-driven. Closes the loop.' },
+  ];
+  const container = document.getElementById('lifecyclePipeline');
+  steps.forEach((s, i) => {
+    const el = document.createElement('div');
+    el.className = 'pipeline-step';
+    el.style.background = s.color + '22';
+    el.style.color = s.color;
+    el.style.border = `2px solid ${s.color}44`;
+    el.textContent = s.name.replace('\n', ' ');
+    el.onclick = () => {
+      document.querySelectorAll('.pipeline-step').forEach(p => p.style.borderColor = p.style.color.replace(')', ', 0.27)').replace('rgb', 'rgba'));
+      el.style.borderColor = s.color;
+      const detail = document.getElementById('stepDetail');
+      detail.style.display = 'block';
+      detail.style.borderLeftColor = s.color;
+      detail.innerHTML = `<strong>${s.name.replace('\n', ' ')}</strong><br>${s.desc}`;
+    };
+    container.appendChild(el);
+    if (i < steps.length - 1) {
+      const arrow = document.createElement('span');
+      arrow.className = 'pipeline-arrow';
+      arrow.textContent = '\u2192';
+      container.appendChild(arrow);
+    }
+  });
+})();
+
+// Tabs
+function switchTab(prefix, idx, tab) {
+  tab.parentElement.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  for (let i = 0; i < 3; i++) {
+    document.getElementById(`${prefix}-${i}`).classList.toggle('active', i === idx);
+  }
+}
+
+// Deployment Simulator
+let deployMode = 0;
+const deployModes = ['shadow', 'canary', 'ab', 'bluegreen'];
+
+function switchDeployTab(idx, tab) {
+  deployMode = idx;
+  tab.parentElement.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  document.getElementById('trafficRange').value = 0;
+  updateDeployViz();
+}
+
+function updateDeployViz() {
+  const val = parseInt(document.getElementById('trafficRange').value);
+  document.getElementById('sliderValue').textContent = val + '%';
+  const metrics = document.getElementById('deployMetrics');
+  const desc = document.getElementById('deployDescription');
+  let m = '', d = '';
+  if (deployMode === 0) { // Shadow
+    m = `<div class="metric"><div class="metric-value">100%</div><div class="metric-label">Old Model Serves</div></div>
+         <div class="metric"><div class="metric-value">100%</div><div class="metric-label">New Model Receives</div></div>
+         <div class="metric"><div class="metric-value" style="color:var(--green)">0%</div><div class="metric-label">User Exposure Risk</div></div>
+         <div class="metric"><div class="metric-value">${val}%</div><div class="metric-label">Analysis Complete</div></div>`;
+    d = val < 100 ? 'Both models process all traffic. Old model serves users. New model predictions are logged for offline comparison. Zero user risk.' :
+      'Shadow analysis complete. If new model predictions match or exceed old model quality, proceed to canary deployment.';
+  } else if (deployMode === 1) { // Canary
+    const newTraffic = Math.min(val, 100);
+    const color = newTraffic <= 10 ? 'var(--green)' : newTraffic <= 50 ? 'var(--orange)' : 'var(--red)';
+    m = `<div class="metric"><div class="metric-value">${100 - newTraffic}%</div><div class="metric-label">Old Model Traffic</div></div>
+         <div class="metric"><div class="metric-value" style="color:${color}">${newTraffic}%</div><div class="metric-label">New Model Traffic</div></div>
+         <div class="metric"><div class="metric-value">${newTraffic <= 10 ? 'Low' : newTraffic <= 50 ? 'Medium' : 'High'}</div><div class="metric-label">Risk Level</div></div>`;
+    d = newTraffic === 0 ? 'Start by routing a small percentage (5-10%) to the new model.' :
+      newTraffic <= 10 ? 'Good starting point. Monitor prediction quality, latency, and error rates before increasing.' :
+      newTraffic <= 50 ? 'Moderate rollout. Ensure metrics are stable before proceeding.' :
+      newTraffic < 100 ? 'High exposure. Only continue if all metrics are green.' :
+      'Full rollout complete. Old model can be archived.';
+  } else if (deployMode === 2) { // A/B
+    const split = val;
+    m = `<div class="metric"><div class="metric-value">${100 - split}%</div><div class="metric-label">Control (Model A)</div></div>
+         <div class="metric"><div class="metric-value">${split}%</div><div class="metric-label">Treatment (Model B)</div></div>
+         <div class="metric"><div class="metric-value">${split >= 30 && split <= 70 ? 'Balanced' : 'Unbalanced'}</div><div class="metric-label">Split Quality</div></div>`;
+    d = split < 30 ? 'For statistical power, aim for at least 30% in each group.' :
+      split <= 70 ? 'Good split for A/B testing. Run for sufficient time to reach statistical significance. Avoid peeking at results too early.' :
+      'Treatment group too large. Consider 50/50 for maximum statistical power.';
+  } else { // Blue-Green
+    const switched = val >= 50;
+    m = `<div class="metric"><div class="metric-value" style="color:${switched ? 'var(--text-muted)' : 'var(--green)'}">${switched ? 'Standby' : 'Active'}</div><div class="metric-label">Blue (Current)</div></div>
+         <div class="metric"><div class="metric-value" style="color:${switched ? 'var(--green)' : 'var(--text-muted)'}">${switched ? 'Active' : 'Standby'}</div><div class="metric-label">Green (New)</div></div>
+         <div class="metric"><div class="metric-value">${switched ? 'Instant' : 'Ready'}</div><div class="metric-label">Rollback</div></div>`;
+    d = switched ? 'All traffic now on the new (green) environment. Old (blue) environment remains running for instant rollback if needed.' :
+      'Both environments running. Green has the new model. When ready, switch all traffic at once via load balancer.';
+  }
+  metrics.innerHTML = m;
+  desc.innerHTML = d;
+}
+updateDeployViz();
+
+// Drift Simulation
+const driftCanvas = document.getElementById('driftCanvas');
+const driftCtx = driftCanvas.getContext('2d');
+let driftState = 'none';
+
+function gaussian(x, mean, std) {
+  return Math.exp(-0.5 * Math.pow((x - mean) / std, 2)) / (std * Math.sqrt(2 * Math.PI));
+}
+
+function drawDrift() {
+  const w = driftCanvas.width, h = driftCanvas.height;
+  driftCtx.clearRect(0, 0, w, h);
+  // Grid
+  driftCtx.strokeStyle = '#30363d';
+  driftCtx.lineWidth = 0.5;
+  for (let i = 0; i < w; i += 50) { driftCtx.beginPath(); driftCtx.moveTo(i, 0); driftCtx.lineTo(i, h); driftCtx.stroke(); }
+  for (let i = 0; i < h; i += 40) { driftCtx.beginPath(); driftCtx.moveTo(0, i); driftCtx.lineTo(w, i); driftCtx.stroke(); }
+
+  const trainMean = 0.4, trainStd = 0.12;
+  let prodMean = 0.4, prodStd = 0.12;
+  if (driftState === 'mild') { prodMean = 0.48; prodStd = 0.14; }
+  if (driftState === 'severe') { prodMean = 0.6; prodStd = 0.18; }
+
+  // Training distribution
+  driftCtx.beginPath();
+  driftCtx.strokeStyle = '#58a6ff';
+  driftCtx.lineWidth = 2.5;
+  for (let px = 0; px < w; px++) {
+    const x = px / w;
+    const y = gaussian(x, trainMean, trainStd);
+    const cy = h - (y * h * 0.8) - 10;
+    px === 0 ? driftCtx.moveTo(px, cy) : driftCtx.lineTo(px, cy);
+  }
+  driftCtx.stroke();
+
+  // Production distribution
+  driftCtx.beginPath();
+  driftCtx.strokeStyle = driftState === 'none' ? '#3fb950' : driftState === 'mild' ? '#d29922' : '#f85149';
+  driftCtx.lineWidth = 2.5;
+  driftCtx.setLineDash([6, 4]);
+  for (let px = 0; px < w; px++) {
+    const x = px / w;
+    const y = gaussian(x, prodMean, prodStd);
+    const cy = h - (y * h * 0.8) - 10;
+    px === 0 ? driftCtx.moveTo(px, cy) : driftCtx.lineTo(px, cy);
+  }
+  driftCtx.stroke();
+  driftCtx.setLineDash([]);
+
+  // Labels
+  driftCtx.font = '12px Segoe UI';
+  driftCtx.fillStyle = '#58a6ff';
+  driftCtx.fillText('Training Distribution', 10, 20);
+  driftCtx.fillStyle = driftState === 'none' ? '#3fb950' : driftState === 'mild' ? '#d29922' : '#f85149';
+  driftCtx.fillText('Production Distribution', 10, 38);
+}
+
+function resetDrift() {
+  driftState = 'none';
+  drawDrift();
+  document.getElementById('psiValue').textContent = '0.00';
+  document.getElementById('psiValue').style.color = 'var(--green)';
+  document.getElementById('psiVerdict').textContent = 'Stable';
+  document.getElementById('psiVerdict').style.color = 'var(--green)';
+  document.getElementById('accuracyValue').textContent = '94.2%';
+  document.getElementById('accuracyValue').style.color = 'var(--green)';
+  document.getElementById('actionValue').textContent = 'None';
+  document.getElementById('actionValue').style.color = 'var(--green)';
+}
+
+function introduceDrift(level) {
+  driftState = level;
+  drawDrift();
+  if (level === 'mild') {
+    document.getElementById('psiValue').textContent = '0.12';
+    document.getElementById('psiValue').style.color = 'var(--orange)';
+    document.getElementById('psiVerdict').textContent = 'Moderate';
+    document.getElementById('psiVerdict').style.color = 'var(--orange)';
+    document.getElementById('accuracyValue').textContent = '91.8%';
+    document.getElementById('accuracyValue').style.color = 'var(--orange)';
+    document.getElementById('actionValue').textContent = 'Investigate';
+    document.getElementById('actionValue').style.color = 'var(--orange)';
+  } else {
+    document.getElementById('psiValue').textContent = '0.35';
+    document.getElementById('psiValue').style.color = 'var(--red)';
+    document.getElementById('psiVerdict').textContent = 'Critical';
+    document.getElementById('psiVerdict').style.color = 'var(--red)';
+    document.getElementById('accuracyValue').textContent = '79.1%';
+    document.getElementById('accuracyValue').style.color = 'var(--red)';
+    document.getElementById('actionValue').textContent = 'Retrain Now';
+    document.getElementById('actionValue').style.color = 'var(--red)';
+  }
+}
+drawDrift();
+
+// Tool Matching
+function selectTool(el) {
+  if (matched.has(el.dataset.match)) return;
+  document.querySelectorAll('#toolsColumn .drag-item').forEach(e => e.style.borderColor = 'var(--border)');
+  el.style.borderColor = 'var(--accent)';
+  selectedTool = el;
+}
+
+function selectFunction(el) {
+  if (!selectedTool || matched.has(el.dataset.id)) return;
+  if (selectedTool.dataset.match === el.dataset.id) {
+    matched.add(el.dataset.id);
+    matchCount++;
+    selectedTool.style.background = 'rgba(63, 185, 80, 0.2)';
+    selectedTool.style.borderColor = 'var(--green)';
+    selectedTool.style.color = 'var(--green)';
+    el.style.background = 'rgba(63, 185, 80, 0.2)';
+    el.style.borderColor = 'var(--green)';
+    el.style.color = 'var(--green)';
+    document.getElementById('matchScore').innerHTML = `Matched: ${matchCount}/${matchTotal}` +
+      (matchCount === matchTotal ? ' <span class="score-badge" style="background:var(--green);color:var(--bg)">All correct!</span>' : '');
+  } else {
+    selectedTool.style.borderColor = 'var(--red)';
+    setTimeout(() => { if (!matched.has(selectedTool.dataset.match)) selectedTool.style.borderColor = 'var(--border)'; }, 800);
+  }
+  selectedTool = null;
+}
+
+// Architecture Exercise
+(function() {
+  const layers = [
+    { label: 'Experiment Tracking', options: ['MLflow', 'Prometheus', 'Kafka', 'Redis'], correct: 0 },
+    { label: 'Pipeline Orchestration', options: ['Grafana', 'Kubeflow Pipelines', 'Nginx', 'Feast'], correct: 1 },
+    { label: 'Feature Store', options: ['MLflow', 'Seldon Core', 'Feast', 'Evidently'], correct: 2 },
+    { label: 'Model Serving (Real-time)', options: ['Airflow', 'DVC', 'Spark', 'KServe'], correct: 3 },
+    { label: 'Drift Monitoring', options: ['Feast', 'Evidently', 'MLflow', 'vLLM'], correct: 1 },
+  ];
+  const container = document.getElementById('archExercise');
+  layers.forEach((l, li) => {
+    const div = document.createElement('div');
+    div.style.cssText = 'margin:12px 0; display:flex; align-items:center; gap:12px; flex-wrap:wrap;';
+    div.innerHTML = `<span style="min-width:180px; font-size:14px; color:var(--text-muted)">${l.label}:</span>`;
+    l.options.forEach((opt, oi) => {
+      const btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.textContent = opt;
+      btn.dataset.layer = li;
+      btn.dataset.option = oi;
+      btn.onclick = () => {
+        div.querySelectorAll('.btn').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+      };
+      div.appendChild(btn);
+    });
+    container.appendChild(div);
+  });
+  window._archLayers = layers;
+})();
+
+function checkArchitecture() {
+  const fb = document.getElementById('arch-feedback');
+  let correct = 0;
+  window._archLayers.forEach((l, li) => {
+    const btns = document.querySelectorAll(`[data-layer="${li}"]`);
+    btns.forEach(b => {
+      const oi = parseInt(b.dataset.option);
+      if (b.classList.contains('selected')) {
+        if (oi === l.correct) { b.classList.add('correct'); correct++; }
+        else b.classList.add('incorrect');
+      }
+      if (oi === l.correct && !b.classList.contains('selected')) {
+        b.style.borderColor = 'var(--green)';
+        b.style.color = 'var(--green)';
+      }
+      b.disabled = true;
+    });
+  });
+  fb.className = `quiz-feedback show ${correct === window._archLayers.length ? 'correct' : 'incorrect'}`;
+  fb.textContent = correct === window._archLayers.length ?
+    `Perfect! ${correct}/${window._archLayers.length} correct. This is the standard OSS MLOps stack for K8s-based real-time inference.` :
+    `${correct}/${window._archLayers.length} correct. The standard stack: MLflow (tracking) + Kubeflow (orchestration) + Feast (features) + KServe (serving) + Evidently (monitoring).`;
+}
+
+updateProgress();
+</script>
+</body>
+</html>

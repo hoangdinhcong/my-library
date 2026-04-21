@@ -1,0 +1,136 @@
+{
+  "nodes": [
+    { "id": "api-design-dx", "label": "API Design & DX", "group": "core" },
+
+    { "id": "least-surprise", "label": "Least Surprise", "group": "core" },
+    { "id": "consistency", "label": "Consistency", "group": "core" },
+    { "id": "progressive-disclosure", "label": "Progressive Disclosure", "group": "core" },
+    { "id": "resource-oriented", "label": "Resource-Oriented Design", "group": "core" },
+    { "id": "richardson-maturity", "label": "Richardson Maturity", "group": "core" },
+    { "id": "backwards-compatibility", "label": "Backwards Compatibility", "group": "core" },
+
+    { "id": "http-methods", "label": "HTTP Methods", "group": "rest" },
+    { "id": "status-codes", "label": "Status Codes", "group": "rest" },
+    { "id": "cursor-pagination", "label": "Cursor Pagination", "group": "rest" },
+    { "id": "filtering-sorting", "label": "Filtering & Sorting", "group": "rest" },
+    { "id": "versioning", "label": "Versioning", "group": "rest" },
+    { "id": "idempotency-keys", "label": "Idempotency Keys", "group": "rest" },
+    { "id": "naming-conventions", "label": "Naming Conventions", "group": "rest" },
+
+    { "id": "rest-protocol", "label": "REST", "group": "protocol" },
+    { "id": "graphql", "label": "GraphQL", "group": "protocol" },
+    { "id": "grpc", "label": "gRPC", "group": "protocol" },
+    { "id": "websocket", "label": "WebSocket", "group": "protocol" },
+    { "id": "sse", "label": "SSE", "group": "protocol" },
+
+    { "id": "llm-streaming", "label": "LLM Streaming", "group": "ai" },
+    { "id": "async-operations", "label": "Async Operations", "group": "ai" },
+    { "id": "tool-function-calling", "label": "Tool/Function Calling", "group": "ai" },
+    { "id": "token-rate-limiting", "label": "Token Rate Limiting", "group": "ai" },
+    { "id": "conversation-management", "label": "Conversation Management", "group": "ai" },
+    { "id": "token-counting", "label": "Token Counting", "group": "ai" },
+
+    { "id": "api-keys", "label": "API Keys", "group": "auth" },
+    { "id": "oauth2", "label": "OAuth 2.0", "group": "auth" },
+    { "id": "jwt", "label": "JWT", "group": "auth" },
+    { "id": "rate-limiting", "label": "Rate Limiting", "group": "auth" },
+    { "id": "scoping-permissions", "label": "Scoping & Permissions", "group": "auth" },
+
+    { "id": "rfc-9457", "label": "RFC 9457 Problem Details", "group": "error" },
+    { "id": "error-taxonomy", "label": "Error Taxonomy", "group": "error" },
+    { "id": "actionable-messages", "label": "Actionable Messages", "group": "error" },
+    { "id": "retry-after", "label": "Retry-After Header", "group": "error" },
+
+    { "id": "first-5-minutes", "label": "First 5 Minutes", "group": "dx" },
+    { "id": "interactive-docs", "label": "Interactive Docs", "group": "dx" },
+    { "id": "openapi-spec", "label": "OpenAPI Spec", "group": "dx" },
+    { "id": "sdks-codegen", "label": "SDKs & Code Gen", "group": "dx" },
+    { "id": "sandbox-mode", "label": "Sandbox Mode", "group": "dx" },
+    { "id": "changelog-migration", "label": "Changelog & Migration", "group": "dx" },
+    { "id": "doc-driven-dev", "label": "Doc-Driven Dev", "group": "dx" },
+
+    { "id": "etags-caching", "label": "ETags & Caching", "group": "perf" },
+    { "id": "circuit-breaker", "label": "Circuit Breaker", "group": "perf" },
+    { "id": "backoff-jitter", "label": "Backoff + Jitter", "group": "perf" },
+    { "id": "compression", "label": "Compression", "group": "perf" },
+
+    { "id": "design-review", "label": "Design Review", "group": "lifecycle" },
+    { "id": "deprecation-strategy", "label": "Deprecation Strategy", "group": "lifecycle" },
+    { "id": "api-analytics", "label": "API Analytics", "group": "lifecycle" },
+    { "id": "breaking-vs-nonbreaking", "label": "Breaking vs Non-Breaking", "group": "lifecycle" }
+  ],
+  "edges": [
+    { "source": "api-design-dx", "target": "least-surprise" },
+    { "source": "api-design-dx", "target": "http-methods" },
+    { "source": "api-design-dx", "target": "rest-protocol" },
+    { "source": "api-design-dx", "target": "llm-streaming" },
+    { "source": "api-design-dx", "target": "api-keys" },
+    { "source": "api-design-dx", "target": "rfc-9457" },
+    { "source": "api-design-dx", "target": "first-5-minutes" },
+    { "source": "api-design-dx", "target": "etags-caching" },
+    { "source": "api-design-dx", "target": "design-review" },
+
+    { "source": "least-surprise", "target": "consistency" },
+    { "source": "least-surprise", "target": "progressive-disclosure" },
+    { "source": "least-surprise", "target": "resource-oriented" },
+    { "source": "resource-oriented", "target": "richardson-maturity" },
+    { "source": "least-surprise", "target": "backwards-compatibility" },
+    { "source": "consistency", "target": "naming-conventions" },
+
+    { "source": "http-methods", "target": "status-codes" },
+    { "source": "http-methods", "target": "cursor-pagination" },
+    { "source": "http-methods", "target": "filtering-sorting" },
+    { "source": "http-methods", "target": "versioning" },
+    { "source": "http-methods", "target": "idempotency-keys" },
+    { "source": "http-methods", "target": "naming-conventions" },
+
+    { "source": "rest-protocol", "target": "graphql" },
+    { "source": "rest-protocol", "target": "grpc" },
+    { "source": "rest-protocol", "target": "websocket" },
+    { "source": "rest-protocol", "target": "sse" },
+
+    { "source": "llm-streaming", "target": "sse" },
+    { "source": "llm-streaming", "target": "async-operations" },
+    { "source": "llm-streaming", "target": "tool-function-calling" },
+    { "source": "llm-streaming", "target": "token-rate-limiting" },
+    { "source": "llm-streaming", "target": "conversation-management" },
+    { "source": "llm-streaming", "target": "token-counting" },
+    { "source": "async-operations", "target": "websocket" },
+
+    { "source": "api-keys", "target": "oauth2" },
+    { "source": "api-keys", "target": "jwt" },
+    { "source": "api-keys", "target": "rate-limiting" },
+    { "source": "api-keys", "target": "scoping-permissions" },
+
+    { "source": "rfc-9457", "target": "error-taxonomy" },
+    { "source": "rfc-9457", "target": "actionable-messages" },
+    { "source": "rfc-9457", "target": "retry-after" },
+
+    { "source": "first-5-minutes", "target": "interactive-docs" },
+    { "source": "first-5-minutes", "target": "openapi-spec" },
+    { "source": "first-5-minutes", "target": "sdks-codegen" },
+    { "source": "first-5-minutes", "target": "sandbox-mode" },
+    { "source": "first-5-minutes", "target": "changelog-migration" },
+    { "source": "first-5-minutes", "target": "doc-driven-dev" },
+    { "source": "openapi-spec", "target": "sdks-codegen" },
+    { "source": "openapi-spec", "target": "interactive-docs" },
+    { "source": "doc-driven-dev", "target": "openapi-spec" },
+
+    { "source": "etags-caching", "target": "circuit-breaker" },
+    { "source": "etags-caching", "target": "backoff-jitter" },
+    { "source": "etags-caching", "target": "compression" },
+
+    { "source": "design-review", "target": "deprecation-strategy" },
+    { "source": "design-review", "target": "api-analytics" },
+    { "source": "design-review", "target": "breaking-vs-nonbreaking" },
+
+    { "source": "token-rate-limiting", "target": "rate-limiting" },
+    { "source": "actionable-messages", "target": "status-codes" },
+    { "source": "retry-after", "target": "backoff-jitter" },
+    { "source": "idempotency-keys", "target": "async-operations" },
+    { "source": "sandbox-mode", "target": "api-keys" },
+    { "source": "versioning", "target": "deprecation-strategy" },
+    { "source": "circuit-breaker", "target": "async-operations" },
+    { "source": "breaking-vs-nonbreaking", "target": "backwards-compatibility" }
+  ]
+}

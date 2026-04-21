@@ -1,0 +1,377 @@
+---
+title: "AI Image Generation & Diffusion Models"
+domain: "ai-engineering"
+tags: [diffusion-models, stable-diffusion, image-generation, controlnet, lora, comfyui, text-to-image, generative-ai]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://lilianweng.github.io/posts/2021-07-11-diffusion-models/"
+  - "https://stable-diffusion-art.com/prompt-guide/"
+  - "https://civitai.com/articles/6515/sdxl-vs-sd3-vs-flux"
+  - "https://docs.comfy.org/development/core-concepts/workflow"
+  - "https://medium.com/@drmarcosv/how-does-flux-work-the-new-image-generation-ai-that-rivals-midjourney-7f81f6f354da"
+  - "https://iclr-blogposts.github.io/2026/blog/2026/diffusion-architecture-evolution/"
+  - "https://www.sotaaz.com/post/sd3-flux-architecture-en"
+connections:
+  - "transformer-architecture-attention-mechanisms"
+  - "prompt-engineering-llm-optimization"
+  - "llm-fine-tuning-model-customization"
+  - "rag-retrieval-augmented-generation"
+status: "draft"
+---
+
+## Overview
+
+Diffusion models are the dominant architecture behind modern AI image generation. They work by learning to reverse a gradual noising process: during training, noise is incrementally added to images until they become pure Gaussian noise, and a neural network learns to undo each step. At inference time, the model starts from random noise and iteratively denoises it into a coherent image. This approach produces higher-quality, more diverse outputs than GANs while being more stable to train.
+
+The practical ecosystem has exploded since Stable Diffusion open-sourced latent diffusion in 2022. Today's landscape includes multiple model families (SDXL, SD3, Flux), fine-tuning techniques (LoRA), structural control methods (ControlNet), and node-based workflow tools (ComfyUI). For engineers building products or creating content, understanding the diffusion pipeline — from text encoding to latent denoising to pixel decoding — is essential for getting predictable, high-quality results.
+
+This note covers the mathematical intuition, the Stable Diffusion architecture and its evolution, the practical tool ecosystem, and prompt engineering strategies for image generation. If you understand transformers and attention mechanisms, you already have the foundation — modern diffusion models increasingly use transformer-based denoisers (DiT) rather than the original U-Net.
+
+## Core Concepts
+
+### The Diffusion Process
+
+**Forward process (adding noise):** Given a clean image x_0, we produce a sequence of increasingly noisy versions x_1, x_2, ..., x_T by adding small amounts of Gaussian noise at each step. The amount of noise added at step t is controlled by a variance schedule beta_t. After T steps (typically 1000), x_T is approximately pure Gaussian noise.
+
+The key mathematical property: you can jump directly to any timestep t without computing all intermediate steps:
+
+```
+x_t = sqrt(alpha_bar_t) * x_0 + sqrt(1 - alpha_bar_t) * epsilon
+```
+
+where `alpha_bar_t` is the cumulative product of (1 - beta_t) and epsilon is random noise. This makes training efficient — you sample a random timestep, compute x_t directly, and train the model to predict the noise.
+
+**Reverse process (denoising):** A neural network (U-Net or Transformer) is trained to predict the noise epsilon added at each step. During generation, starting from pure noise x_T, the model predicts and removes noise step by step to recover a clean image.
+
+**Noise schedules** control how fast noise is added:
+- **Linear schedule:** beta increases linearly. Simple but wastes early steps on barely-noisy images.
+- **Cosine schedule:** More even distribution of signal-to-noise ratios across steps. Better image quality.
+- **Scaled linear:** SDXL default. Balances speed and quality.
+
+<Diagram
+  title="The Diffusion Process: Forward and Reverse"
+  steps={[
+    "Clean Image (x_0)",
+    "Add Noise — T steps (Forward process)",
+    "Pure Gaussian Noise (x_T)",
+    "Denoise — T steps (Reverse process, neural net predicts noise)",
+    "Generated Image (x_0')"
+  ]}
+/>
+
+### Latent Diffusion (the Stable Diffusion insight)
+
+Running diffusion directly on pixel space (512x512x3 = 786K dimensions) is computationally prohibitive. Stable Diffusion's key innovation is performing diffusion in a compressed **latent space**:
+
+1. **VAE Encoder** compresses 512x512x3 image to 64x64x4 latent (48x compression)
+2. **Diffusion** happens in this compact latent space
+3. **VAE Decoder** reconstructs full image from denoised latent
+
+This makes training and inference dramatically cheaper while preserving perceptual quality, because the VAE is pre-trained to keep semantically important information.
+
+<WhyPrompt
+  question="Why perform diffusion in latent space instead of pixel space?"
+  answer="Pixel space for a 512x512 RGB image is 786,432 dimensions — running thousands of denoising steps there is computationally prohibitive. The VAE compresses this to a 64x64x4 latent (48x reduction), so each denoising step operates on ~16,000 values instead. Crucially, the VAE is pre-trained to preserve perceptually important information (edges, textures, semantics), meaning the quality loss is minimal while compute cost drops dramatically. This is the core insight that made open-source diffusion models practical."
+/>
+
+### Classifier-Free Guidance (CFG)
+
+To steer generation toward a text prompt, the model runs denoising twice per step:
+- Once with the text condition (conditional prediction)
+- Once without text (unconditional prediction)
+
+The final noise prediction is:
+
+```
+noise_final = noise_unconditional + guidance_scale * (noise_conditional - noise_unconditional)
+```
+
+Higher CFG scale (7-12 typical) means stronger adherence to the prompt but can produce artifacts. Lower values (1-3) give more creative/diverse results.
+
+<Quiz question="What is the primary trade-off when increasing the CFG (guidance) scale above 12?">
+  <Option>The model runs twice as many denoising steps, doubling generation time</Option>
+  <Option correct>Prompt adherence increases but the image risks over-saturation and artifacts</Option>
+  <Option>The VAE decoder produces lower-resolution outputs to compensate</Option>
+  <Option>The unconditional prediction is disabled, removing creative variation entirely</Option>
+</Quiz>
+
+## How It Works
+
+### Stable Diffusion Architecture (SD 1.5 / SDXL)
+
+The pipeline has three main components:
+
+```
+Text Prompt → [CLIP Text Encoder] → text embeddings
+                                         ↓
+Random Noise → [U-Net Denoiser] ← cross-attention with text embeddings
+                     ↓
+              Denoised Latent → [VAE Decoder] → Final Image
+```
+
+<Diagram
+  title="Stable Diffusion Pipeline"
+  steps={[
+    "Text Prompt",
+    "CLIP Text Encoder — tokenize and embed to 77-token sequence",
+    "U-Net Denoiser — iteratively denoise latent via cross-attention with text embeddings",
+    "VAE Decoder — decompress 64x64x4 latent to full-resolution pixels",
+    "Generated Image"
+  ]}
+/>
+
+**1. Text Encoder (CLIP ViT-L/14)**
+- Converts text prompt to 77-token embedding sequence (768-dim for SD1.5, 1024-dim for SDXL)
+- SDXL uses TWO text encoders: CLIP ViT-L/14 + OpenCLIP ViT-bigG/14 (larger, better at complex prompts)
+- These are frozen pre-trained models — not trained with the diffusion model
+- Text embeddings guide the U-Net via cross-attention at multiple resolution levels
+
+**2. U-Net Denoiser**
+- Encoder-decoder with skip connections (the "U" shape)
+- Inputs: noisy latent + timestep embedding + text embeddings
+- Convolutional blocks downsample then upsample the latent
+- Cross-attention layers at each resolution: latent features attend to text embeddings
+- Self-attention layers capture spatial relationships within the image
+- Predicts the noise to be subtracted at each step
+- SDXL U-Net: ~2.6B params (3x larger than SD1.5's ~860M)
+
+**3. VAE (Variational Autoencoder)**
+- Encoder: image (H x W x 3) → latent (H/8 x W/8 x 4)
+- Decoder: latent → image
+- Trained separately on image reconstruction
+- The VAE quality directly affects fine details (faces, text, textures)
+
+### The Shift to Transformers: DiT and MMDiT
+
+Modern models (SD3, Flux) replace the U-Net with a **Diffusion Transformer (DiT)**:
+
+**SD3 — MMDiT (Multi-Modal Diffusion Transformer):**
+- Replaces U-Net entirely with transformer blocks
+- Text and image tokens processed in parallel through the same transformer
+- Uses three text encoders: CLIP ViT-L, OpenCLIP ViT-bigG, T5-XXL (for natural language understanding)
+- Better scaling properties than U-Net (transformers scale more predictably)
+
+**Flux.1 — Hybrid DiT:**
+- 11.9B parameter transformer model from Black Forest Labs (ex-Stability AI founders)
+- Combines double-stream blocks (separate text/image processing with cross-attention) and single-stream blocks (joint processing)
+- Uses **rectified flow** instead of standard diffusion — trains with straight-line paths from noise to data, enabling fewer steps
+- Text encoders: CLIP ViT-L + T5-XXL
+- Best text rendering of any open model
+
+**Flux.2:**
+- Same MM-DiT architecture as Flux.1
+- Replaces CLIP + T5 with a single Mistral Small 3.1 text encoder
+- Better instruction following through LLM-based text understanding
+
+### Samplers and Scheduling
+
+Samplers determine how the model traverses from noise to clean image:
+
+| Sampler | Steps | Speed | Quality | Best For |
+|---------|-------|-------|---------|----------|
+| Euler | 20-30 | Fast | Good | Quick iterations |
+| Euler a | 20-30 | Fast | Good | Creative/varied |
+| DPM++ 2M Karras | 20-30 | Medium | Excellent | General purpose |
+| DPM++ SDE Karras | 20-30 | Slower | Excellent | Fine details |
+| UniPC | 10-15 | Very fast | Good | Speed priority |
+| DDIM | 20-50 | Medium | Good | Deterministic/reproducible |
+
+Fewer steps = faster but potentially lower quality. Most modern models work well at 20-30 steps. Flux can produce good results in 4-8 steps with distilled variants (Flux-Schnell).
+
+## Practical Applications
+
+### Fine-tuning with LoRA
+
+**LoRA (Low-Rank Adaptation)** lets you customize a model's style, subject, or concept without retraining all parameters:
+
+- Injects small trainable rank-decomposition matrices into attention layers
+- Typical LoRA: 10-100MB vs 2-7GB for a full model
+- Training: 500-1500 steps on 10-50 images
+- Multiple LoRAs can be stacked with different weights
+
+**Common LoRA use cases:**
+- Character consistency (train on 20+ photos of a person/character)
+- Style transfer (train on 50+ images in a specific art style)
+- Product visualization (train on product photos for marketing materials)
+- Concept injection (teach the model a new concept like a specific logo or design element)
+
+```
+# Pseudocode: using LoRA with diffusers
+pipe = StableDiffusionXLPipeline.from_pretrained("stabilityai/sdxl-base-1.0")
+pipe.load_lora_weights("path/to/my-style-lora.safetensors")
+pipe.fuse_lora(lora_scale=0.8)  # 0.0-1.0 controls influence
+image = pipe("a cat in my-custom-style").images[0]
+```
+
+### ControlNet: Structural Control
+
+ControlNet adds spatial conditioning to guide image structure while keeping the pre-trained model frozen:
+
+| Control Type | Input | Use Case |
+|-------------|-------|----------|
+| Canny Edge | Edge-detected image | Preserve outlines/shapes |
+| Depth | Depth map | 3D spatial layout |
+| OpenPose | Skeleton/pose | Human pose control |
+| Segmentation | Semantic map | Scene layout |
+| Scribble | Hand-drawn sketch | Quick concept art |
+| IP-Adapter | Reference image | Style/subject transfer |
+| Inpainting | Masked image | Edit specific regions |
+
+ControlNets can be combined — e.g., Canny for structure + Depth for spatial layout. Each ControlNet has a `conditioning_scale` (0.0-1.0) controlling its influence.
+
+<Quiz question="You need to generate a portrait where the subject's exact body pose must match a reference photo. Which ControlNet type is most appropriate?">
+  <Option>Canny Edge — extracts outlines from the reference photo</Option>
+  <Option>Depth — preserves the 3D spatial layout of the figure</Option>
+  <Option correct>OpenPose — detects and conditions on the skeleton/joint positions</Option>
+  <Option>IP-Adapter — transfers the style and appearance of the reference image</Option>
+</Quiz>
+
+### ComfyUI: Node-Based Workflows
+
+ComfyUI is the power-user tool for image generation — a node-based visual editor where each node is a processing step:
+
+**Core workflow nodes:**
+```
+[Load Checkpoint] → model, clip, vae
+       ↓
+[CLIP Text Encode] → positive conditioning (prompt)
+[CLIP Text Encode] → negative conditioning (negative prompt)
+       ↓
+[KSampler] ← model + positive + negative + latent_image
+       ↓
+[VAE Decode] → image
+       ↓
+[Save Image]
+```
+
+**Why ComfyUI over Automatic1111:**
+- Visual pipeline makes complex workflows transparent
+- Workflows save as JSON metadata in generated images (fully reproducible)
+- Easier to chain operations: img2img → upscale → face fix → ControlNet
+- Better memory management for large models
+- More customizable via 1000+ community nodes
+
+**Key workflow patterns:**
+- **Img2img:** Load image → VAE Encode → Add noise → KSampler → VAE Decode
+- **Upscaling:** Generate base → Upscale Latent (or pixel) → KSampler (low denoise 0.3-0.5) → VAE Decode
+- **ControlNet:** Load ControlNet → Apply ControlNet → feed into KSampler conditioning
+- **LoRA:** Load LoRA → patches model + clip → continue normal pipeline
+
+### Prompt Engineering for Images
+
+Image prompts work differently from LLM prompts. Key principles:
+
+**Prompt structure:**
+```
+[Subject], [Medium/Style], [Quality modifiers], [Lighting], [Camera/Composition]
+```
+
+Example:
+```
+a software engineer working at a standing desk, digital illustration,
+highly detailed, warm ambient lighting, wide angle shot, trending on artstation
+```
+
+**Effective techniques:**
+- **Be specific:** "golden retriever puppy" > "dog"
+- **Quality boosters:** "masterpiece, best quality, highly detailed, 8k" (especially for anime/SDXL)
+- **Negative prompts:** "blurry, low quality, deformed hands, extra fingers, watermark"
+- **Style anchors:** Reference artists, art movements, media types ("oil painting", "concept art", "photograph")
+- **Weight syntax:** `(important concept:1.3)` increases weight, `(minor detail:0.7)` decreases
+- **BREAK keyword:** Separates prompt concepts to prevent blending
+
+**Model-specific tips:**
+- SD1.5/SDXL: Keyword-heavy prompts work well. Quality boosters important.
+- SD3/Flux: Natural language prompts work better. Describe the scene conversationally.
+- Flux excels at text rendering — just include the text naturally in your prompt.
+
+### Practical Use Cases for Engineers
+
+**Product mockups:** Train LoRA on product photos → generate marketing images in various settings.
+
+**UI prototyping:** Use ControlNet with wireframe sketches → generate realistic UI mockups. Useful for pitching ideas before building.
+
+**Content for side projects:** Generate blog illustrations, social media assets, app screenshots, landing page hero images.
+
+**Technical diagrams:** Less reliable for precision diagrams, but good for conceptual illustrations with img2img refinement.
+
+## Key Trade-offs
+
+### Model Selection
+
+| Model | Pros | Cons | Best For |
+|-------|------|------|----------|
+| SDXL | Fast (13s/4 images), huge LoRA ecosystem, 8GB VRAM | Weaker text rendering, aging architecture | Art styles, speed, low-end hardware |
+| SD3.5 | Better prompt adherence, improved quality | Smaller community, fewer LoRAs | Balanced quality/ecosystem |
+| Flux.1 Dev | Best photorealism, best text rendering, T5 understanding | Slow (57s/4 images), 24GB VRAM, limited LoRAs | Photorealism, text in images, high-end hardware |
+| Flux Schnell | 4-8 step generation, nearly as good as Dev | Slightly lower quality | Speed + quality balance |
+
+<CompareTable
+  items={["SDXL", "SD3.5", "Flux.1 Dev", "Flux Schnell"]}
+  dimensions={["Speed", "VRAM Required", "Text Rendering", "LoRA Ecosystem", "Best For"]}
+  data={[
+    ["Fast (13s/4 imgs)", "8GB", "Weak", "Huge", "Art styles, speed, low-end GPU"],
+    ["Medium", "10GB", "Good", "Growing", "Balanced quality and ecosystem"],
+    ["Slow (57s/4 imgs)", "24GB", "Best", "Limited", "Photorealism, text in images"],
+    ["Very fast (4-8 steps)", "16GB", "Good", "Limited", "Speed + quality balance"]
+  ]}
+/>
+
+### Local vs. Cloud
+
+- **Local (ComfyUI):** Full control, no API costs, privacy, offline. Requires GPU (8-24GB VRAM).
+- **Cloud APIs (Replicate, fal.ai, Together):** No hardware needed, pay-per-image, easy to integrate. Less control, ongoing costs.
+- **Hybrid:** Prototype locally, deploy via API for production.
+
+### When Diffusion Models Struggle
+
+- Precise text placement (improving with Flux but still imperfect)
+- Consistent characters across images (requires LoRA or IP-Adapter)
+- Exact spatial relationships ("the red ball is to the left of the blue cube")
+- Counting objects accurately
+- Hands and fingers (much improved in newer models but still a known weakness)
+
+## Further Reading
+
+- [Lil'Log: What are Diffusion Models?](https://lilianweng.github.io/posts/2021-07-11-diffusion-models/) — Gold standard mathematical explanation
+- [Stable Diffusion Art: Beginner's Guide](https://stable-diffusion-art.com/prompt-guide/) — Practical prompt engineering
+- [ICLR 2026: From U-Nets to DiTs](https://iclr-blogposts.github.io/2026/blog/2026/diffusion-architecture-evolution/) — Architecture evolution survey
+- [ComfyUI Documentation](https://docs.comfy.org/) — Official node-based workflow docs
+- [Civitai](https://civitai.com/) — Community models, LoRAs, and workflows
+- [HuggingFace Diffusers](https://huggingface.co/docs/diffusers/) — Python library for programmatic usage
+- [Flux Architecture Explained](https://medium.com/@drmarcosv/how-does-flux-work-the-new-image-generation-ai-that-rivals-midjourney-7f81f6f354da)
+
+## Cheatsheet
+
+**Diffusion in one sentence:** Train a network to predict noise, then iteratively denoise random noise into an image.
+
+**Stable Diffusion pipeline:** Text → CLIP encoder → embeddings → U-Net denoises latent (guided by text via cross-attention) → VAE decodes to pixels.
+
+**Key parameters:**
+- **CFG Scale:** 1-30. Higher = more prompt adherence, less diversity. Sweet spot: 7-12.
+- **Steps:** 20-30 for most samplers. Flux Schnell: 4-8.
+- **Denoise strength (img2img):** 0.0-1.0. Lower = closer to input. 0.3-0.5 for refinement, 0.7-1.0 for creative rework.
+- **LoRA weight:** 0.0-1.0. Start at 0.7-0.8, adjust by output.
+- **ControlNet scale:** 0.0-1.0. 0.5-0.8 typical. Higher = stricter structural adherence.
+
+**Model evolution:**
+- SD 1.5 → U-Net, CLIP, 860M params
+- SDXL → Larger U-Net (2.6B), dual CLIP encoders, 1024px native
+- SD3 → MMDiT transformer, triple text encoders (CLIP + OpenCLIP + T5)
+- Flux.1 → Hybrid DiT (11.9B), rectified flow, CLIP + T5, best quality
+- Flux.2 → Same DiT, single Mistral text encoder
+
+**Prompt formula:** `[subject], [style/medium], [quality], [lighting], [camera]`
+
+**Negative prompt essentials:** `blurry, low quality, deformed, extra fingers, watermark, text, cropped`
+
+**ComfyUI core flow:** Load Checkpoint → CLIP Encode (positive + negative) → KSampler → VAE Decode → Save Image
+
+**LoRA training rule of thumb:** 10-50 reference images, 500-1500 steps, rank 16-64, learning rate 1e-4.
+
+**ControlNet quick picks:**
+- Structure preservation → Canny Edge
+- Pose control → OpenPose
+- Depth/3D layout → Depth
+- Style transfer → IP-Adapter

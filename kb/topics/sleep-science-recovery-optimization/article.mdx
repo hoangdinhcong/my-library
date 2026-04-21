@@ -1,0 +1,424 @@
+---
+title: "Sleep Science & Recovery Optimization"
+domain: "lifestyle"
+tags: [sleep, health, performance, recovery, habits, circadian-rhythm, HRV]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://www.hubermanlab.com/episode/sleep-toolkit-tools-for-optimizing-sleep-and-sleep-wake-timing"
+  - "https://www.hubermanlab.com/episode/guest-series-dr-matthew-walker-protocols-to-improve-your-sleep"
+  - "https://pmc.ncbi.nlm.nih.gov/articles/PMC7698404/"
+  - "https://www.cell.com/cell/fulltext/S0092-8674(24)01343-6"
+  - "https://www.ncbi.nlm.nih.gov/books/NBK526132/"
+  - "https://pmc.ncbi.nlm.nih.gov/articles/PMC9541543/"
+  - "https://academic.oup.com/sleep/article/48/4/zsae230/7815486"
+  - "https://pmc.ncbi.nlm.nih.gov/articles/PMC11511193/"
+  - "https://www.sleepfoundation.org/stages-of-sleep"
+  - "https://www.sleepfoundation.org/how-sleep-works/chronotypes"
+connections:
+  - "deep-work-productivity-systems"
+  - "fitness-nutrition-longevity"
+  - "habit-formation-behavior-design"
+  - "time-management-energy-management"
+status: "draft"
+---
+
+## Overview
+
+Sleep is the single most powerful performance lever available to any knowledge worker. It is not merely "rest" -- it is an active biological process during which your brain consolidates memories, clears metabolic waste via the glymphatic system, regulates hormones, and repairs tissue. For an AI engineer working demanding hours, optimizing sleep is the highest-ROI investment you can make: it directly improves cognitive function, problem-solving ability, emotional regulation, and long-term health.
+
+<WhyPrompt
+  question="If sleep deprivation reduces cognitive performance by 20-30%, why do so many engineers wear sleep deprivation as a badge of honor?"
+  answer="It's partly cultural (hustle culture valorizes sacrifice), partly perceptual (chronic sleep debt impairs your ability to recognize your own impairment — you adapt to feeling foggy and forget what clear-headed feels like), and partly incentive misalignment (short-term output is visible; long-term cognitive erosion isn't). The data is unambiguous: no amount of willpower compensates for sleep debt."
+/>
+
+The science is unambiguous. Matthew Walker's research at UC Berkeley demonstrates that sleeping less than 7 hours per night produces measurable deficits in attention, working memory, and creative problem-solving -- the exact skills that define engineering performance. Andrew Huberman's neuroscience protocols translate this research into actionable habits. A single night of poor sleep reduces cognitive performance by 20-30%, while chronic sleep debt compounds into increased risk of cardiovascular disease, diabetes, Alzheimer's, and depression.
+
+This note covers the biology of sleep (what happens and why), evidence-based optimization protocols (what to do), and practical strategies for tech professionals who face irregular schedules, on-call rotations, and cross-timezone work.
+
+## Core Concepts
+
+### Sleep Architecture
+
+Sleep is not a uniform state. A typical night consists of **4-6 sleep cycles**, each lasting approximately 90 minutes. Each cycle progresses through distinct stages:
+
+| Stage | Duration | % of Night | Key Activity |
+|-------|----------|-----------|--------------|
+| **N1** (Light) | 1-7 min | 2-5% | Transition from wake; easy to rouse |
+| **N2** (Light-Medium) | 10-25 min | 45-50% | Sleep spindles (11-16 Hz) for memory consolidation; K-complexes |
+| **N3** (Deep/SWS) | 20-40 min | 15-20% | Delta waves; physical restoration, growth hormone release, immune repair |
+| **REM** | 10-60 min | 20-25% | Vivid dreams; emotional processing, creative insight, procedural memory |
+
+**Critical pattern:** Deep sleep (N3) dominates the first half of the night. REM dominates the second half. This means:
+- Going to bed late costs you deep sleep (physical recovery, immune function)
+- Waking up early costs you REM sleep (emotional regulation, creativity, learning)
+- Both halves matter -- you cannot optimize for one at the expense of the other
+
+### Circadian Rhythm
+
+Your internal 24-hour clock, driven by the **suprachiasmatic nucleus (SCN)** in the hypothalamus, synchronizes virtually every biological process:
+
+- **Cortisol** peaks 30-45 minutes after waking (cortisol awakening response), driving alertness
+- **Core body temperature** peaks in late afternoon (~5 PM), corresponding to peak physical and cognitive performance
+- **Melatonin** release begins ~2 hours before habitual bedtime (dim-light melatonin onset, or DLMO), signaling sleep readiness
+- **Adenosine** accumulates during waking hours, creating "sleep pressure" that dissipates during sleep
+
+The circadian rhythm is **entrained** (synchronized) primarily by light exposure, with secondary inputs from meal timing, exercise, and social cues.
+
+### The Two-Process Model of Sleep
+
+Sleep is governed by two independent drives:
+
+1. **Process S (Sleep Homeostasis):** Adenosine accumulates the longer you are awake, creating increasing sleep pressure. This is why you feel sleepier the longer you stay up.
+2. **Process C (Circadian):** Your internal clock independently promotes wakefulness during the day and sleep at night, regardless of how long you have been awake.
+
+Sleep happens most easily when both drives align -- high adenosine (you have been awake long enough) AND circadian night signal (melatonin is flowing). Problems arise when these desynchronize (jet lag, shift work, irregular schedules).
+
+### Chronotypes
+
+Dr. Michael Breus identifies four chronotypes based on genetic variation in circadian timing:
+
+| Chronotype | % Population | Natural Wake | Peak Focus | Natural Sleep |
+|-----------|-------------|-------------|-----------|--------------|
+| **Lion** | 15-20% | 5:30-6:00 AM | 8 AM-12 PM | 9:00-10:00 PM |
+| **Bear** | 55% | 7:00-7:30 AM | 10 AM-2 PM | 10:30-11:30 PM |
+| **Wolf** | 15% | 8:00-9:00 AM | 5 PM-9 PM | 12:00-1:00 AM |
+| **Dolphin** | 10% | 6:30 AM | 10 AM-12 PM | 11:30 PM (light sleeper) |
+
+Knowing your chronotype helps you schedule deep work, meetings, and exercise at biologically optimal windows.
+
+<CompareTable
+  items={["Lion", "Bear", "Wolf", "Dolphin"]}
+  dimensions={["% Population", "Natural Wake", "Peak Focus Window", "Natural Sleep"]}
+  data={[
+    ["15-20%", "5:30-6:00 AM", "8 AM – 12 PM", "9:00-10:00 PM"],
+    ["55%", "7:00-7:30 AM", "10 AM – 2 PM", "10:30-11:30 PM"],
+    ["15%", "8:00-9:00 AM", "5 PM – 9 PM", "12:00-1:00 AM"],
+    ["10%", "6:30 AM", "10 AM – 12 PM", "11:30 PM (light sleeper)"]
+  ]}
+/>
+
+## How It Works
+
+### The Glymphatic System: Brain Cleaning During Sleep
+
+One of the most important discoveries in sleep science (Maiken Nedergaard, 2012-present) is the **glymphatic system** -- a waste-clearance mechanism that is most active during sleep:
+
+1. During NREM sleep, **norepinephrine oscillations** cause rhythmic contraction/relaxation of blood vessels in the brain
+2. These pulsations act as a pump, driving **cerebrospinal fluid (CSF)** through the brain's interstitial space
+3. CSF flushes out metabolic waste, including **beta-amyloid** and **tau** proteins (linked to Alzheimer's disease)
+4. Glial cells shrink by ~60% during sleep, creating wider channels for fluid flow
+
+A 2024 Cell paper confirmed that norepinephrine-mediated slow vasomotion is the primary driver of glymphatic clearance. A 2026 Nature Communications study demonstrated that glymphatic clearance was active during both deep and REM sleep, with clearance accelerating the longer a person slept.
+
+**Practical implication:** Sleep is not optional brain maintenance. Chronic short sleep allows neurotoxic waste to accumulate. Sleep medications like zolpidem reduce norepinephrine wave frequency by ~50%, impairing glymphatic flow by 30%+ -- meaning medicated sleep may not provide the same cleaning benefit as natural sleep.
+
+### Memory Consolidation
+
+Sleep consolidates memories through distinct mechanisms in each stage:
+
+- **N2 sleep spindles** (11-16 Hz bursts) transfer information from hippocampus (short-term) to neocortex (long-term)
+- **N3 slow oscillations** replay and strengthen neural pathways formed during waking learning
+- **REM sleep** integrates new memories with existing knowledge, enabling creative connections and insight
+
+This is why studying before sleep is more effective than studying in the morning -- the subsequent sleep actively consolidates what you learned.
+
+<Quiz question="Which sleep stage is primarily responsible for transferring memories from the hippocampus to long-term neocortical storage?">
+  <Option>REM sleep — the brain replays emotional events</Option>
+  <Option correct>N2 sleep spindles (11-16 Hz) — these bursts transfer short-term to long-term memory</Option>
+  <Option>N1 light sleep — the transition state primes consolidation</Option>
+  <Option>N3 slow-wave sleep — delta waves directly encode memories</Option>
+</Quiz>
+
+### Hormonal Regulation During Sleep
+
+| Hormone | Sleep Phase | Function |
+|---------|-----------|----------|
+| **Growth Hormone** | N3 (first cycle) | Tissue repair, muscle recovery, cell regeneration |
+| **Cortisol** | Suppressed during sleep, spikes at wake | Stress response; chronic elevation from poor sleep damages metabolism |
+| **Testosterone** | REM-dependent | Peaks during sleep; 1 week of 5h sleep reduces levels by 10-15% |
+| **Leptin/Ghrelin** | Regulated during sleep | Poor sleep increases ghrelin (hunger) and decreases leptin (satiety) |
+| **Insulin sensitivity** | Restored during sleep | One night of 4h sleep reduces insulin sensitivity by ~25% |
+
+## Sleep Hygiene Protocol
+
+### Temperature (The Most Underrated Factor)
+
+Your body must drop core temperature by ~1-1.5 degrees C (2-3 degrees F) to initiate and maintain sleep.
+
+<WhyPrompt
+  question="Why does a hot shower before bed actually help you fall asleep faster — shouldn't warming up make it harder?"
+  answer="The hot shower warms your skin surface, triggering vasodilation (blood vessels near the skin dilate). This moves heat from your body's core to the periphery, where it dissipates into the air. The net result is a drop in core body temperature after you exit the shower — precisely the thermal signal your brain needs to initiate sleep. The mechanism is paradoxical but well-replicated."
+/>
+
+- **Bedroom temperature:** 65-68 degrees F (18-20 degrees C) -- this is cooler than most people keep their rooms
+- **Hot shower/bath 1-2 hours before bed:** Counterintuitively, warming the skin surface causes vasodilation, which dumps core heat and accelerates the temperature drop
+- **Socks in bed:** Warm extremities promote vasodilation and heat loss from the core
+- **Cooling mattress pad** (e.g., Eight Sleep, ChiliPad): Data-driven temperature control; especially useful in warm climates
+
+### Light Exposure Protocol
+
+Light is the most powerful circadian entrainer. Get it wrong and no other optimization matters.
+
+**Morning (within 30-60 minutes of waking):**
+- Get 10+ minutes of sunlight exposure (even on cloudy days, outdoor light is 10-50x brighter than indoor light)
+- This triggers the cortisol awakening response and sets your circadian clock
+- On cloudy days, aim for 20-30 minutes; bright sunny days, 5-10 minutes is sufficient
+- Huberman protocol: face toward the sun (not directly at it) for maximum melanopsin receptor activation
+
+**Daytime:**
+- Maximize bright light exposure during work hours
+- Sit near windows or use a 10,000 lux light therapy lamp if in a dark office
+
+**Evening (2-3 hours before bed):**
+- Dim overhead lights to 50% or lower
+- Use warm/amber lighting (2700K or below)
+- As little as 15 seconds of bright light in the evening can suppress melatonin release
+- Blue-light glasses have modest evidence -- dimming lights and reducing screen brightness matters more
+
+**Night:**
+- Complete darkness for sleeping (use blackout curtains or a sleep mask)
+- If you must use a night light, use red/amber wavelengths only
+- Phone/tablet: night mode + lowest brightness if you must use them
+
+### Caffeine Protocol
+
+Caffeine blocks adenosine A1 and A2A receptors, masking sleep pressure without eliminating it. When caffeine wears off, the accumulated adenosine hits all at once (the "caffeine crash").
+
+**Key pharmacology:**
+- Half-life: 3-6 hours (average ~5 hours), but varies 2-10 hours based on genetics (CYP1A2 gene)
+- Quarter-life: 10-12 hours (meaning 25% of a noon coffee is still active at 10 PM-midnight)
+- ~200 mg evening caffeine delays melatonin onset by ~40 minutes
+
+**Protocol:**
+- **Hard cutoff:** No caffeine after 2:00 PM (or 10+ hours before bed)
+- **Delay first cup:** Wait 90-120 minutes after waking to allow cortisol awakening response to clear adenosine naturally; drinking coffee immediately upon waking blunts this natural process
+- **Dose awareness:** A standard drip coffee = 80-100 mg; espresso shot = 63 mg; green tea = 30 mg
+- **Know your genetics:** If you are a slow metabolizer (CYP1A2*1F variant, ~50% of people), even morning coffee may affect sleep
+
+### Alcohol
+
+Alcohol is one of the most misunderstood sleep disruptors:
+
+- Acts as a sedative (puts you in a state resembling sleep but is not true sleep)
+- **Fragments sleep:** Causes micro-awakenings you may not remember
+- **Suppresses REM sleep** by 20-50% depending on dose
+- **Blocks growth hormone release** during first N3 cycle
+- Even 1-2 drinks 3-4 hours before bed measurably reduces sleep quality
+- The "nightcap" myth: you may fall asleep faster, but the sleep is objectively worse
+
+**Protocol:** Stop alcohol 3-4 hours before bed minimum. Ideally avoid on nights where sleep quality matters (before important work days).
+
+### Meal Timing
+
+- **Last large meal:** 2-3 hours before bed (digestion raises core temperature and can cause reflux)
+- **Avoid:** High-glycemic carbs right before bed (blood sugar spike/crash disrupts sleep)
+- **If hungry:** A small snack with protein + complex carbs is fine (e.g., handful of nuts, small yogurt)
+- **Tryptophan-rich foods** may modestly support sleep: turkey, eggs, cheese, nuts, seeds
+
+### Exercise Timing
+
+- **Best for sleep:** Morning or afternoon exercise (raises core temperature, which then drops by bedtime)
+- **Avoid:** Intense exercise within 2-3 hours of bed (elevated core temperature, cortisol, adrenaline)
+- **Exception:** Light stretching, yoga, or walking in the evening can be beneficial
+- Regular exercisers fall asleep 13 minutes faster and sleep 18 minutes longer on average (meta-analysis)
+
+## Advanced Optimization
+
+### Light Exposure — Why It Overrides Everything Else
+
+<Diagram
+  title="Daily Light Exposure Protocol"
+  steps={[
+    "Wake: Face toward outdoor light within 30-60 min (10 min sunny / 20-30 min cloudy) — sets cortisol peak and anchors circadian clock",
+    "Morning–Afternoon: Maximize bright indoor light; sit near windows; use 10,000 lux lamp in dark offices",
+    "Evening (T-3h before bed): Dim overhead lights to 50% or less; switch to warm/amber bulbs (≤2700K)",
+    "Evening (T-1h before bed): Screens off; only red/amber wavelengths if a night light is needed",
+    "Sleep: Complete darkness — blackout curtains or sleep mask; any brief bright-light exposure suppresses melatonin"
+  ]}
+/>
+
+### Sleep Tracking: What Metrics Matter
+
+| Metric | What It Means | Target |
+|--------|--------------|--------|
+| **Total Sleep Time** | Time actually asleep | 7-9 hours |
+| **Sleep Efficiency** | % of time in bed spent sleeping | > 85% (ideally > 90%) |
+| **Sleep Latency** | Time to fall asleep | 10-20 minutes (too fast = overtired) |
+| **Deep Sleep %** | N3 as proportion of total | 15-20% (declines with age) |
+| **REM Sleep %** | REM as proportion of total | 20-25% |
+| **HRV (RMSSD)** | Heart rate variability during sleep | Higher = better recovery (personal baseline matters) |
+| **Resting Heart Rate** | Lowest HR during sleep | Lower = better recovery (track trends, not absolutes) |
+| **Respiratory Rate** | Breaths per minute during sleep | 12-20; spikes may indicate illness |
+
+**Device comparison (2025-2026 research):**
+- **Oura Ring 4:** Best overall sleep tracking accuracy; sleep stage detection 76-80% sensitivity; near-ECG-grade HR/HRV; best for sleep-focused tracking
+- **Whoop 5.0:** Best for strain/recovery integration; excellent HRV tracking; subscription model
+- **Apple Watch Series 10:** Most convenient if already in Apple ecosystem; less detailed sleep stages (50-86% sensitivity range); good for general awareness
+
+**What matters most:** Track your own trends over time. Absolute numbers vary between devices. Focus on relative changes in deep sleep %, HRV, and resting heart rate as indicators of recovery quality.
+
+### Napping Protocol
+
+NASA's landmark 1995 study found that a 26-minute nap improved pilot alertness by 54% and performance by 34%.
+
+**Optimal nap types:**
+
+| Nap Type | Duration | Best For | Timing |
+|----------|----------|---------|--------|
+| **Power nap** | 10-20 min | Alertness boost, no grogginess | Before 1:00 PM |
+| **NASA nap** | 26 min | Performance + alertness | Before 2:00 PM |
+| **Full cycle** | 90 min | Full cognitive reset (includes REM) | Only if severely sleep-deprived |
+
+**Rules:**
+- Keep naps before 1:00-2:00 PM to avoid disrupting nighttime sleep
+- Set an alarm -- overshooting into N3 (deep sleep) causes sleep inertia (grogginess for 30+ minutes)
+- A 10-minute nap produces benefits that last 155+ minutes with zero inertia (Flinders University study)
+- If you cannot nap, try **NSDR (Non-Sleep Deep Rest)**: 10-20 minutes of yoga nidra or body scan meditation provides partial restorative benefits
+
+### Jet Lag Management
+
+The circadian clock shifts approximately 1 hour per day naturally. Strategies to accelerate adjustment:
+
+- **Eastward travel** (harder -- shortening your day): Pre-shift bedtime 30 min earlier per day for several days before travel; morning light at destination
+- **Westward travel** (easier -- extending your day): Stay up later with bright light in the evening at destination
+- **Light exposure:** The single most powerful tool. Seek bright light during the morning at your destination time zone
+- **Melatonin:** 0.5-3 mg taken at the target bedtime (destination time) for 3-5 days; lower doses are often as effective as higher ones
+- **Meals:** Eat on the destination schedule immediately upon arrival
+
+### Shift Work Strategies
+
+Shift work is inherently destructive to circadian health. Harm reduction:
+
+- Maintain the same sleep window even on days off (as much as socially possible)
+- Use blackout curtains and a sleep mask for daytime sleeping
+- Strategic bright light exposure during the first half of your shift
+- Avoid bright light during the commute home (wear sunglasses)
+- Melatonin before daytime sleep can help shift the circadian clock
+
+## Recovery Beyond Sleep
+
+### HRV-Guided Recovery
+
+Heart rate variability (RMSSD) is the most accessible biomarker for recovery status:
+
+- **Higher HRV** = parasympathetic dominance = recovered and ready for high effort
+- **Lower HRV** (below your personal baseline) = sympathetic dominance = accumulated stress/fatigue
+- Track the 7-day rolling average, not daily values (normal day-to-day variance is 20-30%)
+- On low-HRV days: reduce intensity, prioritize active recovery, avoid major decisions if possible
+
+### Stress Management for Better Sleep
+
+Chronic stress elevates evening cortisol, directly opposing melatonin and disrupting sleep onset:
+
+- **Physiological sigh** (Huberman): Double inhale through nose + extended exhale through mouth; fastest known way to activate parasympathetic nervous system (1-3 sighs)
+- **Body scan meditation:** 10-20 minutes before bed; shifts from sympathetic to parasympathetic
+- **Worry journaling:** Write down tomorrow's concerns 1-2 hours before bed; externalizing worry reduces rumination
+- **Box breathing:** 4 seconds in, 4 hold, 4 out, 4 hold; activates vagal tone
+
+### Active Recovery
+
+- **Light walking** (zone 1-2 HR): 20-30 minutes promotes blood flow without triggering stress response
+- **Stretching/mobility:** Reduces muscular tension that can interfere with sleep comfort
+- **Cold exposure** (morning only): 1-3 minutes cold shower/plunge; triggers norepinephrine + dopamine boost; do NOT do before bed (raises core temperature alert state)
+- **Sauna** (late afternoon/evening): 15-20 minutes at 80-100 degrees C; promotes vasodilation and subsequent cooling, mimicking the thermal drop needed for sleep
+
+## Common Myths Debunked
+
+**"I only need 5 hours of sleep"**
+Less than 1% of the population has the genuine short-sleep gene (DEC2 mutation). If you think you are one of them, you almost certainly are not. What you have is adapted tolerance to chronic sleep deprivation -- you have forgotten what fully rested feels like. Walker's research shows consistent deficits at &lt;7 hours even in people who report feeling fine.
+
+**"I'll sleep when I'm dead"**
+Sleep deprivation literally accelerates the timeline. Chronic short sleep (&lt;6 hours) is associated with 12% increased all-cause mortality, 48% increased coronary heart disease risk, and significantly elevated Alzheimer's risk (via impaired glymphatic clearance).
+
+**"Nightcaps help me sleep"**
+Alcohol sedates, but sedation is not sleep. EEG data shows fragmented architecture, suppressed REM, blocked growth hormone. You lose the most restorative phases of sleep.
+
+**"I can catch up on sleep on weekends"**
+Partial truth. You can recover some acute sleep debt, but chronic debt accumulates damage that weekend sleeping cannot undo. More importantly, irregular schedules (social jet lag) disrupt circadian alignment, making weeknight sleep worse.
+
+**"Melatonin is a sleeping pill"**
+Melatonin is a timing signal, not a sedative. It tells your brain "it is nighttime" but does not force sleep. Standard store-bought doses (3-10 mg) are 10-30x the physiological dose. Effective doses for circadian timing: 0.3-0.5 mg. Higher doses can cause grogginess, vivid dreams, and tolerance.
+
+## Tech Worker Specific Strategies
+
+### Screen Time Management
+
+- Use OS-level night mode starting 2-3 hours before bed (reduces blue light by 50-70%)
+- Physical blue-light glasses add modest additional benefit on top of software solutions
+- The real issue is not just blue light -- it is the cognitive stimulation of engaging content
+- Set a "screens off" time 30-60 minutes before bed; replace with reading physical books, stretching, or conversation
+
+### On-Call Sleep Strategies
+
+- **Pre-load sleep:** On nights before on-call, aim for 8+ hours
+- **Nap strategically:** If woken at night, a 20-minute nap the next afternoon can partially recover the deficit
+- **Light management:** If paged at night, use minimum necessary light (red/dim); avoid bright overhead lights
+- **Rotate fairly:** Advocate for rotation schedules that give 2+ nights recovery between on-call shifts
+- **Post-incident:** If significantly disrupted (2+ hours awake), treat the next day as a recovery day
+
+### Managing Across Time Zones
+
+- Schedule recurring cross-timezone meetings during your biological peak alertness window when possible
+- For occasional early/late meetings: adjust light exposure and meal timing for 2-3 days prior
+- Use the "anchor sleep" technique: protect a minimum 4-hour core sleep block at the same time every day, adjusting the remaining sleep around it
+
+## Further Reading
+
+- **"Why We Sleep" by Matthew Walker** -- The definitive popular science book on sleep; comprehensive coverage of sleep biology, consequences of deprivation, and practical advice
+- **Huberman Lab Sleep Toolkit** -- [hubermanlab.com/episode/sleep-toolkit-tools-for-optimizing-sleep-and-sleep-wake-timing](https://www.hubermanlab.com/episode/sleep-toolkit-tools-for-optimizing-sleep-and-sleep-wake-timing) -- Actionable protocols with neuroscience backing
+- **Walker & Huberman 6-Part Series** -- [sleepscienceacademy.com/matt-walker-and-andrew-huberman-summary](https://sleepscienceacademy.com/matt-walker-and-andrew-huberman-summary/) -- Deep dive into every aspect of sleep science
+- **"The Power of When" by Michael Breus** -- Chronotype identification and schedule optimization
+- **StatPearls: Sleep Stages** -- [ncbi.nlm.nih.gov/books/NBK526132](https://www.ncbi.nlm.nih.gov/books/NBK526132/) -- Medical reference for sleep physiology
+- **Glymphatic clearance research (2024 Cell paper)** -- [cell.com/cell/fulltext/S0092-8674(24)01343-6](https://www.cell.com/cell/fulltext/S0092-8674(24)01343-6) -- Norepinephrine-driven brain waste clearance
+
+## Cheatsheet
+
+### The 10 Non-Negotiables
+
+1. **Same wake time every day** (including weekends; +/- 30 min max)
+2. **Morning sunlight within 30-60 min of waking** (10 min sunny, 20-30 min cloudy)
+3. **No caffeine after 2:00 PM** (delay first cup 90 min after waking)
+4. **Bedroom at 65-68 degrees F** (18-20 degrees C)
+5. **Dim lights 2-3 hours before bed** (amber/warm only)
+6. **Screens off 30-60 min before bed**
+7. **No alcohol within 3-4 hours of bed**
+8. **Last large meal 2-3 hours before bed**
+9. **No intense exercise within 2-3 hours of bed**
+10. **7-9 hours sleep opportunity** (time in bed, lights off to alarm)
+
+### Quick Reference Numbers
+
+| Item | Number |
+|------|--------|
+| Sleep cycles per night | 4-6 (each ~90 min) |
+| Deep sleep target | 15-20% of total sleep |
+| REM sleep target | 20-25% of total sleep |
+| Caffeine half-life | 5 hours (range 2-10) |
+| Caffeine quarter-life | 10-12 hours |
+| Melatonin effective dose | 0.3-0.5 mg |
+| Optimal nap | 10-20 minutes, before 1 PM |
+| NASA nap improvement | +54% alertness, +34% performance |
+| Temp drop needed for sleep | 1-1.5 degrees C (2-3 degrees F) |
+| Morning light duration | 10 min (sunny) / 20-30 min (cloudy) |
+| Sleep efficiency target | > 85% |
+| Jet lag adjustment rate | ~1 hour/day natural shift |
+
+### Evening Wind-Down Protocol (Tech Worker Edition)
+
+```
+T-3 hours: Last meal, last alcohol, dim lights
+T-2 hours: No caffeine should still be active (if cutoff was 2 PM)
+T-1 hour:  Screens off (or absolute minimum brightness + night mode)
+T-30 min:  Hot shower/bath (triggers core temp drop)
+T-15 min:  Worry journal (dump tomorrow's tasks on paper)
+T-5 min:   Box breathing or body scan in bed
+T-0:       Lights off, sleep mask on, room at 65-68 F
+```
+
+### When Something Is Wrong
+
+- **Cannot fall asleep in 20 min:** Get up, go to another room, do something boring in dim light. Return when sleepy. (Stimulus control therapy)
+- **Waking at 3 AM:** Often cortisol-related. Check: alcohol, blood sugar, stress, room temperature.
+- **Tired but wired:** Sympathetic overdrive. Physiological sigh (double inhale + long exhale) x 3, then body scan.
+- **Falling asleep instantly** (&lt; 5 min): This is not a superpower -- it is a sign of significant sleep debt.

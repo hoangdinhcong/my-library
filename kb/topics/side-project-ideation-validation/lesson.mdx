@@ -1,0 +1,98 @@
+---
+title: "Side Project Ideation & Validation — Interactive Lesson"
+topic: "side-project-ideation-validation"
+domain: "product-ideas"
+---
+
+## Exercise 1: The Mom Test — Valid or Invalid?
+
+The Mom Test says: never pitch your idea, only ask about past behavior and real problems.
+
+<Quiz question="A founder asks: 'Would you use an app that automatically monitors your competitors and sends weekly digests?' Is this a good Mom Test question?">
+  <Option correct>No -- it describes the solution and asks for hypothetical future behavior, which always gets biased answers</Option>
+  <Option>Yes -- it's specific and directly tests interest in the product</Option>
+  <Option>Yes -- asking about hypothetical usage is the core of customer discovery</Option>
+  <Option>No -- it mentions competitors, which is a sensitive topic</Option>
+</Quiz>
+
+<Quiz question="Which of these is the best Mom Test question to understand if someone has a competitor-monitoring problem?">
+  <Option>Do you think AI could help you monitor competitors more efficiently?</Option>
+  <Option>How much would you pay for an automated competitor monitoring tool?</Option>
+  <Option correct>Tell me about the last time you checked what a competitor was doing. What triggered it and what did you do?</Option>
+  <Option>Would a competitor monitoring dashboard save you time?</Option>
+</Quiz>
+
+---
+
+## Exercise 2: Evaluating Validation Signals
+
+<Quiz question="You build a smoke test landing page for your SaaS idea and drive 500 visitors via Google Ads. 60 people sign up for the waitlist (12% conversion). Three people reply to your follow-up email. Zero pre-orders. Which PKP decision applies?">
+  <Option>Persevere -- 12% conversion is a strong signal, start building</Option>
+  <Option correct>Pivot -- conversion is moderate but low follow-through suggests the problem is not urgent enough; change the audience or angle</Option>
+  <Option>Kill -- no pre-orders means no market</Option>
+  <Option>Persevere -- email reply rate doesn't matter for B2C products</Option>
+</Quiz>
+
+---
+
+## Exercise 3: Choosing the Right Validation Method
+
+<Scenario
+  title="The AI Resume Reviewer"
+  context="You want to build an AI tool that reviews resumes and gives actionable feedback. You have an idea, but no customers yet, and you're unsure if people will pay. You have 2 weekends available before committing to a full build."
+>
+  <Decision option="Build the full AI pipeline with GPT-4, a clean UI, and Stripe billing, then launch on Product Hunt">
+    <Outcome type="bad">
+      You spent 4 weeks building before validating. If users don't convert, you've wasted the time. The 7-Day Sprint says validate first -- build only what proves demand.
+    </Outcome>
+  </Decision>
+  <Decision option="Create a Wizard of Oz MVP: market it as 'AI-powered' but manually review resumes yourself, using AI only to format the feedback report">
+    <Outcome type="good">
+      This is lean validation at its best. You validate willingness to pay and discover what feedback users actually value -- before investing in the AI pipeline. If 10+ people pay $19 for a manual review, the demand signal is real.
+    </Outcome>
+  </Decision>
+  <Decision option="Post in r/jobs asking if people would want AI resume feedback">
+    <Outcome type="neutral">
+      Better than building blind, but hypothetical questions get hypothetical answers. Asking 'would you use this' is not the same as someone handing over $19. A Wizard of Oz or pre-sale is a stronger signal.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 4: ICE Scoring in Practice
+
+<Scenario
+  title="Ranking Competing Ideas"
+  context="You have two hours on a Sunday and need to decide which idea to pursue. You have three options. Idea A: AI-powered code review bot for React repos. Idea B: Competitor monitoring dashboard for indie hackers. Idea C: AI meal planning tool for fitness coaches. Your only distribution channel is Twitter (5K followers in the dev/indie space)."
+>
+  <Decision option="Pursue Idea A (AI code review bot) -- Impact 7, Confidence 7, Ease 7 = ICE 343">
+    <Outcome type="good">
+      Strong choice. Your Twitter audience is devs, you have technical skills to build it, and developer tools have a proven willingness to pay when the time savings are clear. ICE 343 reflects realistic confidence backed by existing distribution.
+    </Outcome>
+  </Decision>
+  <Decision option="Pursue Idea B (competitor monitoring) -- Impact 6, Confidence 3, Ease 5 = ICE 90">
+    <Outcome type="bad">
+      Low confidence is the killer here. Who is the exact customer? Indie hackers are a broad group. The problem is real but your distribution channel (dev Twitter) doesn't align well with competitive intelligence buyers. ICE 90 correctly signals low priority.
+    </Outcome>
+  </Decision>
+  <Decision option="Pursue Idea C (meal planning AI) -- Impact 8, Confidence 2, Ease 4 = ICE 64">
+    <Outcome type="bad">
+      High impact potential, but your confidence is low (you have no distribution to fitness coaches, no domain knowledge, no existing audience in that niche). The ICE score of 64 correctly deprioritizes this idea for you specifically -- even if someone else with the right audience could make it work.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 5: Feynman Test — Core Concepts
+
+<TeachBack
+  concept="The Jobs-to-Be-Done (JTBD) framework and why it matters for side project ideation"
+  referenceAnswer="JTBD says people don't buy products -- they hire products to accomplish a job in their life. The job has a functional component (what task gets done), an emotional component (how it makes them feel), and a social component (how it makes them look to others). For ideation, the JTBD formula is: 'When I [situation], I want to [motivation], so I can [desired outcome].' This is useful because it shifts your thinking from features ('I'll build a tweet scheduler') to the underlying need ('I want to grow my Twitter audience without spending 2 hours per day'). Products that clearly articulate the job they do convert better and are easier to position -- because customers already know exactly what job they need done."
+/>
+
+<TeachBack
+  concept="Why pre-selling is the strongest validation signal and how to do it"
+  referenceAnswer="Pre-selling means charging money before the product is fully built. It's the strongest signal because it eliminates all hypothetical bias -- someone reaching into their wallet to pay $49 for a product that ships in 4 weeks is genuine evidence of demand. The typical process: build a simple landing page that describes the product as if it already exists, include a 'Buy now -- ships in 4 weeks' button linked to Stripe or Gumroad, drive traffic via your existing audience or targeted ads, and set a threshold (e.g., 10 paying customers) before starting the full build. Pre-selling also creates accountability and a launch audience. Compare to email signups: a waitlist of 200 people who paid nothing is weaker evidence than 10 people who each paid $49."
+/>

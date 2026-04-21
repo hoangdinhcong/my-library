@@ -1,0 +1,400 @@
+---
+title: "Database Scaling — Sharding, Replication & Partitioning"
+domain: "system-design"
+tags: [database-scaling, sharding, replication, partitioning, distributed-databases, cap-theorem, connection-pooling, vitess, citus, cockroachdb]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://www.cockroachlabs.com/blog/data-loss-prevention-during-outages-you-might-be-losing-data-without-knowing-it/"
+  - "https://arpitbhayani.me/blogs/replication-strategies/"
+  - "https://designgurus.substack.com/p/database-sharding-101-range-vs-hash"
+  - "https://systemdesignschool.io/domain-knowledge/distributed-transactions"
+  - "https://brandur.org/cloud-databases"
+  - "https://www.percona.com/blog/scaling-postgresql-with-pgbouncer-you-may-need-a-connection-pooler-sooner-than-you-expect/"
+  - "https://www.developers.dev/tech-talk/the-architect-s-guide-to-database-sharding-strategies-a-decision-framework-for-enterprise-scalability.html"
+connections:
+  - "event-driven-architecture-message-queues"
+  - "kubernetes-orchestration"
+  - "caching-strategies-redis-cdn"
+status: "draft"
+---
+
+## Overview
+
+Database scaling is the discipline of ensuring your data layer can handle growing data volumes, increasing query throughput, and tighter latency requirements without becoming the bottleneck in your system. It spans a spectrum from simple vertical scaling (bigger hardware) through read replicas and partitioning, all the way to full distributed sharding across regions.
+
+For senior engineers, the critical skill is not knowing *how* to shard — it is knowing *when* to shard and *what alternatives to exhaust first*. Premature sharding is one of the most expensive architectural mistakes a team can make: it introduces distributed transaction complexity, cross-shard query headaches, and operational overhead that is nearly impossible to reverse. A modern cloud RDS instance (128 vCPUs, 4TB RAM) can serve most workloads for years. The decision framework matters more than the implementation details.
+
+This note covers the full scaling ladder — from connection pooling and read replicas through partitioning, sharding strategies, distributed transactions, and the real-world tooling landscape (Vitess, Citus, CockroachDB). The focus is on decision frameworks, trade-offs, and operational realities rather than textbook definitions.
+
+<WhyPrompt
+  question="Why should you exhaust vertical scaling before attempting horizontal sharding?"
+  answer="Sharding introduces distributed systems complexity that is nearly impossible to reverse: cross-shard joins become expensive or impossible, distributed transactions require 2PC or Saga patterns, and resharding is a major migration project. A modern cloud instance (128 vCPUs, 4TB RAM) handles most workloads for 2-5 years. The cost and risk of premature sharding almost always outweigh the benefits."
+/>
+
+## Core Concepts
+
+### The Scaling Ladder
+
+Scale your database in this order. Each step is cheaper and less risky than the next:
+
+1. **Optimize queries & indexes** — EXPLAIN ANALYZE, missing indexes, N+1 queries
+2. **Connection pooling** — PgBouncer, ProxySQL, application-level pools
+3. **Vertical scaling** — bigger instance (CPU, RAM, IOPS)
+4. **Read replicas** — offload read traffic to followers
+5. **Caching layer** — Redis/Memcached for hot data (can eliminate 90%+ read load)
+6. **Table partitioning** — split large tables within a single database
+7. **Functional sharding** — separate databases per domain/service
+8. **Horizontal sharding** — distribute rows of one table across multiple databases
+
+<Diagram
+  title="Scaling Ladder — Try in Order"
+  steps={[
+    "Optimize queries & indexes (free, no risk)",
+    "Connection pooling (PgBouncer / ProxySQL)",
+    "Vertical scaling (bigger instance)",
+    "Read replicas (offload reads)",
+    "Caching layer (Redis / Memcached)",
+    "Table partitioning (within single DB)",
+    "Functional sharding (separate DBs per domain)",
+    "Horizontal sharding (last resort)"
+  ]}
+/>
+
+### Vertical vs Horizontal Scaling
+
+<CompareTable
+  items={["Vertical (Scale Up)", "Horizontal (Scale Out)"]}
+  dimensions={["How", "Limit", "Complexity", "Downtime risk", "Cost curve", "Transactions"]}
+  data={[
+    ["Bigger machine", "More machines"],
+    ["Hardware ceiling (~128 cores, 4TB RAM)", "Practically unlimited"],
+    ["Low — same code, same queries", "High — distributed systems problems"],
+    ["Often requires migration/restart", "Can add nodes online"],
+    ["Superlinear at top end", "Linear (commodity hardware)"],
+    ["ACID for free", "Requires 2PC, Saga, or eventual consistency"]
+  ]}
+/>
+
+**Rule of thumb:** Vertical scaling buys you 2-5 years in most cases. Use that time to design your sharding strategy properly rather than rushing into it.
+
+### CAP Theorem in Practice
+
+The CAP theorem states a distributed system can guarantee only two of three: **Consistency**, **Availability**, **Partition tolerance**. Since network partitions are unavoidable, the real choice is between CP (consistent but may reject writes during partitions) and AP (available but may serve stale data).
+
+In practice, this is not a binary choice but a spectrum:
+
+- **CP systems** (CockroachDB, Spanner): Strong consistency via consensus protocols. Writes may stall during leader election but you never read stale data.
+- **AP systems** (Cassandra, DynamoDB): Always writable, eventually consistent. Conflict resolution (LWW, vector clocks) adds application complexity.
+- **Tunable consistency** (many modern systems): Per-query consistency levels. Read from leader for consistency, read from any replica for speed.
+
+**Practical guidance:** Most OLTP workloads need consistency for writes (financial transactions, inventory) but can tolerate eventual consistency for reads (dashboards, analytics, user profiles).
+
+<WhyPrompt
+  question="Why can't a distributed database be both consistent and available during a network partition?"
+  answer="During a partition, two nodes cannot communicate. If you allow writes to both nodes (availability), they will diverge — violating consistency. If you reject writes to one node to stay consistent, you sacrifice availability. You must choose which failure mode is less harmful for your use case."
+/>
+
+## How It Works
+
+### Replication
+
+Replication copies data from a primary (leader) to one or more replicas (followers). Three modes:
+
+**Synchronous replication:**
+- Primary waits for all replicas to ACK before confirming write to client
+- Guarantees zero data loss (RPO = 0)
+- Latency = max(replica_latency) — one slow replica slows all writes
+- Not viable across data centers &gt; 100km apart (~1ms per 100 miles from speed of light)
+- Use case: financial systems, compliance-critical data
+
+**Asynchronous replication:**
+- Primary confirms write immediately, propagates to replicas in background
+- Risk: data loss if primary crashes before propagation (replication lag window)
+- Typical replication lag: milliseconds to seconds under normal load
+- Use case: read replicas for scaling, cross-region copies
+
+**Semi-synchronous replication:**
+- Primary waits for K-of-N replicas to ACK (e.g., 1 of 3)
+- Balances durability vs throughput
+- PostgreSQL: `synchronous_standby_names` with `ANY 1 (replica1, replica2, replica3)`
+- Use case: most production deployments — the pragmatic middle ground
+
+### Read Replica Patterns
+
+```
+                    ┌─── Read Replica 1 ◄── Analytics queries
+                    │
+Client ──► Primary ─┼─── Read Replica 2 ◄── API reads
+                    │
+                    └─── Read Replica 3 ◄── Reporting
+```
+
+Key operational considerations:
+- **Replication lag** — reads from replicas may return stale data. For "read your own writes" consistency, route post-write reads to the primary for a brief window.
+- **Connection routing** — use a proxy (ProxySQL, PgBouncer, HAProxy) or application-level logic to direct writes to primary, reads to replicas.
+- **Failover** — automated failover (Patroni for Postgres, MySQL Group Replication, VTOrc for Vitess) promotes a replica to primary if the leader fails.
+
+### Partitioning (Single Database)
+
+Partitioning splits a large table into smaller physical pieces *within the same database instance*. The query planner transparently routes queries to the relevant partition(s).
+
+**Range partitioning:**
+```sql
+CREATE TABLE orders (
+    id BIGINT, created_at TIMESTAMP, ...
+) PARTITION BY RANGE (created_at);
+
+CREATE TABLE orders_2025_q1 PARTITION OF orders
+    FOR VALUES FROM ('2025-01-01') TO ('2025-04-01');
+CREATE TABLE orders_2025_q2 PARTITION OF orders
+    FOR VALUES FROM ('2025-04-01') TO ('2025-07-01');
+```
+
+- Natural for time-series data
+- Efficient for range queries and data lifecycle (DROP old partitions)
+- Risk: hotspot on current partition (all new writes go to latest)
+
+**List partitioning:** By enum values (region, status, tenant_id). Good for multi-tenant SaaS.
+
+**Hash partitioning:** Even distribution but loses range query efficiency.
+
+**When to partition vs shard:**
+- Partition when a single machine can hold all data but table scans are slow
+- Shard when data volume or write throughput exceeds single-machine capacity
+
+### Sharding (Distributed)
+
+Sharding splits data across multiple independent database instances. Each shard is a fully functional database holding a subset of rows.
+
+#### Shard Key Selection (The Most Critical Decision)
+
+The shard key determines which shard holds each row. A bad choice is catastrophic and nearly impossible to change later.
+
+**Properties of a good shard key:**
+1. **High cardinality** — many distinct values (user_id: good; country_code: bad)
+2. **Even distribution** — no single value dominates traffic
+3. **Query affinity** — most queries include the shard key (avoids scatter-gather)
+4. **Growth-proof** — distribution stays even as data grows
+
+**Common shard keys:** `user_id`, `tenant_id`, `order_id`. Avoid timestamp (all writes to one shard) or low-cardinality fields.
+
+#### Sharding Strategies
+
+<CompareTable
+  items={["Hash", "Range", "Directory", "Geographic"]}
+  dimensions={["Distribution", "Range queries", "Hotspot risk", "Best for", "Main downside"]}
+  data={[
+    ["Even (shard = hash(key) % N)", "Sequential ranges per shard", "Lookup table → shard", "By user region"],
+    ["Excellent", "Efficient within shard", "N/A (flexible routing)", "Intentionally uneven"],
+    ["Low", "High on newest range", "Lookup table is SPOF", "Cross-region queries hurt"],
+    ["OLTP point lookups, sessions", "Time-series, sequential IDs", "Complex routing, per-tenant rules", "GDPR compliance, low latency"],
+    ["No range queries across shards", "Resharding on growth", "Lookup table bottleneck", "Global queries are expensive"]
+  ]}
+/>
+
+#### Cross-Shard Challenges
+
+| Problem | Impact | Mitigation |
+|---------|--------|------------|
+| Cross-shard joins | Expensive scatter-gather or impossible | Denormalize, co-locate related data |
+| Cross-shard transactions | No single ACID boundary | 2PC or Saga pattern |
+| Unique constraints | Global uniqueness hard to enforce | Application-level checks, UUID generation |
+| Resharding | Data migration downtime | Consistent hashing, online migration tools |
+| Schema changes | Must apply to all shards | Automated DDL (Vitess, pt-online-schema-change) |
+
+### Connection Pooling
+
+Every database connection consumes memory (~10MB in PostgreSQL). Without pooling, a microservices architecture with 50 pods x 10 connections = 500 connections — enough to exhaust a database.
+
+**PgBouncer (PostgreSQL):**
+- Lightweight, single-threaded proxy
+- Three modes: session (safest), transaction (most efficient), statement (most restrictive)
+- Transaction pooling recommended for web workloads — 3-5x throughput improvement
+- Run multiple PgBouncer instances behind a load balancer for HA
+- Tune: `default_pool_size` (connections to DB), `max_client_conn` (connections from apps)
+
+**ProxySQL (MySQL):**
+- Multi-threaded, query-aware proxy
+- Can route reads/writes to different backends
+- Query caching, query rewriting, connection multiplexing
+- Integrated with MySQL replication topology
+
+**Application-level pooling:**
+- HikariCP (Java), pgx pool (Go), SQLAlchemy pool (Python)
+- Less operational overhead but no cross-service sharing
+- Cannot multiplex connections across microservices
+
+### Distributed Transactions
+
+When data spans multiple shards or services, ACID transactions become distributed coordination problems.
+
+**Two-Phase Commit (2PC):**
+```
+Phase 1 (Prepare): Coordinator asks all participants "Can you commit?"
+Phase 2 (Commit):  If all say yes → "Commit". If any says no → "Abort".
+```
+- Guarantees atomicity across participants
+- Blocking protocol: if coordinator crashes, participants hold locks indefinitely
+- High latency: all participants must respond before any can proceed
+- Does not scale beyond ~10 participants
+- Use case: financial ledger updates, compliance-critical operations
+
+**Saga Pattern:**
+```
+Step 1: Book flight ──► Step 2: Reserve hotel ──► Step 3: Charge payment
+         │                        │                         │
+   (compensate:             (compensate:              (compensate:
+    cancel flight)           cancel hotel)             refund payment)
+```
+- Each step commits locally; failures trigger compensating transactions in reverse
+- Two orchestration styles:
+  - **Choreography** — services publish events, others react (decoupled, harder to debug)
+  - **Orchestration** — central coordinator drives the flow (explicit, single point of failure)
+- No global locks — higher throughput and availability
+- Intermediate states visible (eventual consistency)
+- Use case: e-commerce checkout, travel booking, any multi-service workflow
+
+**When to use which:**
+
+| Criteria | 2PC | Saga |
+|----------|-----|------|
+| Consistency requirement | Strong (immediate) | Eventual |
+| Latency tolerance | Higher latency OK | Low latency needed |
+| Number of participants | Few (&lt;10) | Many |
+| Failure recovery | Coordinator-dependent | Self-healing (compensations) |
+| Suitable for | Core ledger, compliance | User-facing workflows |
+
+## Practical Applications
+
+### Database Selection Decision Framework
+
+| Need | Choose | Why |
+|------|--------|-----|
+| Single-node PostgreSQL is enough | PostgreSQL | Don't shard until you must |
+| PostgreSQL + horizontal read/write scaling | Citus | Postgres extension, minimal app changes |
+| MySQL at YouTube-scale | Vitess | Proven sharding middleware, online DDL |
+| Multi-region strong consistency | CockroachDB | Serializable isolation, automatic rebalancing |
+| Schemaless + horizontal scaling | MongoDB | Built-in sharding, flexible schema |
+| Write-heavy, massive scale, AP | Cassandra / ScyllaDB | LSM-tree, tunable consistency |
+| Time-series data | TimescaleDB / InfluxDB | Optimized for append-heavy, range queries |
+
+### Tooling Landscape
+
+**Vitess (MySQL sharding middleware):**
+- Powers YouTube, Slack, GitHub
+- VTGate handles query routing and connection pooling
+- VTTablet manages individual MySQL instances
+- Online DDL, automated resharding, VTOrc for failover
+- High operational complexity — many components to deploy
+- Best for: teams already on MySQL needing horizontal scaling
+
+**Citus (PostgreSQL extension):**
+- Distributed tables via `create_distributed_table('orders', 'tenant_id')`
+- Reference tables replicated to all nodes (for joins)
+- Co-location: tables sharded on same key can do local joins
+- Available as Azure managed service or self-hosted
+- Weaker HA story compared to Vitess (improving in 2026)
+- Best for: multi-tenant SaaS, real-time analytics on PostgreSQL
+
+**CockroachDB (NewSQL):**
+- PostgreSQL wire protocol compatible
+- Automatic range-based sharding with rebalancing
+- Serializable isolation via MVCC + Raft consensus
+- Multi-region locality-aware placement
+- Higher write latency than single-node Postgres (consensus overhead)
+- Best for: global applications needing strong consistency everywhere
+
+### Real-World Scaling Playbook
+
+**Phase 1: Optimize (0-100K users)**
+- Query optimization, proper indexing, EXPLAIN ANALYZE
+- Connection pooling (PgBouncer)
+- Application-level caching (Redis)
+
+**Phase 2: Read Scaling (100K-1M users)**
+- Add read replicas (1 primary + 2-3 replicas)
+- Route reads to replicas, writes to primary
+- Implement "read your own writes" pattern
+
+**Phase 3: Write Scaling (1M-10M users)**
+- Table partitioning for large tables
+- Functional sharding (separate databases per service)
+- Evaluate: is the bottleneck data size or write throughput?
+
+**Phase 4: Horizontal Sharding (10M+ users)**
+- Choose shard key carefully (tenant_id for SaaS, user_id for consumer)
+- Implement via Vitess, Citus, or application-level sharding
+- Plan for cross-shard query patterns
+- Invest in observability: per-shard metrics, replication lag monitoring
+
+## Key Trade-offs
+
+### Sharding: Gains vs Pain
+
+**Gains:**
+- Near-linear write scalability
+- Data locality (keep data near users)
+- Fault isolation (one shard down != all down)
+- Regulatory compliance (geo-sharding)
+
+**Pain:**
+- Cross-shard joins are expensive or impossible
+- Distributed transactions add latency and complexity
+- Resharding is a major migration project
+- Operational complexity: N databases to monitor, patch, backup
+- Schema changes must be coordinated across all shards
+- Testing becomes harder (need multi-shard test environments)
+
+### Replication: Consistency vs Performance
+
+- Synchronous = strong consistency but write latency tied to slowest replica
+- Asynchronous = fast writes but risk of data loss and stale reads
+- Semi-synchronous = pragmatic middle ground for most production systems
+
+### Partitioning vs Sharding
+
+- Partitioning: simpler, same ACID guarantees, but limited by single-machine capacity
+- Sharding: unlimited horizontal scale, but distributed systems complexity
+- **Always try partitioning before sharding**
+
+## Further Reading
+
+- [CockroachDB: Data Loss Prevention During Outages](https://www.cockroachlabs.com/blog/data-loss-prevention-during-outages-you-might-be-losing-data-without-knowing-it/) — Excellent explanation of sync vs async replication risks
+- [Arpit Bhayani: Replication Strategies](https://arpitbhayani.me/blogs/replication-strategies/) — Deep dive on sync, async, semi-sync
+- [Database Sharding 101: Range vs Hash vs Geo](https://designgurus.substack.com/p/database-sharding-101-range-vs-hash) — Strategy comparison with use cases
+- [Distributed Transactions: 2PC, Saga, and Coordination](https://systemdesignschool.io/domain-knowledge/distributed-transactions) — Practical patterns for cross-shard transactions
+- [Vitess vs CockroachDB: Cloud Native Databases](https://www.wallarm.com/cloud-native-products-101/vitess-vs-cockroachdb-cloud-native-databases) — Architectural comparison
+- [Scaling PostgreSQL with PgBouncer](https://www.percona.com/blog/scaling-postgresql-with-pgbouncer-you-may-need-a-connection-pooler-sooner-than-you-expect/) — Connection pooling best practices
+- [Database Sharding Decision Framework](https://www.developers.dev/tech-talk/the-architect-s-guide-to-database-sharding-strategies-a-decision-framework-for-enterprise-scalability.html) — When and how to shard
+
+## Cheatsheet
+
+**Scaling Ladder (try in order):**
+1. Optimize queries/indexes → 2. Connection pooling → 3. Vertical scaling → 4. Read replicas → 5. Caching → 6. Partitioning → 7. Functional sharding → 8. Horizontal sharding
+
+**Sharding Strategies:**
+- **Hash**: even distribution, no range queries, `shard = hash(key) % N`
+- **Range**: ordered scans, hotspot risk on newest range
+- **Directory**: flexible routing, lookup table bottleneck
+- **Geo**: low latency, compliance, cross-region query pain
+
+**Shard Key Checklist:** High cardinality + even distribution + query affinity + growth-proof
+
+**Replication Modes:**
+- **Sync**: zero data loss, high write latency, &lt;100km distance limit
+- **Async**: fast writes, possible data loss, unlimited distance
+- **Semi-sync**: K-of-N ACK, best of both worlds
+
+**CAP in practice:** CP (CockroachDB, Spanner) vs AP (Cassandra, DynamoDB) — most OLTP wants CP for writes, AP for reads
+
+**Distributed Transactions:**
+- **2PC**: strong consistency, blocking, &lt;10 participants, compliance workloads
+- **Saga**: eventual consistency, non-blocking, compensation logic, user-facing flows
+
+**Connection Pooling:**
+- PgBouncer: transaction mode, `default_pool_size` = 20-50 per backend
+- Keep direct Postgres connections &lt; 200-300 even on large instances
+- Reserve 5-10 connections for admin/emergency
+
+**Quick Decision:** "Can a single Postgres with read replicas handle it?" → If yes, don't shard.

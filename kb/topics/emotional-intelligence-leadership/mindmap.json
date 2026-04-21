@@ -1,0 +1,81 @@
+{
+  "nodes": [
+    { "id": "eq-leadership", "label": "EQ & Engineering Leadership", "group": "core" },
+
+    { "id": "self-awareness", "label": "Self-Awareness", "group": "core" },
+    { "id": "self-regulation", "label": "Self-Regulation", "group": "core" },
+    { "id": "motivation", "label": "Motivation", "group": "core" },
+    { "id": "empathy", "label": "Empathy", "group": "core" },
+    { "id": "social-skills", "label": "Social Skills", "group": "core" },
+
+    { "id": "sbi-model", "label": "SBI Model", "group": "framework" },
+    { "id": "desc-script", "label": "DESC Script", "group": "framework" },
+    { "id": "scarf-model", "label": "SCARF Model", "group": "framework" },
+    { "id": "radical-candor", "label": "Radical Candor", "group": "framework" },
+    { "id": "psych-safety", "label": "Psychological Safety", "group": "framework" },
+
+    { "id": "code-reviews", "label": "Code Reviews", "group": "scenario" },
+    { "id": "one-on-ones", "label": "1:1 Meetings", "group": "scenario" },
+    { "id": "giving-feedback", "label": "Giving Feedback", "group": "scenario" },
+    { "id": "conflict-resolution", "label": "Conflict Resolution", "group": "scenario" },
+    { "id": "managing-up", "label": "Managing Up", "group": "scenario" },
+    { "id": "influence-no-authority", "label": "Influence W/O Authority", "group": "scenario" },
+
+    { "id": "active-listening", "label": "Active Listening", "group": "skill" },
+    { "id": "emotion-labeling", "label": "Emotion Labeling", "group": "skill" },
+    { "id": "six-second-pause", "label": "6-Second Pause", "group": "skill" },
+    { "id": "reappraisal", "label": "Reappraisal", "group": "skill" },
+    { "id": "powerful-questions", "label": "Powerful Questions", "group": "skill" },
+
+    { "id": "amygdala-hijack", "label": "Amygdala Hijack", "group": "concept" },
+    { "id": "cognitive-empathy", "label": "Cognitive Empathy", "group": "concept" },
+    { "id": "ruinous-empathy", "label": "Ruinous Empathy", "group": "concept" },
+    { "id": "trust-building", "label": "Trust Building", "group": "concept" }
+  ],
+  "edges": [
+    { "source": "eq-leadership", "target": "self-awareness" },
+    { "source": "eq-leadership", "target": "self-regulation" },
+    { "source": "eq-leadership", "target": "motivation" },
+    { "source": "eq-leadership", "target": "empathy" },
+    { "source": "eq-leadership", "target": "social-skills" },
+
+    { "source": "self-awareness", "target": "self-regulation" },
+    { "source": "empathy", "target": "social-skills" },
+
+    { "source": "social-skills", "target": "sbi-model" },
+    { "source": "social-skills", "target": "desc-script" },
+    { "source": "self-awareness", "target": "scarf-model" },
+    { "source": "social-skills", "target": "radical-candor" },
+    { "source": "empathy", "target": "psych-safety" },
+
+    { "source": "empathy", "target": "code-reviews" },
+    { "source": "social-skills", "target": "one-on-ones" },
+    { "source": "sbi-model", "target": "giving-feedback" },
+    { "source": "desc-script", "target": "conflict-resolution" },
+    { "source": "social-skills", "target": "managing-up" },
+    { "source": "social-skills", "target": "influence-no-authority" },
+    { "source": "radical-candor", "target": "giving-feedback" },
+    { "source": "psych-safety", "target": "code-reviews" },
+
+    { "source": "empathy", "target": "active-listening" },
+    { "source": "self-regulation", "target": "emotion-labeling" },
+    { "source": "self-regulation", "target": "six-second-pause" },
+    { "source": "self-regulation", "target": "reappraisal" },
+    { "source": "social-skills", "target": "powerful-questions" },
+
+    { "source": "active-listening", "target": "one-on-ones" },
+    { "source": "powerful-questions", "target": "influence-no-authority" },
+    { "source": "powerful-questions", "target": "code-reviews" },
+
+    { "source": "self-regulation", "target": "amygdala-hijack" },
+    { "source": "empathy", "target": "cognitive-empathy" },
+    { "source": "radical-candor", "target": "ruinous-empathy" },
+    { "source": "influence-no-authority", "target": "trust-building" },
+    { "source": "emotion-labeling", "target": "amygdala-hijack" },
+    { "source": "six-second-pause", "target": "amygdala-hijack" },
+
+    { "source": "scarf-model", "target": "conflict-resolution" },
+    { "source": "psych-safety", "target": "trust-building" },
+    { "source": "ruinous-empathy", "target": "giving-feedback" }
+  ]
+}

@@ -1,0 +1,80 @@
+---
+title: "Microservices vs Monolith — Interactive Lesson"
+topic: "microservices-vs-monolith-architecture"
+domain: "system-design"
+---
+
+## Exercise 1: Architecture Spectrum Knowledge Check
+
+<Quiz question="Which architecture pattern deploys as a single artifact but enforces strict module boundaries with logical data separation?">
+  <Option>Traditional Monolith</Option>
+  <Option correct>Modular Monolith</Option>
+  <Option>Service-Oriented Architecture</Option>
+  <Option>Microservices</Option>
+</Quiz>
+
+## Exercise 2: Conway's Law in Practice
+
+<Quiz question="Your company has a single cross-functional team of 10 engineers building a new product. According to Conway's Law, what architecture will naturally emerge?">
+  <Option>Microservices — because the team wants future scalability</Option>
+  <Option correct>A monolith — the architecture mirrors a single team's communication structure</Option>
+  <Option>Service mesh — to enable future team growth</Option>
+  <Option>Event-driven architecture — most decoupled option</Option>
+</Quiz>
+
+## Exercise 3: Decision Scenario — Early-Stage Startup
+
+<Scenario
+  title="HealthTrack Startup — Architecture Decision"
+  context="HealthTrack is a 6-person startup building a fitness tracking app. They have one full-stack team, no dedicated ops engineer, and the domain model is still evolving (they are not sure if 'workout' and 'nutrition' should be separate bounded contexts). The CTO wants to adopt microservices to 'be ready to scale'."
+>
+  <Decision>Adopt microservices now to avoid future migration pain</Decision>
+  <Outcome>Premature adoption. With 6 engineers and unclear boundaries, microservices would create distributed system complexity with no benefits. The team would spend 40%+ of time on infrastructure rather than product. When the domain model changes (likely), service boundaries would need expensive rewrites.</Outcome>
+
+  <Decision correct>Build a modular monolith with clear module boundaries</Decision>
+  <Outcome>Correct approach. A modular monolith gives HealthTrack clean boundaries (Workout module, Nutrition module) without the operational overhead. If a genuine scaling need emerges later, the Strangler Fig pattern can extract modules into services. Shopify used this approach and scaled to 3000+ engineers.</Outcome>
+
+  <Decision>Use a traditional monolith with a shared database</Decision>
+  <Outcome>Acceptable for now, but risky long-term. With no module boundaries enforced, technical debt accumulates quickly. When the team grows, extracting services will be harder because modules are tangled together. A modular monolith is a better starting point even if team is small.</Outcome>
+</Scenario>
+
+## Exercise 4: Distributed Monolith Detection
+
+<Quiz question="Which of the following is the strongest signal that a system has become a 'distributed monolith' (the worst of both worlds)?">
+  <Option>Services communicate via REST APIs</Option>
+  <Option>Each service has its own CI/CD pipeline</Option>
+  <Option correct>Deploying service A always requires deploying service B at the same time</Option>
+  <Option>Services are written in different programming languages</Option>
+</Quiz>
+
+## Exercise 5: Strangler Fig Migration Scenario
+
+<Scenario
+  title="LegacyCommerce — Extracting the Orders Service"
+  context="LegacyCommerce runs a 5-year-old Rails monolith with 25 engineers across 3 teams. The Orders domain is the busiest: 80% of all traffic. The Payments team wants to iterate faster but is blocked by the monolith's slow test suite (45-minute build). The CTO wants to extract Orders into a microservice."
+>
+  <Decision>Rewrite the entire Orders module as a new service from scratch and cut over on a fixed date</Decision>
+  <Outcome>Big-bang rewrite — the primary cause of failed migrations. This approach introduces enormous risk: feature parity is hard to achieve, production edge cases are discovered only after cutover, and there is no rollback path. Projects like this routinely take 2-3x longer than estimated and often fail.</Outcome>
+
+  <Decision correct>Use the Strangler Fig pattern: build the new Orders service alongside the monolith, route traffic via API gateway, gradually shift traffic</Decision>
+  <Outcome>Correct. Extract the Orders bounded context incrementally. Phase 1: Build new Orders service in parallel. Phase 2: Add API gateway facade. Phase 3: Route 10% of traffic to new service, monitor. Phase 4: Ramp to 100% when stable. Phase 5: Remove Orders code from monolith. The monolith keeps running safely throughout.</Outcome>
+
+  <Decision>Add more engineers to the monolith team to speed up builds</Decision>
+  <Outcome>Treats symptoms, not the cause. More engineers on a slow monolith adds coordination overhead (Brooks' Law). The 45-minute build problem is architectural — tight coupling means everything must be tested together. This approach buys months at best before the same problem re-emerges at larger scale.</Outcome>
+</Scenario>
+
+## Exercise 6: Saga Pattern Understanding
+
+<Quiz question="You are designing a checkout flow across three microservices: Inventory, Payment, and Shipping. The Payment service fails after Inventory has already reserved stock. What must happen?">
+  <Option>The system waits until Payment recovers, then retries</Option>
+  <Option>Inventory keeps the reservation; the user must retry manually</Option>
+  <Option correct>A compensating transaction releases the Inventory reservation</Option>
+  <Option>The Shipping service cancels the order on behalf of Payment</Option>
+</Quiz>
+
+## Teach-Back: Architecture Decision Framework
+
+<TeachBack
+  concept="Explain the key factors that determine whether a team should choose a monolith, modular monolith, or microservices. What is the most common mistake teams make?"
+  referenceAnswer="The three primary factors are: (1) Team size — microservices benefits only emerge at 10-15+ engineers; smaller teams lose velocity to coordination overhead. (2) Domain maturity — you need stable, well-understood bounded contexts before splitting; premature decomposition locks you into wrong boundaries. (3) Platform capability — microservices require a dedicated platform team (2-4 engineers) for CI/CD, observability, and service discovery; without this, product teams carry the operational burden. The most common mistake is adopting microservices for technical reasons (scalability, fault isolation) without organizational readiness — resulting in a distributed monolith: all the complexity of microservices, none of the benefits."
+/>

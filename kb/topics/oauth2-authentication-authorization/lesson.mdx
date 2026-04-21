@@ -1,0 +1,108 @@
+---
+title: "OAuth2, Authentication & Authorization - Exercises"
+topic: "oauth2-authentication-authorization"
+domain: "system-design"
+---
+
+## Exercise 1 — Flow Selection
+
+<Quiz question="Your team is building an iOS mobile app that authenticates users and calls your REST API. Which OAuth2 flow should you use?">
+  <Option>Implicit Flow — tokens returned directly in the redirect URL</Option>
+  <Option>Client Credentials — the app authenticates as itself</Option>
+  <Option correct>Authorization Code Flow + PKCE — user-facing with cryptographic code binding</Option>
+  <Option>Resource Owner Password Credentials — user enters credentials directly into the app</Option>
+</Quiz>
+
+**Key insight:** The Implicit Flow is deprecated (removed in OAuth 2.1) because tokens in URL fragments are exposed to browser history and referrer headers. ROPC requires the app to handle user credentials directly — a credential exposure risk. For any user-facing native or SPA client, Authorization Code + PKCE is the correct answer. PKCE replaces the client secret (which cannot be safely stored in a mobile app) with a per-request cryptographic verifier.
+
+---
+
+## Exercise 2 — JWT Security
+
+<Quiz question="An attacker intercepts a JWT and changes its header from {'{'}'alg': 'RS256'{'}'} to {'{'}'alg': 'HS256'{'}'}. The server does not enforce the expected algorithm. What happens?">
+  <Option>The token is rejected because the signature byte format differs between RS256 and HS256</Option>
+  <Option correct>The attacker signs the token using the server's public key (which is publicly available) as the HMAC secret, and the server accepts it</Option>
+  <Option>The server automatically falls back to RS256 verification</Option>
+  <Option>Nothing — algorithm confusion only affects symmetric keys</Option>
+</Quiz>
+
+**Key insight:** This is the algorithm confusion attack. RS256 uses a public/private key pair — the public key is openly distributed for verification. If the server trusts the `alg` header and switches to HS256 mode, it uses the public key as the HMAC shared secret. The attacker already has the public key and can sign any payload. Defense: whitelist the exact allowed algorithms per key; never let the token header dictate which algorithm to apply.
+
+---
+
+## Exercise 3 — Token Storage for SPAs
+
+<Scenario
+  title="SPA Token Storage Decision"
+  context="Your team is building a React SPA that calls a secure REST API. The tech lead proposes storing the access token in localStorage for simplicity — it persists across tab refreshes and is easy to read in JavaScript. A security reviewer flags this as risky. You need to decide on the storage approach."
+>
+  <Decision label="Keep localStorage — the tokens are short-lived (15 min) so any leak has limited damage">
+    <Outcome type="bad">
+      Short token lifetime reduces blast radius but does not eliminate the attack. Any JavaScript on the page — third-party analytics scripts, injected ad tags, or XSS payloads — can read localStorage. A 15-minute window is ample time for an attacker to exfiltrate the token, call the API, and extract sensitive data. localStorage is never safe for security tokens regardless of token lifetime.
+    </Outcome>
+  </Decision>
+  <Decision label="Use HttpOnly, Secure, SameSite=Strict cookies — JavaScript cannot access them">
+    <Outcome type="good">
+      HttpOnly cookies are inaccessible to JavaScript by design, eliminating the XSS token-theft attack vector. Secure ensures transmission only over HTTPS. SameSite=Strict blocks cross-site request forgery. This is the recommended approach when the API and frontend share the same domain. You lose easy JavaScript access to the token, but that is the point — tokens should not be accessible to page scripts.
+    </Outcome>
+  </Decision>
+  <Decision label="Adopt the BFF pattern — a thin backend holds tokens server-side, browser only receives a session cookie">
+    <Outcome type="good">
+      The Backend-for-Frontend (BFF) pattern is the gold standard for SPA security. The SPA communicates with a lightweight backend (same origin), which holds the actual tokens in server-side sessions and proxies all API calls. The browser only ever receives an HttpOnly session cookie — the access token never reaches the browser at all. This completely eliminates token exposure risk but requires additional infrastructure.
+    </Outcome>
+  </Decision>
+  <Decision label="Store in sessionStorage — it is tab-scoped so less persistent than localStorage">
+    <Outcome type="bad">
+      sessionStorage is still accessible to JavaScript running on the same tab — XSS exploits can read it. It is slightly better than localStorage (tokens don't survive tab close), but XSS can exfiltrate tokens long before the tab closes. Tab-scoping is not a security boundary; it is a persistence boundary. The same attacks that work against localStorage work against sessionStorage.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 4 — Refresh Token Rotation
+
+<Quiz question="Your auth server issues refresh tokens with rotation enabled. A user's refresh_token_1 is stolen by an attacker. The attacker uses refresh_token_1 to get a new access token, receiving refresh_token_2. Later, the legitimate user also tries to use refresh_token_1. What should the server do?">
+  <Option>Return an error but allow the legitimate user to keep using refresh_token_2</Option>
+  <Option>Issue a new token to whoever presents refresh_token_1 — they have the valid token</Option>
+  <Option correct>Detect reuse of the already-used refresh_token_1, revoke the entire token family (including refresh_token_2), and force re-authentication</Option>
+  <Option>Rate-limit requests from the IP that used refresh_token_1 a second time</Option>
+</Quiz>
+
+**Key insight:** Refresh token rotation makes each token single-use. When a previously-used token is presented again, this signals that a theft occurred — either the attacker or legitimate user triggered reuse. The server cannot know which is which, so the safest response is to invalidate the entire token family and force fresh authentication. This limits an attacker's access window to the lifetime of the access token they received (typically 15 min) rather than the full refresh token lifetime (7-90 days).
+
+---
+
+## Exercise 5 — Redirect URI Validation
+
+<Scenario
+  title="OAuth Redirect URI Attack"
+  context="Your OAuth2 server validates redirect_uri by checking if the value starts with 'https://app.example.com'. A security researcher reports this as a critical vulnerability in your bug bounty program. Your CTO asks you to explain the impact and fix."
+>
+  <Decision label="Dismiss the report — HTTPS prefix checking is sufficient to prevent open redirects">
+    <Outcome type="bad">
+      This dismissal would be a serious mistake. Prefix-based redirect_uri validation is one of the most commonly exploited OAuth vulnerabilities. An attacker can register a domain like app.example.com.evil.com which starts with your valid prefix. Alternatively, they can use path traversal: https://app.example.com/../../@evil.com. Either attack allows the attacker to receive authorization codes and exchange them for tokens.
+    </Outcome>
+  </Decision>
+  <Decision label="Switch to exact string matching — only accept the exact registered redirect_uri values">
+    <Outcome type="good">
+      Exact string matching is the only safe approach per RFC 9700 and OAuth 2.1. The complete URI — scheme, host, port, and full path — must match character-for-character against a pre-registered allowlist. No prefix matching, no wildcards, no regex patterns. This eliminates redirect attacks entirely. Pre-register all valid redirect URIs during client registration and reject any deviation at the authorization server.
+    </Outcome>
+  </Decision>
+  <Decision label="Add a state parameter requirement — the state prevents CSRF so redirect attacks don't matter">
+    <Outcome type="partial">
+      The state parameter prevents CSRF (cross-site request forgery) in the OAuth flow, but it does not protect against redirect attacks. If redirect_uri validation is broken, an attacker can receive the authorization code before the state check happens. These are independent defenses. The state parameter is required, but it does not substitute for strict redirect_uri validation.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 6 — Feynman Check: PKCE
+
+<TeachBack
+  concept="Explain how PKCE works and why it makes the Authorization Code Flow secure for public clients (SPAs and native apps)."
+  referenceAnswer="PKCE (Proof Key for Code Exchange) solves the problem that public clients cannot safely hold a client secret. Before starting the flow, the client generates a random code_verifier (43-128 characters). It computes code_challenge = BASE64URL(SHA256(code_verifier)) and sends only the challenge to the authorization server in the /authorize request. The server stores the challenge but never sees the verifier. When the client later exchanges the authorization code at /token, it sends the original code_verifier. The server hashes it and compares against the stored challenge. If they match, the exchange succeeds. If an attacker intercepted the authorization code (via redirect manipulation, custom scheme hijacking, or network sniffing), they cannot complete the exchange because they never saw the code_verifier — it was only sent in the back-channel /token call and was generated fresh for this specific request. The one-way SHA256 hash means the challenge cannot be reversed to derive the verifier. This makes the code useless without the original verifier that only the legitimate client holds."
+/>
+
+---

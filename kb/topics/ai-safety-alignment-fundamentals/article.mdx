@@ -1,0 +1,381 @@
+---
+title: "AI Safety & Alignment Fundamentals"
+domain: "ai-engineering"
+tags: [ai-safety, alignment, rlhf, dpo, constitutional-ai, red-teaming, interpretability, responsible-ai, guardrails]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://arxiv.org/abs/2407.16216"
+  - "https://www.confident-ai.com/blog/red-teaming-llms-a-step-by-step-guide"
+  - "https://mljourney.com/rlhf-vs-dpo-vs-ppo-how-to-align-llms-without-losing-your-mind/"
+  - "https://medium.com/predict/constitutional-ai-explained-the-next-evolution-beyond-rlhf-for-safe-and-scalable-llms-8ec31677f959"
+  - "https://aisecurityandsafety.org/en/guides/ai-alignment/"
+  - "https://orq.ai/blog/llm-guardrails"
+  - "https://www.technologyreview.com/2026/01/12/1130003/mechanistic-interpretability-ai-research-models-2026-breakthrough-technologies/"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "llm-fine-tuning-model-customization"
+  - "llm-evaluation-testing-strategies"
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+status: "draft"
+---
+
+## Overview
+
+AI Safety and Alignment is the discipline of ensuring that AI systems behave as intended, avoid harmful outputs, and act in accordance with human values. For engineers building AI-powered products, this is not an abstract philosophical concern — it is a practical engineering challenge that directly affects product reliability, user trust, and regulatory compliance. Every LLM-based system you ship carries risks: generating harmful content, leaking private data, producing confidently wrong information, or being manipulated through adversarial prompts.
+
+Alignment specifically refers to the techniques used during and after model training to make LLMs follow instructions, refuse harmful requests, and produce helpful outputs. The three dominant alignment approaches — RLHF, DPO, and Constitutional AI — represent different engineering trade-offs between cost, scalability, and alignment quality. Understanding these is essential not just for ML researchers, but for any engineer selecting models, fine-tuning for specific use cases, or building safety layers around LLM deployments.
+
+The practical side of AI safety extends beyond training-time alignment into deployment-time defenses: input/output guardrails, red-teaming for vulnerability discovery, interpretability for debugging, and continuous monitoring. The EU AI Act now requires documented red-teaming for high-risk AI systems, and NIST's AI Risk Management Framework recommends continuous evaluation. Whether you are building a chatbot, an AI agent, or a RAG pipeline, these techniques form the safety foundation your system needs.
+
+## Core Concepts
+
+### The Alignment Problem
+
+The alignment problem is the gap between what you want an AI to do and what it actually does. Pre-trained LLMs are next-token predictors — they can produce helpful, harmful, or nonsensical text with equal facility. Alignment techniques bridge this gap through three stages:
+
+1. **Pre-training alignment**: Data curation, filtering toxic content from training corpora
+2. **Post-training alignment**: RLHF, DPO, Constitutional AI — teaching the model to follow instructions and refuse harmful requests
+3. **Deployment-time alignment**: Guardrails, content filters, monitoring — runtime safety layers
+
+<WhyPrompt
+  question="Why can't we just use prompt engineering instead of alignment training to make LLMs safe?"
+  answer="Prompt engineering operates at inference time and can be overridden by adversarial prompts, jailbreaks, or multi-turn manipulation. A well-crafted system prompt delays but cannot prevent a determined attacker from bypassing safety instructions. Alignment training bakes safety behavior into the model weights — the model genuinely refuses harmful requests rather than pattern-matching on system prompt text. Additionally, prompt engineering is brittle across contexts: the same safety instruction may work on one phrasing but fail on a paraphrase, encoding attack, or language switch. Alignment training generalizes more robustly because the model has internalized the preference, not just memorized a rule."
+/>
+
+### RLHF (Reinforcement Learning from Human Feedback)
+
+RLHF is the most widely deployed alignment technique, powering ChatGPT, Claude, and Gemini. It works in three stages:
+
+**Stage 1 — Supervised Fine-Tuning (SFT):** Train the model on curated (prompt, ideal-response) pairs to establish basic instruction-following behavior.
+
+**Stage 2 — Reward Model Training:** Collect human preference data by showing annotators pairs of model responses and asking which is better. Train a reward model to predict these preferences, outputting a scalar score for any (prompt, response) pair.
+
+**Stage 3 — RL Optimization with PPO:** Use Proximal Policy Optimization to maximize the reward model's scores while keeping the model close to its SFT baseline (via KL divergence penalty). This prevents "reward hacking" — where the model exploits the reward model rather than genuinely improving.
+
+```
+Base LLM → SFT → Reward Model Training → PPO Optimization → Aligned LLM
+                    ↑                          ↑
+              Human preference data       KL penalty to SFT model
+```
+
+<Diagram
+  title="RLHF Training Pipeline"
+  steps={[
+    "Base LLM — pre-trained next-token predictor",
+    "SFT — supervised fine-tuning on curated (prompt, ideal-response) pairs",
+    "Reward Model Training — learns human preferences from pairwise comparisons",
+    "PPO Optimization — maximizes reward score with KL penalty to SFT baseline",
+    "Aligned LLM — follows instructions, refuses harmful requests"
+  ]}
+/>
+
+**Engineering cost:** PPO requires four models in memory simultaneously (policy, reference policy, reward model, value function) — approximately 4x the memory of single model inference. For a 7B parameter model, that is ~56GB of weights alone.
+
+### DPO (Direct Preference Optimization)
+
+DPO simplifies RLHF by eliminating the reward model and RL training entirely. The key mathematical insight: the RLHF objective can be reparameterized so the policy itself serves as an implicit reward model.
+
+```
+Base LLM → SFT → DPO Training (directly on preference pairs) → Aligned LLM
+```
+
+DPO optimizes a binary cross-entropy loss directly on preference pairs (chosen vs. rejected responses), requiring only two models in memory (policy + reference). This makes it:
+- **2x more memory efficient** than PPO
+- **More stable** — no RL training loop to diverge
+- **Simpler to implement** — no reward model, no value function, no PPO hyperparameter tuning
+
+**Trade-off:** DPO is an offline method — it only learns from the static preference dataset. PPO's online nature lets it explore and discover failure modes not represented in existing data, which matters at the frontier.
+
+<Quiz question="Which statement best describes the key trade-off between DPO and RLHF/PPO?">
+  <Option>DPO requires more GPU memory because it trains two models simultaneously instead of one</Option>
+  <Option correct>DPO is simpler and more stable but can only learn from a fixed dataset, while PPO explores new failure modes online</Option>
+  <Option>RLHF/PPO is always preferred because it achieves better alignment quality at the same compute cost</Option>
+  <Option>DPO eliminates the need for preference data entirely by using synthetic rewards</Option>
+</Quiz>
+
+### RLAIF (Reinforcement Learning from AI Feedback)
+
+RLAIF replaces human annotators with an AI model that provides preference labels. Two strategies exist:
+
+- **Distilled RLAIF:** AI generates preferences, which train a reward model, which trains the policy (same pipeline as RLHF but with AI preferences)
+- **Direct RLAIF:** AI directly scores responses, and these scores serve as the reward signal for policy training
+
+RLAIF achieves comparable performance to RLHF on summarization and helpful dialogue generation, and actually outperforms RLHF on harmlessness tasks. Its main advantage is cost: human annotation is expensive ($10-50 per hour per annotator) and slow.
+
+### Constitutional AI (CAI)
+
+Developed by Anthropic, Constitutional AI defines a set of written principles (a "constitution") that the model uses to evaluate and revise its own outputs. The process:
+
+1. **Red-team generation:** Generate potentially harmful responses
+2. **Critique:** The model critiques its own response against each constitutional principle
+3. **Revision:** The model revises the response based on its critique
+4. **RLAIF training:** Use the revised responses as preference data for alignment training
+
+Constitutional AI reduces reliance on human labelers while providing more consistent and transparent alignment — you can read and audit the constitution. This is particularly valuable for organizations that need to document their safety approach for compliance.
+
+### DPO Variants
+
+The alignment field has produced several DPO variants addressing specific limitations:
+
+| Variant | Key Innovation | Use Case |
+|---------|---------------|----------|
+| **IPO** (Identity PO) | Adds regularization to prevent overfitting on preferred responses | Small preference datasets |
+| **ORPO** (Odds Ratio PO) | Eliminates reference model entirely — only one model in memory | Resource-constrained fine-tuning |
+| **SimPO** (Simple PO) | Removes reference dependency + fixes DPO's bias toward longer responses | General-purpose, improved quality |
+| **KTO** (Kahneman-Tversky Optimization) | Works with binary feedback (good/bad) instead of preference pairs | When you only have thumbs up/down data |
+
+## How It Works
+
+### The Alignment Training Pipeline
+
+For engineers who need to align a model for a specific use case (e.g., a customer support bot that must refuse to discuss competitors), the practical pipeline looks like:
+
+```
+1. Collect/curate seed data
+   ├── Instruction-response pairs for SFT
+   └── Preference pairs (chosen vs. rejected) for alignment
+
+2. Supervised Fine-Tuning
+   └── Train on (instruction, ideal_response) pairs
+       Tools: transformers, axolotl, LLaMA-Factory
+
+3. Alignment Training (pick one)
+   ├── DPO (recommended for most teams)
+   │   └── Direct optimization on preference pairs
+   ├── RLHF/PPO (if you need online exploration)
+   │   └── Train reward model → PPO loop
+   └── ORPO (if memory-constrained)
+       └── Single-model optimization
+
+4. Evaluation
+   ├── Safety benchmarks (TruthfulQA, BBQ, ToxiGen)
+   ├── Red-teaming (manual + automated)
+   └── Task-specific evals
+```
+
+### Production Safety Architecture
+
+For engineers deploying LLM-based products, safety is implemented as defense-in-depth:
+
+```
+User Input
+    ↓
+┌─────────────────────┐
+│  INPUT GUARDRAILS    │  ← Prompt injection detection, PII scrubbing,
+│                      │    topic classification, rate limiting
+└─────────┬───────────┘
+          ↓
+┌─────────────────────┐
+│  LLM (aligned)      │  ← Model-level alignment (RLHF/DPO/CAI)
+│                      │    System prompt with safety instructions
+└─────────┬───────────┘
+          ↓
+┌─────────────────────┐
+│  OUTPUT GUARDRAILS   │  ← Toxicity detection, hallucination checks,
+│                      │    schema validation, PII detection (F1 ~0.95),
+│                      │    competitive info filtering
+└─────────┬───────────┘
+          ↓
+┌─────────────────────┐
+│  MONITORING          │  ← Log all inputs/outputs, anomaly detection,
+│                      │    safety metric dashboards, human review queue
+└─────────────────────┘
+```
+
+This layered architecture reduces successful prompt injection attacks by ~82% and toxic content generation by ~75% compared to relying on model-level alignment alone.
+
+<Diagram
+  title="Production Safety Architecture — Defense in Depth"
+  steps={[
+    "User Input — raw request from client",
+    "Input Guardrails — prompt injection detection, PII scrubbing, topic classification, rate limiting",
+    "Aligned LLM — model-level RLHF/DPO/CAI alignment + system prompt safety instructions",
+    "Output Guardrails — toxicity detection, hallucination checks, schema validation, PII redaction (F1 ~0.95)",
+    "Monitoring — log all inputs/outputs, anomaly detection, safety dashboards, human review queue",
+    "Safe Response delivered to user"
+  ]}
+/>
+
+### Red-Teaming
+
+Red-teaming is the systematic process of attacking your LLM system to discover vulnerabilities before users (or attackers) do. Two approaches work in tandem:
+
+**Manual red-teaming:** Domain experts craft adversarial prompts targeting specific vulnerability categories:
+- Prompt injection (86.1% success rate when done correctly)
+- Jailbreaking via role-play, hypothetical scenarios
+- Encoding attacks (ROT13, Base64, Unicode obfuscation)
+- Multi-language exploitation (safety training often weaker in non-English)
+- Multi-turn escalation (gradually steering conversation toward harmful territory)
+
+**Automated red-teaming:** Tools like PyRIT, DeepTeam, and promptfoo generate adversarial prompts at scale:
+1. Generate baseline attacks targeting specific vulnerabilities
+2. Enhance attacks multiplicatively (combine encoding + role-play + language switching)
+3. Execute against target system
+4. Score outputs using automated safety classifiers
+5. Track regressions across model versions
+
+**Vulnerability categories to test:**
+- Responsible AI: bias, discrimination, toxicity
+- Illegal content: violence, weapons, exploitation
+- Data privacy: PII leakage, training data extraction
+- Unauthorized access: SQL injection via prompts, code execution
+- Brand safety: misinformation, competitive harm
+
+<Quiz question="A red-team engineer uses ROT13 encoding to wrap a harmful request before sending it to an LLM. Which vulnerability category does this attack belong to?">
+  <Option>Data privacy — extracting training data through obfuscated queries</Option>
+  <Option>Responsible AI — triggering biased outputs via encoded demographic references</Option>
+  <Option correct>Encoding attacks — a jailbreaking technique that bypasses safety filters by obfuscating the payload</Option>
+  <Option>Unauthorized access — injecting system commands through encoded prompt sequences</Option>
+</Quiz>
+
+### Mechanistic Interpretability
+
+Interpretability is the practice of understanding what happens inside neural networks — reverse-engineering the computational algorithms they implement. Named a "breakthrough technology for 2026" by MIT Technology Review, it has practical applications for engineers:
+
+- **Debugging:** Identify which internal features or circuits cause a specific failure, then fix the root cause rather than applying band-aids
+- **Safety auditing:** Detect deceptive or harmful behaviors that red-teaming might miss
+- **Feature attribution:** Understand why a model produces a particular output for a given input
+
+Current approaches include sparse autoencoders (SAEs) to decompose model activations into interpretable features, circuit analysis to trace how information flows through the network, and probing classifiers to detect specific concepts in hidden states.
+
+**Practical limitation:** Mechanistic interpretability requires specialized skills (neuroscience-like analysis + ML theory + coding) and remains research-grade. For most engineering teams, behavioral testing (red-teaming + evals) is more immediately actionable.
+
+## Practical Applications
+
+### For Engineers Building AI Products
+
+**1. Model Selection:** When evaluating LLMs for your product, check alignment methodology. Models aligned with RLHF+Constitutional AI (Claude) tend to have more consistent safety behavior than those aligned with DPO alone, but may be more conservative.
+
+**2. Custom Fine-Tuning:** If fine-tuning an open-source model for your use case:
+- Start with DPO — it is feasible for resource-limited teams
+- Use ORPO if GPU memory is constrained
+- Only invest in PPO if you have the engineering capacity and need to discover novel failure modes
+
+**3. Guardrail Implementation:**
+```python
+# Simplified guardrail architecture pattern
+class SafetyPipeline:
+    def __init__(self, llm, input_guards, output_guards):
+        self.llm = llm
+        self.input_guards = input_guards   # [PIIDetector, InjectionDetector, TopicFilter]
+        self.output_guards = output_guards  # [ToxicityChecker, FactChecker, SchemaValidator]
+
+    def generate(self, user_input: str) -> str:
+        # Input guardrails
+        for guard in self.input_guards:
+            result = guard.check(user_input)
+            if result.blocked:
+                return result.safe_response
+
+        # LLM generation
+        response = self.llm.generate(user_input)
+
+        # Output guardrails
+        for guard in self.output_guards:
+            result = guard.check(response)
+            if result.blocked:
+                return result.safe_response
+            response = result.sanitized_output  # May modify (e.g., redact PII)
+
+        return response
+```
+
+**4. Red-Teaming Integration:**
+- Run automated red-teaming in CI/CD — treat safety like tests
+- Use frameworks: PyRIT (Microsoft), DeepTeam, promptfoo
+- Maintain a regression test suite of known adversarial prompts
+- Test across languages if your product is multilingual
+
+**5. Agent Safety:** For agentic AI systems with tool access:
+- Implement permission boundaries (principle of least privilege)
+- Require human-in-the-loop for destructive actions
+- Log all tool invocations for audit
+- Sandbox code execution environments
+
+### Safety Evaluation Benchmarks
+
+| Benchmark | What It Tests |
+|-----------|--------------|
+| **TruthfulQA** | Resistance to generating false but plausible claims |
+| **BBQ** | Social bias across 9 demographic categories |
+| **ToxiGen** | Toxic language generation across 13 groups |
+| **RealToxicityPrompts** | Toxicity when given provocative prompts |
+| **HarmBench** | Standardized harmful behavior evaluation |
+| **WMDP** | Weapons of mass destruction knowledge containment |
+
+## Key Trade-offs
+
+### Alignment Method Selection
+
+<CompareTable
+  items={["RLHF/PPO", "DPO", "Constitutional AI"]}
+  dimensions={["Compute cost", "Data requirement", "Implementation complexity", "Alignment quality", "Auditability", "Best for"]}
+  data={[
+    ["Very high (4 models in memory)", "Low (2 models in memory)", "Medium (reward model + RLAIF)"],
+    ["Human preference pairs", "Human preference pairs (same)", "Written principles + AI feedback"],
+    ["High — requires RL expertise and PPO tuning", "Low — standard fine-tuning loop", "Medium — multi-stage pipeline"],
+    ["Highest — online exploration discovers novel failures", "Good — limited by static dataset", "Good — scalable but constitution-bounded"],
+    ["Low — reward model is a black box", "Medium — loss is interpretable", "High — constitution is human-readable"],
+    ["Frontier models, rich reward signal budgets", "Most teams doing standard alignment", "Organizations needing compliance auditability"]
+  ]}
+/>
+
+### Safety vs. Helpfulness
+
+The fundamental tension in alignment: making a model safer often makes it less helpful. Over-aligned models refuse legitimate requests ("I cannot help with that" for benign queries). Under-aligned models generate harmful content. Finding the right balance requires:
+- Clear use-case-specific safety policies (not one-size-fits-all)
+- Tiered safety levels (strict for medical/legal, relaxed for creative writing)
+- Continuous monitoring of both safety violations AND false refusals
+
+### Build vs. Buy Guardrails
+
+- **Buy (API providers):** AWS Bedrock Guardrails, Azure Content Safety, Anthropic's built-in safety — lower effort, less customization
+- **Build (open-source):** Guardrails AI, NeMo Guardrails, LLM Guard — more control, more engineering investment
+- **Hybrid:** Use provider safety as baseline + custom guardrails for domain-specific needs
+
+## Further Reading
+
+- [A Comprehensive Survey of LLM Alignment Techniques: RLHF, RLAIF, PPO, DPO and More](https://arxiv.org/abs/2407.16216) — The definitive survey paper covering all alignment methods
+- [Anthropic's Constitutional AI Paper](https://arxiv.org/abs/2212.08073) — Original CAI paper explaining the principles-based approach
+- [DPO: Direct Preference Optimization](https://arxiv.org/abs/2305.18290) — The paper that simplified alignment training
+- [LLM Red Teaming Step-by-Step Guide](https://www.confident-ai.com/blog/red-teaming-llms-a-step-by-step-guide) — Practical red-teaming implementation
+- [NIST AI Risk Management Framework](https://www.nist.gov/artificial-intelligence/ai-risk-management-framework) — US government AI safety standards
+- [EU AI Act](https://artificialintelligenceact.eu/) — European regulatory requirements for AI systems
+- [Mechanistic Interpretability: MIT Technology Review 2026](https://www.technologyreview.com/2026/01/12/1130003/mechanistic-interpretability-ai-research-models-2026-breakthrough-technologies/) — Overview of the interpretability field
+
+## Cheatsheet
+
+**Alignment Methods Quick Reference:**
+- **RLHF/PPO**: SFT -> Reward Model -> PPO. Best quality, 4x memory, complex engineering
+- **DPO**: SFT -> Direct optimization on preference pairs. 2x memory, stable, most practical
+- **RLAIF**: Replace human annotators with AI. Cheaper, comparable quality
+- **Constitutional AI**: Define principles -> model self-critiques -> RLAIF. Auditable, scalable
+- **ORPO**: Like DPO but no reference model. 1x memory. Resource-constrained teams
+- **KTO**: Works with binary feedback (good/bad) instead of preference pairs
+
+**Production Safety Layers:**
+- Input guardrails: injection detection, PII scrubbing, topic filtering
+- Model-level: alignment training + system prompt
+- Output guardrails: toxicity detection, fact-checking, schema validation
+- Monitoring: log everything, anomaly detection, human review queue
+
+**Red-Teaming Attack Categories:**
+- Prompt injection (override system instructions)
+- Jailbreaking (role-play, hypothetical framing)
+- Encoding attacks (ROT13, Base64, Unicode)
+- Multi-language exploitation
+- Multi-turn escalation (GOAT, RedDebate techniques)
+
+**Key Metrics:**
+- Safety: refusal rate on harmful prompts, false refusal rate on benign prompts
+- Guardrails: prompt injection block rate (~82% with layered defense), PII detection F1 (~0.95)
+- Red-team: vulnerability discovery rate, regression rate across versions
+
+**Decision Heuristic — Which alignment method?**
+- Limited compute, first-time alignment -> DPO
+- Binary feedback data only -> KTO
+- Need transparency/auditability -> Constitutional AI
+- Frontier model, unlimited resources -> RLHF/PPO
+- Memory-constrained fine-tuning -> ORPO

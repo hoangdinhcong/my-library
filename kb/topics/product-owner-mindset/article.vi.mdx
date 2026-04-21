@@ -1,0 +1,348 @@
+---
+title: "Tư Duy Product Owner"
+domain: "career"
+tags: [product-ownership, product-thinking, prioritization, decision-making, stakeholder-management, outcome-driven, developer-skills]
+created: "2026-03-19"
+updated: "2026-04-12"
+sources:
+  - "https://blog.pragmaticengineer.com/the-product-minded-engineer/"
+  - "https://www.producttalk.org/opportunity-solution-trees/"
+  - "https://www.fygurs.com/blog/product-prioritization-frameworks-compared"
+  - "https://www.aakashg.com/decision-making-frameworks/"
+  - "https://age-of-product.com/product-owner-anti-patterns/"
+  - "https://www.scrum.org/resources/blog/10-tips-product-owners-stakeholder-management"
+  - "https://framework.scaledagile.com/wsjf"
+  - "https://www.netguru.com/blog/product-engineering-mindset-software-developers"
+  - "https://www.centercode.com/blog/rice-vs-wsjf-prioritization-framework"
+  - "https://productschool.com/blog/product-fundamentals/kano-model"
+connections:
+  - "stoicism-mental-models"
+  - "side-project-ideation-validation"
+  - "ai-powered-saas-products"
+  - "deep-work-productivity-systems"
+  - "platform-engineering-internal-developer-platforms"
+  - "product-led-growth-engineering"
+  - "product-analytics-metrics-that-matter"
+status: "draft"
+---
+
+## Tổng quan
+
+Tư duy Product Owner không phải là một vai trò -- nó là một cách tư duy mà bất kỳ developer nào cũng có thể áp dụng để nhân lên tác động của mình. Trong khi hầu hết kỹ sư tập trung vào "cách" (kiến trúc, chất lượng code, hiệu năng), kỹ sư có tư duy sản phẩm còn ám ảnh về "cái gì" và "tại sao" (giải quyết vấn đề nào, cho ai, và làm sao biết nó hiệu quả). Tài liệu này được viết đặc biệt cho developer làm việc cùng PO và muốn nội hóa các mô hình tư duy giúp các quyết định PO trở nên dễ hiểu, dự đoán được và có thể tác động.
+
+Tiền đề cốt lõi: **giá trị không được tạo ra khi code được deploy; giá trị được tạo ra khi hành vi của người dùng thay đổi**. Một tính năng được ship mà không ai sử dụng là lãng phí. Một tính năng được ship và dịch chuyển một chỉ số là tác động. Mọi framework trong tài liệu này tồn tại để tăng xác suất rằng những gì bạn xây thuộc loại sau.
+
+Tư duy PO dựa trên ba trụ cột: **Định hướng giá trị** (điều gì tạo tác động lớn nhất ngay bây giờ?), **Ra quyết định trong bất định** (làm sao chọn đúng với thông tin không đầy đủ), và **Ảnh hưởng không cần quyền lực** (làm sao gắn kết mọi người theo một hướng chung mà không phải sếp của họ).
+
+<WhyPrompt
+  question="Tại sao developer nên học tư duy PO nếu đã có Product Owner trong nhóm?"
+  answer="Developer hiểu tư duy PO có thể tự phân loại ưu tiên khi PO vắng mặt, đề xuất đánh đổi tốt hơn trong refinement, và tránh xây tính năng sẽ không bao giờ dịch chuyển chỉ số. Kỹ sư có thể nói 'cách này đạt 80% kết quả với 10% công sức' đang thực hành product ownership, bất kể chức danh của họ."
+/>
+
+---
+
+## Phần 1: Kiến thức làm việc
+
+### Kỹ sư có tư duy sản phẩm (Gergely Orosz)
+
+Gergely Orosz đã xác định chín đặc điểm phân biệt kỹ sư có tư duy sản phẩm với người chỉ nhận ticket. Đây là những thói quen bạn có thể thực hành ngay mà không cần thay đổi vai trò:
+
+1. **Chủ động với ý tưởng sản phẩm** -- Thách thức spec, đề xuất thay thế. "Nếu chúng ta làm X thì sao? Nó đạt 70% tác động với 20% công sức."
+2. **Hiểu kinh doanh** -- Biết công ty kiếm tiền như thế nào, phòng ban nào đang phát triển, nhóm bạn phù hợp ở đâu trong chiến lược.
+3. **Không ngừng hỏi "Tại sao?"** -- Trước khi xây, hiểu: Tại sao tính năng này? Tại sao bây giờ? Tại sao phân khúc người dùng này?
+4. **Xây dựng quan hệ liên chức năng** -- Cà phê với PM, designer, data scientist. Những mối quan hệ này là lợi thế thông tin của bạn.
+5. **Điều hướng đánh đổi sản phẩm/kỹ thuật** -- Developer có thể nói "chúng ta đạt 90% kết quả với thay đổi cấu hình thay vì build 3 sprint" là vô giá.
+6. **Xử lý edge case thực dụng** -- Không phải mọi edge case đều cần xử lý. Cái nào ảnh hưởng người dùng thực? Cái nào có thể hoãn?
+7. **Tìm kiểm chứng nhanh** -- Hallway test, bản beta, feature flag. Ship để học trước khi ship để ra mắt.
+8. **Sở hữu tính năng từ đầu đến cuối** -- Đừng dừng ở deployment. Kiểm tra chỉ số 2 tuần sau ra mắt. Nó có hiệu quả không?
+9. **Phát triển trực giác sản phẩm** -- Đây là lãi kép của việc thực hành 1-8 liên tục.
+
+**Hành động cho developer**: Chọn một đặc điểm mỗi sprint để thực hành có chủ đích. Bắt đầu với #3 (hỏi "tại sao?") -- không cần xin phép và ngay lập tức thay đổi mối quan hệ của bạn với yêu cầu.
+
+### Kết quả hơn sản lượng (Outcomes Over Outputs)
+
+Sự dịch chuyển tư duy quan trọng nhất.
+
+<CompareTable
+  items={["Tư duy sản lượng", "Tư duy kết quả"]}
+  dimensions={["Delivery", "Hoàn thành story", "Velocity", "Backlog"]}
+  data={[
+    [
+      "Chúng ta ship 12 tính năng quý này",
+      "Tất cả story đáp ứng acceptance criteria",
+      "Sprint velocity đạt 42 point",
+      "Backlog đã được groom"
+    ],
+    [
+      "Chúng ta giảm churn 15% quý này",
+      "Người dùng hoàn thành workflow nhanh hơn 40%",
+      "NPS cải thiện từ 32 lên 47",
+      "Chúng ta đã kiểm chứng 3 giả thuyết khách hàng"
+    ]
+  ]}
+/>
+
+**Feature factory** -- nhóm ăn mừng khối lượng delivery -- cảm thấy năng suất nhưng thường xây tính năng không ai dùng. Thuốc giải: mọi mục tiêu sprint nên trả lời "hành vi người dùng nào chúng ta mong đợi thay đổi?"
+
+<WhyPrompt
+  question="Tại sao 'sprint velocity' là chỉ số kém để đánh giá hiệu suất nhóm trong bối cảnh sản phẩm?"
+  answer="Velocity đo nỗ lực tiêu thụ, không phải giá trị tạo ra. Một nhóm có thể đạt 50 story point bằng cách xây tính năng không ai dùng. Velocity là công cụ lập kế hoạch (giúp dự báo capacity) nhưng là chỉ số thành công tồi tệ. Đo lường đúng là liệu mục tiêu sprint có dịch chuyển chỉ số hành vi người dùng không."
+/>
+
+### Quyết định cửa một chiều vs. cửa hai chiều (Amazon)
+
+Hầu hết quyết định là có thể đảo ngược. Hãy đối xử với chúng như vậy.
+
+- **Cửa một chiều**: Không thể đảo ngược hoặc rất tốn kém để đảo ngược. Di chuyển nền tảng, thay đổi mô hình giá, hợp đồng API public. Dành thời gian, thu thập dữ liệu, tham vấn rộng.
+- **Cửa hai chiều**: Đảo ngược với chi phí thấp. Thử nghiệm UI, thay đổi luồng onboarding, lựa chọn công cụ nội bộ. Quyết định nhanh, ship nhanh, đảo ngược nếu cần.
+
+**Bẫy của developer**: Kỹ sư có xu hướng coi mọi quyết định kỹ thuật là cửa một chiều (over-engineering, review ủy ban, tê liệt phân tích). Hỏi: "Nếu cái này không hoạt động, thay đổi khó đến mức nào?" Nếu câu trả lời là "một hai ngày," cứ ship thôi.
+
+### Ma trận Eisenhower cho công việc hàng ngày
+
+Khi PO không có sẵn và bạn cần phân loại:
+
+| | Khẩn cấp | Không khẩn cấp |
+|---|---|---|
+| **Quan trọng** | LÀM TRƯỚC: Bug production, lỗ hổng bảo mật, đồng nghiệp bị block | LÊN LỊCH: Tech debt ảnh hưởng velocity, cải tiến kiến trúc |
+| **Không quan trọng** | ỦY QUYỀN/GIỚI HẠN THỜI GIAN: Yêu cầu ad-hoc từ stakeholder, câu hỏi Slack không quan trọng | LOẠI BỎ: Gold-plating, xây tính năng "phòng khi", tham gia meeting không bắt buộc |
+
+Hầu hết thời gian developer dành ở góc dưới-trái (khẩn cấp nhưng không quan trọng). Kỹ sư có tư duy sản phẩm chủ động bảo vệ thời gian cho góc trên-phải (quan trọng nhưng không khẩn cấp) -- đó là nơi đòn bẩy chiến lược nằm.
+
+---
+
+## Phần 2: Các framework ưu tiên hóa
+
+### Chấm điểm RICE
+
+Framework định lượng được sử dụng rộng rãi nhất. Tốt nhất để so sánh 15+ yêu cầu tính năng.
+
+| Yếu tố | Mô tả | Thang đo |
+|---------|--------|----------|
+| **R**each (Phạm vi) | Người dùng bị ảnh hưởng mỗi kỳ | Số thực (ví dụ: 5000 người dùng/quý) |
+| **I**mpact (Tác động) | Mức độ dịch chuyển mỗi người dùng | 0.25 (tối thiểu) đến 3 (khổng lồ) |
+| **C**onfidence (Độ tin cậy) | Bạn chắc chắn bao nhiêu về ước tính | 50%-100% |
+| **E**ffort (Công sức) | Người-tháng làm việc | Ước tính thực |
+
+**Công thức**: `RICE = (Reach x Impact x Confidence) / Effort`
+
+**Ví dụ chi tiết:**
+- Tính năng A: AI search. Reach=5000, Impact=2, Confidence=80%, Effort=4. Điểm = (5000 x 2 x 0.8) / 4 = **2000**
+- Tính năng B: Admin dashboard. Reach=50, Impact=3, Confidence=100%, Effort=1. Điểm = (50 x 3 x 1.0) / 1 = **150**
+- Tính năng A thắng gấp 13 lần dù Tính năng B "nhanh."
+
+**Điểm mạnh**: Xếp hạng rõ ràng, buộc tư duy định lượng, hệ số confidence phạt suy đoán.
+
+**Điểm yếu**: Bỏ qua độ nhạy thời gian (cost of delay), coi mọi reach như nhau, confidence tự đánh giá dễ thiên vị lạc quan.
+
+### WSJF (Weighted Shortest Job First)
+
+Tốt nhất cho thị trường nhạy thời gian và quyết định cấp portfolio. Chuẩn SAFe.
+
+**Công thức**: `WSJF = Cost of Delay / Job Duration`
+
+**Cost of Delay** có ba thành phần (mỗi cái chấm 1-10 hoặc Fibonacci):
+- **Business Value**: Giá trị doanh thu hoặc người dùng
+- **Time Criticality**: Giá trị mất bao nhiêu nếu trì hoãn (deadline quy định, cửa sổ cạnh tranh)
+- **Risk Reduction / Opportunity Enablement**: Giảm rủi ro hoặc mở khóa công việc tương lai
+
+**Ví dụ:**
+| Tính năng | Business Value | Time Criticality | Risk Reduction | CoD | Duration | WSJF |
+|-----------|---------------|-----------------|----------------|-----|----------|------|
+| SSO Integration | 8 | 9 (deadline hợp đồng) | 5 | 22 | 5 | **4.4** |
+| API Rate Limiting | 3 | 8 (đang xảy ra sự cố) | 8 | 19 | 2 | **9.5** |
+| Mobile Redesign | 8 | 3 | 3 | 14 | 8 | **1.75** |
+
+API Rate Limiting thắng vì nó nhỏ và nhạy thời gian. WSJF tự nhiên ưu tiên các item nhỏ, nhạy thời gian -- điều này khuyến khích nhóm chia nhỏ công việc.
+
+### ICE (Impact, Confidence, Ease)
+
+Tốt nhất cho nhóm growth chạy chu kỳ thử nghiệm hàng tuần. Tốc độ hơn độ chính xác.
+
+**Công thức**: `ICE = Impact x Confidence x Ease` (tất cả 1-10)
+
+30 item chấm trong 20 phút. Ưu tiên thắng nhanh. Không có chiều reach, nên không dùng để so sánh tính năng ảnh hưởng đối tượng khác biệt lớn.
+
+### MoSCoW
+
+Tốt nhất để xác định phạm vi release có deadline cố định. Không phải mô hình chấm điểm -- là hệ thống phân loại.
+
+- **Must Have**: Sản phẩm thất bại không có nó. Không thương lượng.
+- **Should Have**: Quan trọng nhưng có workaround. Đau khi loại trừ.
+- **Could Have**: Có thì tốt. Bao gồm nếu còn thời gian.
+- **Won't Have (lần này)**: Loại trừ rõ ràng. Không phải "không bao giờ" -- chỉ là "không phải bây giờ."
+
+**Quy tắc 60%**: Must-have không nên vượt ~60% tổng capacity. Nếu mọi thứ đều must-have, framework đã thất bại -- bạn chưa ra quyết định thực sự.
+
+### Mô hình Kano
+
+Không phải framework chấm điểm -- là mô hình phân loại giải thích tại sao một số tính năng gây thích thú còn số khác thì không.
+
+- **Cơ bản (Must-Be)**: Được mong đợi. Thiếu = bất mãn. Có = bình thường. (Đăng nhập hoạt động, trang load, dữ liệu chính xác)
+- **Hiệu năng**: Càng nhiều càng tốt, tuyến tính. (Tốc độ trang, độ chính xác tìm kiếm, dung lượng lưu trữ)
+- **Sự thích thú (Delighter)**: Tính năng bất ngờ tạo niềm vui không tương xứng. Thiếu = không bất mãn. (Spotify Wrapped, gợi ý GitHub Copilot, giảm giá bất ngờ)
+- **Thờ ơ**: Không ai quan tâm dù có hay không.
+- **Ngược (Reverse)**: Tính năng chủ động gây khó chịu. (Chia sẻ mạng xã hội bắt buộc, tutorial bắt buộc)
+
+**Chiến lược**: Sửa cơ bản trước (chúng gây churn), cạnh tranh về hiệu năng (ROI tuyến tính), tạo khác biệt bằng delighter (loyalty phi tuyến). Không bao giờ đầu tư vào tính năng thờ ơ hoặc ngược.
+
+**Suy giảm Kano**: Delighter hôm nay trở thành cơ bản ngày mai. Uber hiển thị vị trí xe trên bản đồ là kỳ diệu năm 2013; bây giờ là tiêu chuẩn.
+
+### Khi nào dùng framework nào
+
+<CompareTable
+  items={["WSJF", "RICE", "MoSCoW", "ICE", "Kano"]}
+  dimensions={["Tốt nhất cho", "Điểm mạnh chính", "Điểm yếu chính"]}
+  data={[
+    ["Quyết định portfolio / liên nhóm", "Tính đến độ nhạy thời gian và trình tự kinh tế", "Cần ước tính các thành phần Cost of Delay"],
+    ["Xếp hạng backlog nhóm (15+ item)", "Xếp hạng định lượng rõ ràng với trọng số confidence", "Bỏ qua độ nhạy thời gian và cost of delay"],
+    ["Xác định phạm vi sprint có deadline cố định", "Quyết định nhị phân trong/ngoài với 'won't have' rõ ràng", "Không phải mô hình chấm điểm; phụ thuộc vào phán đoán trung thực"],
+    ["Thử nghiệm growth hàng tuần", "Chấm 30 ý tưởng trong 20 phút", "Không có chiều reach; không dùng được cho các đối tượng khác biệt lớn"],
+    ["Chiến lược danh mục tính năng", "Hiểu loại giá trị, không chỉ lượng", "Cần khảo sát người dùng để đo chính xác"]
+  ]}
+/>
+
+**Cách tiếp cận phân lớp**: Dùng WSJF ở cấp portfolio, RICE ở cấp backlog nhóm, MoSCoW ở cấp sprint. Chúng bổ sung, không cạnh tranh.
+
+---
+
+## Phần 3: Làm chủ nâng cao
+
+### Cây cơ hội-giải pháp (Opportunity Solution Trees - Teresa Torres)
+
+Framework mạnh nhất để kết nối kết quả kinh doanh với nhu cầu khách hàng với giải pháp với thử nghiệm.
+
+<Diagram
+  title="Cấu trúc Opportunity Solution Tree"
+  steps={[
+    "Xác định Desired Outcome — mục tiêu kinh doanh đo lường được trong phạm vi ảnh hưởng của nhóm",
+    "Lập bản đồ Opportunity Space — tổng hợp dữ liệu phỏng vấn khách hàng thành nhu cầu và điểm đau",
+    "Chọn MỘT Target Opportunity — tập trung hơn diện rộng",
+    "Brainstorm 3+ Giải pháp riêng biệt — nhiều giải pháp xác nhận đây thực sự là cơ hội",
+    "Xác định giả định rủi ro nhất — điều gì phải đúng để mỗi giải pháp thành công?",
+    "Kiểm tra giả định với chi phí thấp — fake door test, usability test 5 người, A/B experiment",
+    "Để bằng chứng quyết định — xem lại mỗi 3-4 cuộc phỏng vấn khách hàng"
+  ]}
+/>
+
+**Xây dựng OST:**
+1. **Xác định kết quả** -- Phải đo lường được, trong phạm vi ảnh hưởng của nhóm. "Tăng retention 30 ngày thêm 10%."
+2. **Lập bản đồ không gian cơ hội** -- Tổng hợp dữ liệu phỏng vấn khách hàng thành nhu cầu/điểm đau.
+3. **Chọn một cơ hội mục tiêu** -- Tập trung. Đừng cố giải quyết mọi thứ.
+4. **Brainstorm 3+ giải pháp riêng biệt** -- Nếu bạn chỉ nghĩ ra một giải pháp, có thể bạn đang nhìn một giải pháp ngụy trang thành cơ hội.
+5. **Xác định giả định rủi ro nhất** -- Điều gì phải đúng để mỗi giải pháp hoạt động?
+6. **Kiểm tra giả định giá rẻ** -- Fake door test, usability test 5 người, A/B experiment.
+7. **Để bằng chứng quyết định** -- Xem lại cây mỗi 3-4 cuộc phỏng vấn khách hàng. Nó sống.
+
+**Kiểm tra quan trọng**: "Đây là cơ hội hay giải pháp?" Một cơ hội có thể được giải quyết bằng nhiều giải pháp khác nhau. "Người dùng gặp khó khăn tìm câu trả lời" là cơ hội. "Xây chatbot" là giải pháp.
+
+### Ảnh hưởng stakeholder không cần quyền lực
+
+#### Lưới Quyền lực-Quan tâm (Power-Interest Grid)
+
+| | Quan tâm thấp | Quan tâm cao |
+|---|---|---|
+| **Quyền lực cao** | Giữ hài lòng (thông báo) | Quản lý chặt (cộng tác) |
+| **Quyền lực thấp** | Theo dõi (tối thiểu) | Giữ thông tin (tham vấn) |
+
+**Ánh xạ thực tế**: CEO là high-power/low-interest (giữ hài lòng với cập nhật hàng quý). Engineering lead là high-power/high-interest (cộng tác hàng ngày). End user là low-power/high-interest (tham vấn qua nghiên cứu).
+
+#### Framework quyết định DACI
+
+Cho các quyết định liên chức năng phức tạp:
+- **Driver (D)**: Sở hữu quy trình. Thường là PM/PO. Đảm bảo quyết định được đưa ra.
+- **Approver (A)**: Một người đưa ra quyết định cuối cùng. Có một approver là quan trọng.
+- **Contributors (C)**: Chuyên gia cung cấp đầu vào. Kỹ sư, designer, data scientist.
+- **Informed (I)**: Được thông báo sau quyết định. Không được tham vấn.
+
+#### Nói Không hiệu quả
+
+Mẫu "Có, và đây là khi nào":
+- "Tôi thích ý tưởng này. Dựa trên ưu tiên hiện tại, tôi sẽ xếp nó vào Q3. Đây là những gì chúng ta cần bỏ ưu tiên để đưa nó lên trước."
+- "Cái này có giá trị. Hiện tại, sáng kiến X là cược hàng đầu vì [dữ liệu]. Hãy xem lại ở lần review roadmap tiếp theo."
+
+Đừng bao giờ chỉ nói "không." Nói "không phải bây giờ, và đây là lý do." Luôn làm cho đánh đổi hiển thị.
+
+### Phát triển hướng OKR
+
+**Cấu trúc:**
+- **Objective**: Định tính, truyền cảm hứng. "Làm cho onboarding trở nên dễ dàng cho người dùng mới."
+- **Key Result**: 2-4 kết quả đo lường được.
+  - "Giảm time-to-first-value từ 15 phút xuống 5 phút"
+  - "Tăng tỷ lệ activation 7 ngày từ 40% lên 65%"
+  - "Giảm ticket hỗ trợ liên quan đến setup 50%"
+
+### Anti-Pattern cần nhận diện và chống lại
+
+| Anti-Pattern | Trông như thế nào | Developer có thể giúp thế nào |
+|-------------|-------------------|-------------------------------|
+| **Feature Factory** | Ăn mừng velocity, bỏ qua outcome | Hỏi "chỉ số nào điều này dịch chuyển?" trong refinement |
+| **Tích trữ Backlog** | 200+ item, hầu hết cũ | Ủng hộ archive; giới hạn 3-6 sprint |
+| **Con rối Stakeholder** | Tiếng nói to nhất định ưu tiên | Mang điểm RICE đến planning; làm dữ liệu hiển thị |
+| **Máy viết Specification** | PO viết spec pixel-perfect, developer là code monkey | Đề xuất: "cho chúng tôi cái gì/tại sao, chúng tôi sẽ tìm ra cách" |
+| **PO vắng mặt** | Không ai trả lời câu hỏi giữa sprint | Đề xuất slot "PO office hours"; ghi quyết định trong ADR |
+| **Cho phép Scope Creep** | Acceptance criteria thay đổi giữa sprint | Giữ ranh giới sprint; ý tưởng mới vào backlog |
+| **PO Lone Wolf** | Mọi quyết định đưa ra một mình | Đề nghị tham gia phỏng vấn khách hàng; mang góc nhìn kỹ thuật vào discovery |
+
+### Mô hình tư duy đáng nội hóa
+
+1. **"Nếu mọi thứ đều quan trọng, không gì quan trọng"** -- Ưu tiên hóa là về loại trừ, không phải bao gồm
+2. **"Yêu vấn đề, không phải giải pháp"** -- Giải pháp có thể thay thế; vấn đề thì bền vững
+3. **"Tính năng tốt nhất là tính năng bạn không xây"** -- Mọi tính năng có chi phí bảo trì vĩnh viễn
+4. **"Tối đa hóa công việc không làm"** -- Nguyên tắc Agile mà hầu hết nhóm quên
+5. **"Ý kiến là giả thuyết"** -- Mọi ý tưởng (kể cả của bạn) cần bằng chứng trước khi đầu tư
+6. **"Ship để học, không phải để ra mắt"** -- Release là thử nghiệm, không phải sự kiện
+7. **"Cửa hai chiều theo mặc định"** -- Trừ khi chứng minh ngược lại, quyết định nhanh và lặp lại
+
+---
+
+## Bảng tóm tắt nhanh
+
+### Tham khảo nhanh: Framework nào khi nào?
+
+```
+Cần xếp hạng 20+ tính năng?              -> RICE
+Nhạy thời gian / cấp portfolio?           -> WSJF
+Deadline cố định, cái gì trong/ngoài?     -> MoSCoW
+Thử nghiệm growth hàng tuần?              -> ICE
+Loại giá trị này là gì?                   -> Kano
+Kết nối outcome với giải pháp?            -> OST
+Ai quyết định gì?                         -> DACI
+Đầu tư thời gian stakeholder ở đâu?       -> Power-Interest Grid
+Quyết định này có đảo ngược được không?   -> One-Way/Two-Way Door
+```
+
+### 5 câu hỏi cần hỏi trước khi xây bất cứ gì
+
+1. **Kết quả nào điều này thúc đẩy?** (Không phải: nó làm gì?)
+2. **Ai được lợi và chúng ta biết thế nào?** (Phân khúc khách hàng + bằng chứng)
+3. **Chi phí KHÔNG làm điều này là gì?** (Cost of delay)
+4. **Đây là cửa một chiều hay hai chiều?** (Xác định mức đầu tư phân tích)
+5. **Làm sao chúng ta biết nó hiệu quả?** (Chỉ số thành công, đo khi nào)
+
+### Thực hành tư duy PO hàng ngày cho Developer
+
+- **Trong refinement**: Hỏi "chỉ số nào điều này dịch chuyển?" và "cost of delay là gì?"
+- **Trong sprint planning**: Ủng hộ vertical slice mang lại giá trị đo lường được độc lập
+- **Trong development**: Khi tìm ra cách đơn giản hơn, đề xuất đánh đổi với PO
+- **Sau deployment**: Kiểm tra chỉ số 2 tuần sau ra mắt. Outcome có xảy ra không?
+- **Hàng tuần**: Đọc một ticket hỗ trợ khách hàng. Xây dựng đồng cảm với người dùng thực.
+
+### Máy tính nhanh RICE
+
+```
+Score = (Reach x Impact x Confidence%) / Effort
+
+Impact scale: 0.25 (minimal), 0.5 (low), 1 (medium), 2 (high), 3 (massive)
+Confidence: 100% (high), 80% (medium), 50% (low)
+```
+
+### Máy tính nhanh WSJF
+
+```
+Cost of Delay = Business Value + Time Criticality + Risk Reduction
+WSJF = Cost of Delay / Job Duration
+
+All components scored 1-10 (or Fibonacci: 1, 2, 3, 5, 8, 13)
+Higher WSJF = do first
+```

@@ -1,0 +1,595 @@
+---
+title: "System Design Thinking for AI Systems"
+domain: "ai-engineering"
+tags: [system-design, ai-platform, multi-tenancy, agent-orchestration, sandbox, guardrails, llm-infrastructure, scheduling, cost-optimization]
+created: "2026-03-24"
+updated: "2026-03-24"
+sources:
+  - "https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/approaches/ai-ml"
+  - "https://kubernetes.io/blog/2026/03/20/running-agents-on-kubernetes-with-agent-sandbox/"
+  - "https://github.com/kubernetes-sigs/agent-sandbox"
+  - "https://northflank.com/blog/how-to-sandbox-ai-agents"
+  - "https://docs.aws.amazon.com/pdfs/prescriptive-guidance/latest/agentic-ai-multitenant/agentic-ai-multitenant.pdf"
+  - "https://docs.litellm.ai/docs/proxy/multi_tenant_architecture"
+  - "https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk/"
+  - "https://www.datadoghq.com/blog/llm-guardrails-best-practices/"
+  - "https://compute.hivenet.com/post/llm-rate-limiting-quotas"
+connections:
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "mlops-model-deployment-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "ai-powered-saas-products"
+  - "observability-sre-practices"
+  - "ai-code-generation-vibe-coding"
+  - "event-driven-architecture-message-queues"
+  - "api-design-developer-experience"
+status: "draft"
+---
+
+## Overview
+
+<WhyPrompt
+  question="Why is AI platform design so different from traditional SaaS? What changes when your 'requests' can run for hours and spawn dozens of sub-operations?"
+  answer="The blast radius expands dramatically. In traditional SaaS, a bad request returns a 500 error. In AI platforms, a bad request might drain your LLM budget, exfiltrate data through tool calls, or collapse other tenants' workloads. The statefulness, duration, and autonomy of agent workloads force you to build an OS-like control plane — not just an API."
+/>
+
+System design for AI platforms is fundamentally different from traditional web application architecture. A typical SaaS app handles stateless HTTP requests -- parse input, query database, render response. An AI agent platform handles stateful, long-running, unpredictable workloads where a single "request" might spawn tool calls, generate code, execute sandboxed processes, call multiple LLM providers, and run for minutes or hours. The blast radius of a bad request is not a 500 error -- it is an agent that drains your LLM budget, exfiltrates data through tool calls, or takes down other tenants' workloads.
+
+This note captures the architectural patterns that emerge when you build production AI platforms at scale: multi-tenant isolation where each tenant has their own LLM configs and tool permissions, agent sandboxing where untrusted code runs in network-isolated containers, scheduling systems that manage concurrency across lanes and queues, and model steering pipelines that inject guardrails and hints at every phase of the agent loop. These are not theoretical patterns -- they are derived from real production architectures running LLM agents for multiple tenants on Kubernetes.
+
+The mental model shift: stop thinking about AI systems as "an API that calls OpenAI." Start thinking about them as operating systems for autonomous software agents, where you control scheduling, isolation, permissions, resource allocation, and lifecycle -- just like a kernel does for processes.
+
+## Core Concepts
+
+### Multi-Tenancy for AI Platforms
+
+<Quiz question="What is the minimum isolation required per tenant in a production AI platform?">
+  <Option>Separate database schemas with row-level security</Option>
+  <Option correct>Isolated LLM configs, tool permissions, MCP connections, and data — resolved at the gateway</Option>
+  <Option>Separate Kubernetes namespaces only</Option>
+  <Option>API key scoping at the load balancer level</Option>
+</Quiz>
+
+Multi-tenancy in AI platforms goes far beyond shared databases. Each tenant needs isolated LLM provider configurations (their own API keys, model preferences, rate limits), isolated tool/skill permissions, isolated MCP server connections, and isolated data. The fundamental pattern is a tenant isolation layer that resolves `tenant_id` from credentials and injects it into every downstream operation.
+
+```go
+// Tenant resolution middleware -- every request starts here
+func TenantMiddleware(next http.Handler) http.Handler {
+    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        token := r.Header.Get("Authorization")
+        tenant, err := resolveTenant(token) // JWT claim or API key lookup
+        if err != nil {
+            http.Error(w, "unauthorized", 401)
+            return
+        }
+        // Inject tenant into context -- ALL downstream code uses this
+        ctx := context.WithValue(r.Context(), tenantKey, tenant)
+        next.ServeHTTP(w, r.WithContext(ctx))
+    })
+}
+
+// Every DB query is scoped -- no exceptions
+func (r *AgentRepo) ListAgents(ctx context.Context) ([]Agent, error) {
+    tenant := ctx.Value(tenantKey).(Tenant)
+    return r.db.Query("SELECT * FROM agents WHERE tenant_id = $1", tenant.ID)
+}
+```
+
+**Per-tenant configuration overrides** are critical for AI platforms. Tenant A might use Claude with a 200K context window; Tenant B uses GPT-4o with a 32K limit. Tenant A allows shell tool access; Tenant B restricts it. This requires a layered config system:
+
+```go
+type TenantConfig struct {
+    TenantID      string
+    LLMProvider   string            // "anthropic", "openai", "azure"
+    ModelID       string            // "claude-sonnet-4-20250514", "gpt-4o"
+    MaxContextLen int               // per-tenant context limits
+    AllowedTools  []string          // whitelist of permitted tools
+    MCPServers    []MCPServerConfig // per-tenant MCP connections
+    RateLimits    RateLimitConfig   // RPM, TPM, concurrent sessions
+    BudgetLimit   MonthlyBudget     // spending caps
+}
+```
+
+**Connection abstraction** -- tenants connect through multiple channels (HTTP API with Bearer token, WebSocket for real-time streaming, chat platform integrations like Slack/Discord, web dashboard). A unified connection layer abstracts the transport:
+
+```go
+type Connection interface {
+    Send(msg Message) error
+    Receive() <-chan Message
+    TenantID() string
+    ChannelType() ChannelType // HTTP, WebSocket, Slack, Dashboard
+    SessionID() string
+}
+```
+
+<Diagram
+  title="Agent Sandbox Lifecycle States"
+  steps={[
+    "Active: Pod running, EBS attached, ready to serve (~$5/mo)",
+    "Paused: Pod terminated, EBS volume retained (~$1.60/mo)",
+    "Archived: EBS snapshot taken, volume deleted (~$0.50/mo)",
+    "Warm Pool: Pre-created pods for <1s cold start on new requests"
+  ]}
+/>
+
+### Agent Sandbox Architecture
+
+Every agent runs in its own isolated container. This is not optional -- agents execute arbitrary tool calls, potentially run code, and interact with external services. A shared-process model is a security incident waiting to happen.
+
+**Container-per-agent on EKS/GKE:**
+
+```yaml
+# Sandbox CRD -- declarative agent environment
+apiVersion: sandbox.k8s.io/v1alpha1
+kind: Sandbox
+metadata:
+  name: agent-abc123
+  labels:
+    tenant: tenant-42
+    agent-type: coding-assistant
+spec:
+  image: registry.internal/agent-runtime:v3.2
+  runtime: gvisor  # or kata-containers for stronger isolation
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+  storage:
+    persistentVolumeClaim:
+      claimName: agent-abc123-workspace
+      storageClass: gp3
+      size: 10Gi
+  networkPolicy:
+    egress:
+      - to: [api-gateway.internal]  # only talk to our API
+      - to: [llm-proxy.internal]    # LLM calls go through proxy
+      # everything else is blocked by default
+    ingress:
+      - from: [api-gateway.internal]
+  lifecycle:
+    idleTimeout: 30m
+    maxDuration: 24h
+```
+
+**Lifecycle states** for cost optimization -- agents are not always active, and running idle containers burns money:
+
+| State | What happens | Approx. cost/month |
+|-------|-------------|-------------------|
+| **Active** | Pod running, EBS attached, ready to serve | ~$5.00 |
+| **Paused** | Pod terminated, EBS volume retained | ~$1.60 |
+| **Archived** | EBS snapshot taken, volume deleted | ~$0.50 |
+
+The controller manages transitions:
+
+```
+Active --[idle 30m]--> Paused --[idle 7d]--> Archived
+Archived --[request]--> Active (restore from snapshot, ~15s)
+Paused --[request]--> Active (reattach volume, ~3s)
+```
+
+**Warm pool** -- pre-create a pool of generic sandbox pods so that new agent creation is near-instant (&lt; 1s) instead of waiting for pod scheduling and volume provisioning (~10-30s).
+
+### Lane Scheduling System
+
+When you run hundreds of agents for multiple tenants, you need traffic shaping. A flat queue with FIFO ordering means one tenant's batch job starves another tenant's interactive chat. The lane system solves this:
+
+```
+Scheduler
+  |
+  +-- Lane Manager
+       |
+       +-- Main Lane      (capacity: 30)  -- interactive user requests
+       +-- Subagent Lane   (capacity: 50)  -- delegated agent-to-agent calls
+       +-- Team Lane       (capacity: 100) -- background team workflows
+       +-- Cron Lane       (capacity: 30)  -- scheduled/periodic tasks
+```
+
+**Each lane has independent capacity, priority, and scheduling rules:**
+
+```go
+type Lane struct {
+    Name       string
+    Capacity   int           // max concurrent executions
+    Priority   int           // higher = preempts lower
+    QueueType  QueueType     // FIFO, priority, fair-share
+    Sessions   []*Session
+}
+
+type Session struct {
+    TenantID    string
+    AgentID     string
+    ChannelType ChannelType
+    // DM = serial (max 1 concurrent), Group = parallel (max 3)
+    MaxParallel int
+}
+```
+
+**Key scheduling rules:**
+- **DM (direct message) sessions**: serial execution, max 1 concurrent request per agent. User sends message, agent processes, user sends next. Prevents race conditions in stateful conversations.
+- **Group sessions**: parallel up to 3. Multiple users can interact with the same agent simultaneously, but capped to prevent context corruption.
+- **Adaptive throttling**: when any agent's context usage exceeds 60%, the scheduler reduces that agent's lane allocation. This prevents a single runaway conversation from consuming all capacity.
+
+```go
+func (s *Scheduler) ShouldThrottle(agent *Agent) bool {
+    contextUsage := float64(agent.CurrentTokens) / float64(agent.MaxContextLen)
+    if contextUsage > 0.6 {
+        // Reduce from assigned lane capacity
+        agent.EffectiveCapacity = int(float64(agent.LaneCapacity) * (1.0 - contextUsage))
+        return agent.ActiveSessions >= agent.EffectiveCapacity
+    }
+    return agent.ActiveSessions >= agent.LaneCapacity
+}
+```
+
+### Model Steering Pipeline: Track -> Guard -> Hint
+
+The most sophisticated part of a production AI platform is the steering pipeline -- the system that controls what the agent does, not just what it can access. This is a four-stage pipeline that wraps the agent loop:
+
+```
+Request
+  |
+  v
+[TRACK] --> Which lane? Which queue? What priority?
+  |
+  v
+[GUARD] --> Is this allowed? Input validation, tool restrictions, shell deny
+  |
+  v
+[HINT]  --> What should happen? Budget, progress, nudges, formatting
+  |
+  v
+[AGENT LOOP] --> LLM thinks, acts, evaluates
+  |
+  v
+[GUARD] --> Output validation, content filtering, PII detection
+  |
+  v
+Response
+```
+
+**Track** determines WHERE the request runs:
+- Route to the appropriate lane based on request type (interactive, background, cron)
+- Assign queue position based on tenant priority and fair-share allocation
+- Tag with metadata for observability
+
+**Guard** determines WHAT IS ALLOWED:
+
+```go
+type GuardPipeline struct {
+    InputGuards  []Guard  // run before LLM call
+    ToolGuards   []Guard  // run before each tool execution
+    OutputGuards []Guard  // run after LLM response
+}
+
+type Guard interface {
+    Check(ctx context.Context, input interface{}) (Decision, error)
+}
+
+// Example guards
+type InputGuard struct{}      // PII detection, prompt injection detection
+type ShellDenyGuard struct{}  // block dangerous shell commands (rm -rf, curl to external)
+type SkillGuard struct{}      // verify agent has permission for requested skill
+type BudgetGuard struct{}     // check tenant hasn't exceeded token/cost budget
+```
+
+**Hint** determines WHAT SHOULD HAPPEN -- this is the guidance injection system:
+
+### Hint System: 8 Guidance Types
+
+Hints are contextual instructions injected at different phases of the agent loop. They are not hard constraints (those are guards) -- they are soft guidance that steers behavior without blocking it.
+
+| Hint Type | Injection Point | Purpose |
+|-----------|----------------|---------|
+| **Budget Hints** | System prompt | "You have ~15K tokens remaining. Wrap up concisely." |
+| **Output Truncation** | Tool result processing | Trim large tool outputs to fit context budget |
+| **Skill Evolution Nudges** | LLM iteration | "Consider using the new `code-review` skill for this task" |
+| **Team Progress Nudges** | System prompt | "Team member X completed subtask Y. Adjust your plan." |
+| **Sandbox Hints** | System prompt | "You have access to /workspace with 10GB. Python 3.11 installed." |
+| **Channel Formatting** | LLM iteration | "User is on Slack. Use markdown. Max 4000 chars per message." |
+| **Task Creation Guidance** | Tool result processing | "Break this into subtasks if estimated effort > 30 min" |
+| **System Prompt Reminders** | Every N iterations | Re-inject critical instructions that may drift in long contexts |
+
+```go
+type HintEngine struct {
+    generators []HintGenerator
+}
+
+type HintGenerator interface {
+    // Phase determines when this hint fires
+    Phase() HintPhase // SystemPrompt, LLMIteration, ToolResult
+    // Generate produces hint text given current agent state
+    Generate(ctx context.Context, state *AgentState) (string, bool)
+}
+
+// Budget hint example
+type BudgetHint struct{}
+
+func (h *BudgetHint) Phase() HintPhase { return SystemPrompt }
+
+func (h *BudgetHint) Generate(ctx context.Context, state *AgentState) (string, bool) {
+    remaining := state.MaxTokens - state.UsedTokens
+    ratio := float64(remaining) / float64(state.MaxTokens)
+    if ratio < 0.2 {
+        return fmt.Sprintf(
+            "BUDGET WARNING: ~%d tokens remaining (%.0f%% used). "+
+            "Prioritize completing the current task concisely. "+
+            "Avoid starting new subtasks.", remaining, (1-ratio)*100,
+        ), true
+    }
+    return "", false
+}
+```
+
+### Data Model for Multi-Tenant AI Platforms
+
+The core data model needs to support tenant isolation, agent configuration, session management, and tool/skill permissions:
+
+```sql
+-- Core tenant and agent tables
+CREATE TABLE tenants (
+    id          UUID PRIMARY KEY,
+    name        TEXT NOT NULL,
+    plan        TEXT NOT NULL DEFAULT 'free',  -- free, pro, enterprise
+    config      JSONB NOT NULL DEFAULT '{}',   -- LLM provider, model, limits
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE agents (
+    id          UUID PRIMARY KEY,
+    tenant_id   UUID NOT NULL REFERENCES tenants(id),
+    name        TEXT NOT NULL,
+    system_prompt TEXT,
+    model_config JSONB NOT NULL DEFAULT '{}',   -- per-agent model overrides
+    skills      TEXT[] NOT NULL DEFAULT '{}',    -- allowed skill slugs
+    mcp_servers TEXT[] NOT NULL DEFAULT '{}',    -- allowed MCP server IDs
+    lifecycle   TEXT NOT NULL DEFAULT 'active',  -- active, paused, archived
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Every query MUST include tenant_id
+CREATE INDEX idx_agents_tenant ON agents(tenant_id);
+
+-- Sessions track conversations across channels
+CREATE TABLE sessions (
+    id          UUID PRIMARY KEY,
+    agent_id    UUID NOT NULL REFERENCES agents(id),
+    tenant_id   UUID NOT NULL REFERENCES tenants(id),
+    channel     TEXT NOT NULL,  -- 'http', 'websocket', 'slack', 'dashboard'
+    mode        TEXT NOT NULL DEFAULT 'dm',  -- 'dm' (serial) or 'group' (parallel)
+    state       JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_active TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- API keys scoped to tenant
+CREATE TABLE api_keys (
+    id          UUID PRIMARY KEY,
+    tenant_id   UUID NOT NULL REFERENCES tenants(id),
+    key_hash    TEXT NOT NULL UNIQUE,  -- bcrypt hash, never store plaintext
+    scopes      TEXT[] NOT NULL DEFAULT '{agent:read,agent:write}',
+    expires_at  TIMESTAMPTZ,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Per-tenant MCP server configurations
+CREATE TABLE mcp_server_configs (
+    id          UUID PRIMARY KEY,
+    tenant_id   UUID NOT NULL REFERENCES tenants(id),
+    server_name TEXT NOT NULL,
+    transport   TEXT NOT NULL,  -- 'stdio', 'sse', 'streamable-http'
+    config      JSONB NOT NULL, -- connection details, env vars
+    UNIQUE(tenant_id, server_name)
+);
+```
+
+### Cost Optimization Patterns
+
+LLM costs dominate AI platform expenses. The three cost levers:
+
+**1. Compute lifecycle management** -- do not run what nobody is using:
+- Active -> Paused after idle timeout (save ~68% compute cost)
+- Paused -> Archived after extended idle (save ~90% total cost)
+- Warm pool of pre-created pods for instant resume
+
+**2. LLM call optimization:**
+- **Semantic caching** -- hash (system_prompt + recent_messages) and serve cached responses for near-identical queries. Cache hit rates of 15-30% are typical for enterprise platforms.
+- **Model routing** -- use cheaper models (Haiku, GPT-4o-mini) for simple tasks (classification, extraction) and expensive models (Opus, GPT-4) only for complex reasoning. A router model or heuristic decides.
+- **Context pruning** -- before each LLM call, trim conversation history to essential messages. Summarize old turns. This directly reduces token cost.
+
+**3. Per-tenant budget enforcement:**
+
+```go
+type BudgetEnforcer struct {
+    store BudgetStore
+}
+
+func (b *BudgetEnforcer) Check(ctx context.Context, tenant Tenant, est TokenEstimate) error {
+    usage := b.store.GetMonthlyUsage(tenant.ID)
+    limit := tenant.Config.BudgetLimit
+
+    if usage.TotalCost + est.EstimatedCost > limit.MonthlyCap {
+        return ErrBudgetExceeded
+    }
+    if usage.TokensToday + est.InputTokens > limit.DailyTokenCap {
+        return ErrDailyLimitExceeded
+    }
+    return nil
+}
+```
+
+<CompareTable
+  items={["Traditional SaaS", "AI Platform"]}
+  dimensions={["Compute", "State", "Cost driver", "Isolation", "Latency", "Failure mode"]}
+  data={[
+    ["CPU-bound, predictable", "GPU/CPU, bursty, long-running"],
+    ["Mostly stateless", "Heavily stateful (context, workspace)"],
+    ["Compute + storage", "LLM API calls (often 80%+ of cost)"],
+    ["DB row-level", "Container + network + volume level"],
+    ["Milliseconds", "Seconds to minutes per request"],
+    ["500 error", "Agent drains budget, exfiltrates data, or goes off-rails"]
+  ]}
+/>
+
+## How It Works
+
+### Request Lifecycle in a Multi-Tenant AI Platform
+
+A complete request flow through the system:
+
+```
+1. Client sends message via WebSocket
+   {"type": "chat", "agent_id": "abc", "content": "Review this PR"}
+
+2. Connection layer resolves tenant from Bearer token
+   tenant_id = "tenant-42"
+
+3. TRACK: Scheduler assigns to Main Lane, position 3 in queue
+   lane = "main", queue_pos = 3, priority = "interactive"
+
+4. GUARD (Input):
+   - InputGuard: no PII detected, no prompt injection
+   - SkillGuard: agent "abc" has "code-review" skill -> allowed
+   - BudgetGuard: tenant-42 has $47 remaining of $100 budget -> allowed
+
+5. HINT (System Prompt injection):
+   - BudgetHint: "You have ~60K tokens remaining"
+   - SandboxHint: "Workspace at /workspace, git repo cloned"
+   - ChannelFormatting: "WebSocket client, stream tokens"
+
+6. Agent Loop executes in sandbox container
+   - LLM decides to use git-diff tool
+   - ToolGuard checks: git-diff is in allowed tools -> proceed
+   - LLM analyzes diff, generates review
+   - HintEngine injects on iteration 3: "Keep review concise, budget at 45K"
+
+7. GUARD (Output):
+   - Content filter: no toxic content
+   - PII scrubber: redact any leaked credentials from code review
+
+8. Response streamed back via WebSocket
+   Tokens used logged to tenant-42's usage tracker
+```
+
+### Scaling Dimensions
+
+AI platforms scale along different axes than traditional apps:
+
+| Dimension | Traditional SaaS | AI Platform |
+|-----------|-----------------|-------------|
+| Compute | CPU-bound, predictable | GPU/CPU, bursty, long-running |
+| State | Mostly stateless | Heavily stateful (context, workspace) |
+| Cost driver | Compute + storage | LLM API calls (often 80%+ of cost) |
+| Isolation | DB row-level | Container + network + volume level |
+| Latency | ms | seconds to minutes per request |
+| Failure mode | Error response | Agent goes off-rails, drains budget |
+
+## Practical Applications
+
+### Pattern 1: Building a Multi-Tenant Agent Platform
+
+Start with these components:
+1. **API Gateway** with tenant resolution middleware
+2. **Agent Controller** that manages sandbox lifecycle (create, pause, archive, resume)
+3. **LLM Proxy** that routes calls to the correct provider per tenant config, enforces rate limits and budgets
+4. **Scheduler** with lane-based traffic shaping
+5. **Steering Pipeline** (Track -> Guard -> Hint) wrapping the agent loop
+
+### Pattern 2: Migrating from Single-Tenant to Multi-Tenant
+
+If you have a working single-tenant agent system:
+1. Add `tenant_id` to every table and every query (no exceptions)
+2. Move LLM config from environment variables to per-tenant config table
+3. Add tenant isolation middleware at the API gateway level
+4. Replace direct LLM calls with a proxy that enforces per-tenant limits
+5. Add budget tracking per tenant from day one -- you will need it
+
+### Pattern 3: Cost-Effective Development Environments
+
+Use the lifecycle state pattern for dev/staging:
+- Dev agents auto-archive after 1 hour idle (vs 7 days in prod)
+- Use cheaper models in dev (Haiku instead of Sonnet)
+- Share warm pools across dev tenants
+- Snapshot and restore for reproducing production issues
+
+<WhyPrompt
+  question="When should you use Kata Containers instead of gVisor for agent sandbox isolation?"
+  answer="Use Kata (microVM) when agents execute arbitrary code — e.g., coding assistants with shell access. The ~200ms boot overhead is acceptable for the stronger kernel-level isolation. Use gVisor for agents that call APIs and use tools but don't execute shell commands; gVisor's 10-30% I/O overhead is worth the lighter footprint."
+/>
+
+## Key Trade-offs
+
+| Decision | Option A | Option B | When to choose |
+|----------|----------|----------|----------------|
+| Isolation level | gVisor (lighter, ~10-30% overhead) | Kata/microVM (stronger, ~200ms boot) | gVisor for most; Kata for code execution agents |
+| Multi-tenancy | Shared DB with row-level isolation | DB-per-tenant | Shared for &lt; 100 tenants; per-tenant for enterprise/compliance |
+| Scheduling | Simple FIFO queue | Lane-based with priorities | FIFO until you have > 3 concurrent tenants |
+| Hint injection | System prompt only | Multi-phase (system + iteration + tool) | Multi-phase when agents run > 5 iterations |
+| State management | Stateless (recreate context each call) | Stateful sandboxes with persistent volumes | Stateful for coding/workspace agents; stateless for chat |
+| Model routing | Single model for all tasks | Task-based routing (cheap/expensive) | Route when LLM costs exceed $1K/month |
+
+**Common mistakes:**
+- Using standard containers without gVisor/Kata for agent sandboxing (shared kernel = escape risk)
+- Forgetting to scope MCP server connections per tenant (one tenant's tools accessible to another)
+- Not implementing adaptive throttling (one runaway agent consumes all LLM budget)
+- Hardcoding model selection instead of making it a per-tenant config
+- Treating hints as guards (hints guide, guards enforce -- mixing them causes either false blocks or ignored violations)
+
+## Further Reading
+
+- [AWS Well-Architected: Building Multi-Tenant Architectures for Agentic AI](https://docs.aws.amazon.com/pdfs/prescriptive-guidance/latest/agentic-ai-multitenant/agentic-ai-multitenant.pdf)
+- [Kubernetes Agent Sandbox SIG](https://github.com/kubernetes-sigs/agent-sandbox) -- the emerging standard for agent isolation on K8s
+- [Northflank: How to Sandbox AI Agents in 2026](https://northflank.com/blog/how-to-sandbox-ai-agents) -- comparison of isolation technologies
+- [NVIDIA: Practical Security Guidance for Sandboxing Agentic Workflows](https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk/)
+- [Microsoft: Multi-Tenant AI/ML Architecture Patterns](https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/approaches/ai-ml)
+- [LiteLLM: Multi-Tenant LLM Proxy Architecture](https://docs.litellm.ai/docs/proxy/multi_tenant_architecture)
+- [Datadog: LLM Guardrails Best Practices](https://www.datadoghq.com/blog/llm-guardrails-best-practices/)
+
+## Cheatsheet
+
+**Multi-Tenancy Essentials:**
+- Resolve `tenant_id` from credentials at the gateway -- inject into context
+- Every DB query includes `WHERE tenant_id = $N` -- no exceptions
+- Per-tenant config: LLM provider, model, tools, MCP servers, rate limits, budget
+- Connection abstraction: HTTP, WebSocket, Slack, Dashboard all implement same interface
+
+**Sandbox Architecture:**
+- Container-per-agent with gVisor or Kata runtime
+- Network isolation: egress whitelist only (API gateway + LLM proxy)
+- Persistent volumes for workspace state
+- Lifecycle: Active (~$5/mo) -> Paused (~$1.60/mo) -> Archived (~$0.50/mo)
+- Warm pool for &lt; 1s cold start
+
+**Lane Scheduling:**
+- 4 lanes: Main (interactive), Subagent (delegation), Team (background), Cron (scheduled)
+- DM sessions: serial (max 1 concurrent)
+- Group sessions: parallel (max 3 concurrent)
+- Adaptive throttle when context usage > 60%
+
+**Steering Pipeline (Track -> Guard -> Hint):**
+- Track = WHERE (lane, queue, priority)
+- Guard = WHAT IS ALLOWED (input validation, tool permissions, budget check)
+- Hint = WHAT SHOULD HAPPEN (budget warnings, formatting, progress nudges)
+- Guards block; hints guide -- never mix them
+
+**8 Hint Types:**
+1. Budget Hints (system prompt) -- token/cost awareness
+2. Output Truncation (tool result) -- fit context budget
+3. Skill Evolution Nudges (LLM iteration) -- suggest better tools
+4. Team Progress Nudges (system prompt) -- coordinate multi-agent work
+5. Sandbox Hints (system prompt) -- environment capabilities
+6. Channel Formatting (LLM iteration) -- adapt to client type
+7. Task Creation Guidance (tool result) -- break down large tasks
+8. System Prompt Reminders (every N iterations) -- prevent instruction drift
+
+**Cost Optimization:**
+- Lifecycle states save 68-90% on idle agents
+- Semantic caching: 15-30% hit rate typical
+- Model routing: cheap model for simple tasks, expensive for reasoning
+- Context pruning: summarize old turns before LLM call
+- Per-tenant budget caps with daily and monthly limits

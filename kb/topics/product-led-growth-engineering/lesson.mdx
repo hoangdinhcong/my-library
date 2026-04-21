@@ -1,0 +1,76 @@
+---
+title: "Product-Led Growth & Growth Engineering — Interactive Lesson"
+topic: "product-led-growth-engineering"
+domain: "product-management"
+---
+
+## Exercise 1 — The PLG Model
+
+<Quiz question="What is the defining characteristic of a Product-Led Growth strategy?">
+  <Option>Marketing campaigns drive most new signups</Option>
+  <Option>Sales reps demo and close every deal</Option>
+  <Option correct>The product itself drives acquisition, activation, conversion, and retention</Option>
+  <Option>Customer success teams manually onboard every user</Option>
+</Quiz>
+
+## Exercise 2 — AARRR Priority
+
+<Quiz question="A B2B SaaS product has great Acquisition (10k signups/month) but only 8% reach the 'aha moment'. Which stage is broken?">
+  <Option>Acquisition</Option>
+  <Option correct>Activation</Option>
+  <Option>Retention</Option>
+  <Option>Revenue</Option>
+</Quiz>
+
+## Exercise 3 — K-Factor
+
+<Quiz question="Your product has 5,000 users. On average, each user sends 2 invites and 25% of invites convert. What is your K-factor, and is it viral?">
+  <Option>K = 0.25, not viral</Option>
+  <Option correct>K = 0.5, not self-sustaining viral but still contributes to growth</Option>
+  <Option>K = 2.0, viral</Option>
+  <Option>K = 1.0, exactly viral threshold</Option>
+</Quiz>
+
+## Exercise 4 — Growth Loop Decision
+
+<Scenario
+  title="Choosing a Growth Loop for Your Dev Tool"
+  context="You've built a code review tool for individual developers. Users can share review reports with teammates as a PDF link. You're deciding which growth loop to double down on."
+>
+  <Decision label="Build a viral loop — embed your branding on every shared review link">
+    <Outcome status="good">
+      Every shared link becomes product exposure. Recipients who click see the review UI, recognize the tool, and may sign up. This is built-in virality similar to Calendly's scheduling links. Low engineering cost; high leverage per share.
+    </Outcome>
+  </Decision>
+  <Decision label="Build a paid loop — reinvest ad revenue into Google Ads targeting developers">
+    <Outcome status="neutral">
+      Paid loops work when LTV &gt; CAC with margin to reinvest. For a dev tool with a free tier, CAC from ads is likely too high at early stage. Paid loops are best after organic loops are saturated. Premature at this stage.
+    </Outcome>
+  </Decision>
+  <Decision label="Build a content loop — let users publish their code reviews publicly for SEO">
+    <Outcome status="good">
+      Public review pages get indexed by search engines. Developers searching for code quality topics discover the tool. Notion and GitHub use similar patterns. This compounds over time with minimal ongoing cost.
+    </Outcome>
+  </Decision>
+  <Decision label="Focus on network effects — the tool is only valuable when the whole team uses it">
+    <Outcome status="bad">
+      Forcing network dependency before users see individual value creates friction. Network effects work best when the product has standalone value first (like Slack), then expands to teams. Forcing teams creates a blocker, not a growth loop.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5 — Freemium vs Free Trial
+
+<Quiz question="You're launching an AI writing assistant. Users need at least 2 weeks to build a habit and see full value. Which model is better?">
+  <Option>Freemium with usage limits (100 AI generations/month free)</Option>
+  <Option correct>Free trial with full features for 14 days, then require payment</Option>
+  <Option>No free tier — charge from day one to filter serious users</Option>
+  <Option>Lifetime deal at launch to build user base quickly</Option>
+</Quiz>
+
+## Exercise 6 — Growth Engineering TeachBack
+
+<TeachBack
+  concept="The Hook Model and how it applies to building retention in a SaaS product"
+  referenceAnswer="The Hook Model (by Nir Eyal) has four phases: Trigger (external like notifications, or internal like a felt need), Action (the simplest behavior in anticipation of reward), Variable Reward (unpredictable payoff that keeps users engaged — e.g., new insights in a dashboard, new team activity), and Investment (effort the user puts in that increases switching cost — e.g., uploading data, creating templates, customizing workflows). Investment loads the next trigger. For SaaS retention, the goal is to move users from external triggers (your emails) to internal triggers (they open the product when they feel a need, without prompting). Engineering tactics: weekly summary emails (external trigger), in-app notifications for team activity (trigger), streak mechanics (reward), saved templates and workflows (investment)."
+/>

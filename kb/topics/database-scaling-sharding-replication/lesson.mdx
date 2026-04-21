@@ -1,0 +1,80 @@
+---
+title: "Database Scaling — Interactive Lesson"
+topic: "database-scaling-sharding-replication"
+domain: "system-design"
+---
+
+# Database Scaling: Sharding, Replication & Partitioning
+
+Test your understanding of database scaling strategies, trade-offs, and when to apply each technique.
+
+---
+
+## Exercise 1 — Scaling Ladder Decision
+
+<Quiz question="Your PostgreSQL table has 500M rows and queries are slow, but write throughput is fine and the instance has available RAM. What should you try first?">
+  <Option>Horizontal sharding by user_id</Option>
+  <Option correct>Table partitioning (e.g., by created_at)</Option>
+  <Option>Add more read replicas</Option>
+  <Option>Migrate to CockroachDB</Option>
+</Quiz>
+
+---
+
+## Exercise 2 — Shard Key Properties
+
+<Quiz question="Which property of a shard key is MOST important to prevent hotspots?">
+  <Option>Low cardinality (few distinct values)</Option>
+  <Option correct>Even distribution across shards</Option>
+  <Option>Sequential ordering for range scans</Option>
+  <Option>Small data type (int vs UUID)</Option>
+</Quiz>
+
+---
+
+## Exercise 3 — Replication Lag Consequence
+
+<Quiz question="A user writes a record, then immediately reads it. With async replication and reads routed to a replica, what happens?">
+  <Option>The read always returns the new record immediately</Option>
+  <Option correct>The read may return stale data — the record may not have replicated yet</Option>
+  <Option>The read will fail with a consistency error</Option>
+  <Option>The replica blocks until it catches up before responding</Option>
+</Quiz>
+
+---
+
+## Exercise 4 — Distributed Transaction Choice
+
+<Scenario
+  title="Multi-Service Transaction: Financial Transfer"
+  context="You are building a payment system. When a user sends money, you must debit their account (UserDB), credit the recipient (UserDB), and record the transaction (LedgerDB). These are separate shards. A business stakeholder insists on zero data inconsistency — partial transfers are unacceptable."
+>
+  <Decision>Use the Saga pattern with choreography — each service publishes events and reacts to others</Decision>
+  <Outcome>Risky. Saga provides eventual consistency, meaning partial states are visible between steps. For a financial ledger, this is unacceptable — a user could see their balance debited before the credit appears. Compensating transactions also add complexity and a compensation failure leaves data in a bad state.</Outcome>
+
+  <Decision>Use Two-Phase Commit (2PC) across all three shards</Decision>
+  <Outcome>Correct for this use case. 2PC guarantees atomicity — all participants commit or all abort. The blocking nature and higher latency are acceptable trade-offs for a compliance-critical operation with few participants (&lt;10). The stakeholder's requirement for zero inconsistency maps directly to 2PC's strong consistency guarantee.</Outcome>
+
+  <Decision>Run all operations on a single shard by moving all data together</Decision>
+  <Outcome>Sometimes the right answer. If query patterns allow it, co-locating related data on a single shard eliminates the distributed transaction problem entirely. But this may not be feasible if data is already distributed or if scale requires separation.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 5 — CAP Theorem Application
+
+<Quiz question="Your e-commerce platform uses CockroachDB. During a network partition, some nodes cannot reach others. What behavior should you expect?">
+  <Option>All writes are accepted on both sides of the partition, and conflicts are resolved later</Option>
+  <Option correct>Writes to the minority partition may be rejected to preserve consistency</Option>
+  <Option>The database silently serves stale reads without any errors</Option>
+  <Option>CockroachDB automatically heals the partition within milliseconds</Option>
+</Quiz>
+
+---
+
+## Exercise 6 — Feynman: Consistent Hashing
+
+<TeachBack
+  concept="Consistent Hashing"
+  referenceAnswer="Consistent hashing maps both data keys and database nodes onto a circular ring. Each key is stored on the first node clockwise from its position on the ring. When you add or remove a node, only the keys between the removed node and its predecessor on the ring need to be remapped — roughly 1/N of all keys. This is dramatically better than naive modular hashing (hash(key) % N) where changing N requires remapping almost every key. This makes resharding far less disruptive."
+/>

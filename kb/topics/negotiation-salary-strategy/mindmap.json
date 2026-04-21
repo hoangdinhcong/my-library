@@ -1,0 +1,98 @@
+{
+  "nodes": [
+    { "id": "negotiation-salary-strategy", "label": "Negotiation & Salary Strategy", "group": "core" },
+
+    { "id": "batna", "label": "BATNA", "group": "fundamentals" },
+    { "id": "zopa", "label": "ZOPA", "group": "fundamentals" },
+    { "id": "anchoring", "label": "Anchoring", "group": "fundamentals" },
+    { "id": "framing", "label": "Framing", "group": "fundamentals" },
+    { "id": "win-win", "label": "Win-Win vs Zero-Sum", "group": "fundamentals" },
+
+    { "id": "loss-aversion", "label": "Loss Aversion", "group": "psychology" },
+    { "id": "reciprocity", "label": "Reciprocity", "group": "psychology" },
+    { "id": "commitment-consistency", "label": "Commitment & Consistency", "group": "psychology" },
+    { "id": "social-proof", "label": "Social Proof", "group": "psychology" },
+    { "id": "scarcity", "label": "Scarcity", "group": "psychology" },
+    { "id": "tactical-empathy", "label": "Tactical Empathy", "group": "psychology" },
+
+    { "id": "total-comp", "label": "Total Comp (TC)", "group": "compensation" },
+    { "id": "base-salary", "label": "Base Salary", "group": "compensation" },
+    { "id": "rsu-stock", "label": "RSU / Stock", "group": "compensation" },
+    { "id": "signing-bonus", "label": "Signing Bonus", "group": "compensation" },
+    { "id": "annual-bonus", "label": "Annual Bonus", "group": "compensation" },
+    { "id": "benefits-perks", "label": "Benefits & Perks", "group": "compensation" },
+    { "id": "comp-bands", "label": "Comp Bands & Levels", "group": "compensation" },
+
+    { "id": "mirroring", "label": "Mirroring", "group": "tactics" },
+    { "id": "labeling", "label": "Labeling", "group": "tactics" },
+    { "id": "calibrated-questions", "label": "Calibrated Questions", "group": "tactics" },
+    { "id": "accusation-audit", "label": "Accusation Audit", "group": "tactics" },
+    { "id": "competing-offers", "label": "Competing Offers", "group": "tactics" },
+    { "id": "enthusiastic-not-yet", "label": "Enthusiastic But Not Yet", "group": "tactics" },
+    { "id": "brag-document", "label": "Brag Document", "group": "tactics" },
+    { "id": "email-templates", "label": "Email Templates", "group": "tactics" },
+
+    { "id": "iso", "label": "ISO Options", "group": "equity" },
+    { "id": "nso", "label": "NSO Options", "group": "equity" },
+    { "id": "vesting-schedule", "label": "Vesting Schedule", "group": "equity" },
+    { "id": "409a-valuation", "label": "409A Valuation", "group": "equity" },
+    { "id": "exercise-window", "label": "Exercise Window", "group": "equity" },
+    { "id": "dilution", "label": "Dilution", "group": "equity" },
+    { "id": "expected-value", "label": "Expected Value Calc", "group": "equity" },
+    { "id": "acceleration-clauses", "label": "Acceleration Clauses", "group": "equity" },
+
+    { "id": "freelance-rates", "label": "Freelance Rate Setting", "group": "everyday" },
+    { "id": "scope-negotiation", "label": "Scope Negotiation", "group": "everyday" },
+    { "id": "vendor-contracts", "label": "Vendor/SaaS Contracts", "group": "everyday" },
+    { "id": "rent-negotiation", "label": "Rent Negotiation", "group": "everyday" }
+  ],
+  "edges": [
+    { "source": "negotiation-salary-strategy", "target": "batna" },
+    { "source": "negotiation-salary-strategy", "target": "total-comp" },
+    { "source": "negotiation-salary-strategy", "target": "tactical-empathy" },
+    { "source": "negotiation-salary-strategy", "target": "competing-offers" },
+    { "source": "negotiation-salary-strategy", "target": "vesting-schedule" },
+    { "source": "negotiation-salary-strategy", "target": "scope-negotiation" },
+
+    { "source": "batna", "target": "zopa" },
+    { "source": "zopa", "target": "anchoring" },
+    { "source": "anchoring", "target": "framing" },
+    { "source": "framing", "target": "win-win" },
+    { "source": "batna", "target": "competing-offers" },
+
+    { "source": "loss-aversion", "target": "anchoring" },
+    { "source": "loss-aversion", "target": "scarcity" },
+    { "source": "reciprocity", "target": "commitment-consistency" },
+    { "source": "commitment-consistency", "target": "social-proof" },
+    { "source": "tactical-empathy", "target": "mirroring" },
+    { "source": "tactical-empathy", "target": "labeling" },
+
+    { "source": "total-comp", "target": "base-salary" },
+    { "source": "total-comp", "target": "rsu-stock" },
+    { "source": "total-comp", "target": "signing-bonus" },
+    { "source": "total-comp", "target": "annual-bonus" },
+    { "source": "total-comp", "target": "benefits-perks" },
+    { "source": "total-comp", "target": "comp-bands" },
+
+    { "source": "mirroring", "target": "labeling" },
+    { "source": "labeling", "target": "calibrated-questions" },
+    { "source": "calibrated-questions", "target": "accusation-audit" },
+    { "source": "email-templates", "target": "brag-document" },
+    { "source": "brag-document", "target": "base-salary" },
+    { "source": "enthusiastic-not-yet", "target": "email-templates" },
+
+    { "source": "vesting-schedule", "target": "iso" },
+    { "source": "vesting-schedule", "target": "nso" },
+    { "source": "iso", "target": "409a-valuation" },
+    { "source": "409a-valuation", "target": "exercise-window" },
+    { "source": "vesting-schedule", "target": "dilution" },
+    { "source": "dilution", "target": "expected-value" },
+    { "source": "vesting-schedule", "target": "acceleration-clauses" },
+    { "source": "rsu-stock", "target": "vesting-schedule" },
+
+    { "source": "scope-negotiation", "target": "vendor-contracts" },
+    { "source": "scope-negotiation", "target": "rent-negotiation" },
+    { "source": "scope-negotiation", "target": "freelance-rates" },
+    { "source": "freelance-rates", "target": "total-comp" }
+  ]
+}

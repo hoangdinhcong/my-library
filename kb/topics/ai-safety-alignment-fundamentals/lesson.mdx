@@ -1,0 +1,110 @@
+---
+title: "AI Safety & Alignment Fundamentals - Exercises"
+topic: "ai-safety-alignment-fundamentals"
+domain: "ai-engineering"
+---
+
+## Exercise 1 — The Alignment Problem
+
+<Quiz question="What is the KL divergence penalty in RLHF used for?">
+  <Option>Maximizing the reward model's prediction accuracy</Option>
+  <Option correct>Preventing the aligned model from drifting too far from the SFT baseline</Option>
+  <Option>Reducing the memory footprint of the training pipeline</Option>
+  <Option>Ensuring diversity in the generated responses</Option>
+</Quiz>
+
+**Key insight:** The KL penalty constrains the aligned policy to stay close to the SFT baseline during PPO optimization. Without it, the model would "reward hack" — exploiting weaknesses in the reward model instead of genuinely improving behavior.
+
+---
+
+## Exercise 2 — Choosing an Alignment Approach
+
+<Quiz question="Your startup has 2 ML engineers, limited GPU budget, and 5,000 preference pairs from user feedback. You need to align an open-source 7B model for customer support. Which approach do you choose?">
+  <Option>RLHF with PPO for maximum alignment quality</Option>
+  <Option correct>DPO — stable training, 2 models in memory, no RL expertise needed</Option>
+  <Option>Constitutional AI for best auditability</Option>
+  <Option>Skip alignment and rely on system prompt engineering alone</Option>
+</Quiz>
+
+**Key insight:** DPO is designed for resource-limited teams. It requires only 2 models in memory (vs. 4 for PPO), has stable training without RL hyperparameter tuning, and 5,000 preference pairs is sufficient. PPO requires dedicated RL engineering expertise that a 2-person team is unlikely to have.
+
+---
+
+## Exercise 3 — Prompt Injection Reality
+
+<Quiz question="Which statement is TRUE about prompt injection attacks against LLM systems?">
+  <Option>RLHF-aligned models are immune to prompt injection</Option>
+  <Option correct>Prompt injection has an 86.1% success rate against unprotected systems</Option>
+  <Option>Output guardrails alone can prevent all prompt injection attacks</Option>
+  <Option>Multi-language prompts are never used as injection vectors</Option>
+</Quiz>
+
+**Key insight:** No single defense layer is sufficient. Research shows an 86.1% success rate for prompt injection against unprotected systems. Layered defense (input guardrails + aligned model + output guardrails + monitoring) reduces successful attacks by approximately 82%.
+
+---
+
+## Exercise 4 — DPO's Mathematical Insight
+
+<Quiz question="What is DPO's key mathematical insight that differentiates it from RLHF?">
+  <Option>It uses a larger reward model for better predictions</Option>
+  <Option correct>It reparameterizes the RLHF objective so the policy itself is the implicit reward model</Option>
+  <Option>It trains on significantly more data than RLHF requires</Option>
+  <Option>It uses a different base model architecture</Option>
+</Quiz>
+
+**Key insight:** DPO's breakthrough is mathematical: it proves the RLHF objective can be reparameterized so the policy IS the reward model. This eliminates the need for a separate reward model and the entire RL training loop, cutting memory requirements in half.
+
+---
+
+## Exercise 5 — Agent Safety Architecture
+
+<Scenario title="Agentic AI Security Audit" context="Your company is deploying an AI agent that can execute code, query databases, and send emails. A security audit is upcoming. You need to decide which safety measure to prioritize.">
+  <Decision>Fine-tune the model with more safety training data</Decision>
+  <Outcome>Partial improvement. Better instruction-following won't prevent the agent from being manipulated via prompt injection to misuse its real tool access. The core risk is architectural, not behavioral.</Outcome>
+
+  <Decision>Add a stronger, more detailed system prompt</Decision>
+  <Outcome>Necessary but not sufficient. System prompts can be overridden by prompt injection. A well-crafted adversarial input can cause the agent to ignore constraints and perform destructive actions.</Outcome>
+
+  <Decision>Implement principle of least privilege and human-in-the-loop for destructive actions</Decision>
+  <Outcome>Best choice. For agents with real-world tool access, architectural controls are paramount: only grant the permissions each task requires, require human confirmation before destructive operations (deletes, sends, writes), sandbox execution environments, and log all I/O for audit. No amount of model fine-tuning substitutes for these controls.</Outcome>
+
+  <Decision>Increase the model size for better instruction following</Decision>
+  <Outcome>Not targeted at the actual risk. Larger models still follow injected instructions. The problem is access control and blast radius, not model capability.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 6 — Regulatory Compliance
+
+<Quiz question="Which alignment approach provides the BEST auditability for regulatory compliance such as the EU AI Act?">
+  <Option>RLHF — because it incorporates human feedback</Option>
+  <Option>DPO — because it is simpler to implement</Option>
+  <Option correct>Constitutional AI — because principles are explicitly written and auditable</Option>
+  <Option>ORPO — because it uses fewer models in memory</Option>
+</Quiz>
+
+**Key insight:** Constitutional AI's alignment principles are readable documents that regulators can review as evidence of safety methodology. RLHF encodes alignment in an opaque reward model that cannot be easily inspected or audited. When compliance requires demonstrating *how* safety is enforced, explicit written principles win over learned representations.
+
+---
+
+## Exercise 7 — Defense-in-Depth Scenario
+
+<Scenario title="Production Safety Architecture Decision" context="You are architecting safety for a customer-facing LLM product. A security-conscious stakeholder argues that since you are using a frontier model already aligned with RLHF, you do not need additional guardrails. How do you respond?">
+  <Decision>Agree — the RLHF-aligned model is sufficient for most cases</Decision>
+  <Outcome>Risky decision. RLHF alignment is one layer, not a complete safety system. It cannot catch all prompt injection variants, does not scrub PII from outputs, and leaves no audit trail. A single production incident can be reputationally catastrophic.</Outcome>
+
+  <Decision>Implement defense-in-depth: input guardrails, aligned model, output guardrails, and monitoring</Decision>
+  <Outcome>Correct architecture. Each layer catches what the previous misses. Input guardrails stop injection and PII before the model sees it. Output guardrails catch toxicity and leaked data post-generation. Monitoring enables anomaly detection and audit. This layered approach reduces prompt injection success by ~82% and toxic content generation by ~75%.</Outcome>
+
+  <Decision>Disable the model's built-in safety to reduce latency, rely entirely on custom guardrails</Decision>
+  <Outcome>Poor tradeoff. Removing a layer of defense increases attack surface. Custom guardrails alone will have coverage gaps the model's training would have caught. Latency savings don't justify the safety regression.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 8 — Explain It Back
+
+<TeachBack
+  concept="The RLHF Pipeline and Why DPO Was Invented"
+  referenceAnswer="RLHF has three stages: (1) Supervised Fine-Tuning — train on curated instruction-response pairs to establish baseline instruction following; (2) Reward Model Training — human annotators compare response pairs, and a model learns to predict these preferences as a scalar score; (3) PPO Optimization — the policy is updated to maximize reward model scores while a KL divergence penalty prevents reward hacking by keeping the model close to the SFT baseline. The main problem with RLHF is cost: it requires 4 models in memory simultaneously (policy, reference, reward model, value function), is training-unstable, and demands RL engineering expertise. DPO was invented to solve this. Its key insight is a mathematical reparameterization: the RLHF objective can be rewritten so the policy itself acts as an implicit reward model, eliminating the separate reward model and RL training loop entirely. Result: 2 models in memory, stable training, no RL expertise needed — same data format (preference pairs), dramatically lower barrier to deployment."
+/>

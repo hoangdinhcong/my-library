@@ -1,0 +1,370 @@
+---
+title: "Observability & SRE Practices cho Hệ thống AI"
+domain: "devops"
+tags: [observability, sre, monitoring, prometheus, grafana, opentelemetry, distributed-tracing, slo, incident-management, alerting, loki, tempo, langfuse, llm-observability]
+created: "2026-03-24"
+updated: "2026-04-12"
+sources:
+  - "https://sre.google/sre-book/table-of-contents/"
+  - "https://opentelemetry.io/docs/specs/semconv/gen-ai/"
+  - "https://opentelemetry.io/blog/2025/ai-agent-observability/"
+  - "https://sre.google/workbook/alerting-on-slos/"
+  - "https://grafana.com/docs/loki/latest/setup/install/helm/"
+  - "https://langfuse.com/blog/2024-10-opentelemetry-for-llm-observability"
+  - "https://github.com/traceloop/openllmetry"
+  - "https://newrelic.com/blog/observability/alerts-service-levels-error-budgets"
+  - "https://sre.google/sre-book/postmortem-culture/"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "docker-containerization"
+  - "mlops-model-deployment-pipelines"
+  - "system-design-ai-systems"
+  - "ai-agents-agentic-workflows"
+  - "terraform-infrastructure-as-code"
+  - "api-design-developer-experience"
+  - "platform-engineering-internal-developer-platforms"
+  - "event-driven-architecture-message-queues"
+  - "chaos-engineering-resilience-testing"
+  - "serverless-architecture-lambda-edge"
+status: "draft"
+---
+
+## Tổng quan
+
+Observability là khả năng hiểu trạng thái bên trong của hệ thống thông qua việc kiểm tra các đầu ra bên ngoài -- log, metric và trace. Monitoring cho bạn biết *khi nào* có sự cố; observability cho bạn biết *tại sao*. Đối với một AI engineer vận hành các dịch vụ LLM và agent workflow trên Kubernetes, observability là điều không thể thiếu: các lời gọi LLM rất đắt, không xác định (non-deterministic), và chậm so với API truyền thống. Một vòng lặp agent mất kiểm soát có thể đốt $500 tiền token trước khi ai đó nhận ra. Một sự trôi dạt model tinh vi có thể làm giảm chất lượng trong nhiều tuần mà không kích hoạt alert dựa trên ngưỡng.
+
+Site Reliability Engineering (SRE) là một ngành áp dụng các nguyên tắc kỹ thuật phần mềm vào vận hành. Ra đời tại Google, SRE cung cấp cho bạn framework để vận hành hệ thống production một cách tin cậy mà không bị nhấn chìm trong công việc vận hành lặp đi lặp lại (toil). Thông tin cốt lõi: độ tin cậy (reliability) là một *tính năng* cạnh tranh với tốc độ phát triển để giành tài nguyên kỹ thuật. SRE cung cấp các công cụ -- error budget, SLO, blameless postmortem -- để biến sự đánh đổi này thành minh bạch và dựa trên dữ liệu thay vì dựa trên chính trị nội bộ.
+
+Ghi chú này bao gồm toàn bộ observability và SRE stack từ góc nhìn của AI engineer: instrumentation với OpenTelemetry, LGTM monitoring stack (Loki, Grafana, Tempo, Mimir/Prometheus), alerting dựa trên SLO, quản lý sự cố, và observability dành riêng cho AI cho các lời gọi LLM, agent trace, và chất lượng model. Mọi thứ đều được minh họa bằng config thực tế mà bạn có thể triển khai trên Kubernetes cluster hiện có.
+
+## Khái niệm cốt lõi
+
+### Ba trụ cột của Observability
+
+Observability dựa trên ba loại tín hiệu bổ trợ nhau. Mỗi loại trả lời câu hỏi khác nhau, và bạn cần cả ba hoạt động cùng nhau.
+
+**Log** -- Các sự kiện rời rạc với ngữ cảnh. "Chuyện gì đã xảy ra?"
+- Log có cấu trúc (JSON) là bắt buộc trong production. Không bao giờ sử dụng `print()` không có cấu trúc trong code đã triển khai.
+- Mỗi dòng log nên chứa: timestamp, mức độ nghiêm trọng, tên service, trace_id, span_id, và các trường có cấu trúc.
+- Log có dung lượng lớn và tốn kém để lưu trữ. Sử dụng log level một cách tích cực: DEBUG trong dev, INFO/WARN/ERROR trong prod.
+- Cho AI: ghi log prompt template, tên model, số lượng token, latency -- nhưng không bao giờ ghi log toàn bộ prompt/response trong production (rủi ro PII, chi phí lưu trữ).
+
+**Metric** -- Các phép đo số học theo thời gian. "Hệ thống đang hoạt động như thế nào?"
+- Counter (chỉ tăng): tổng request, tổng error, tổng token tiêu thụ
+- Gauge (tăng và giảm): kết nối đang hoạt động, độ sâu hàng đợi, mức sử dụng bộ nhớ GPU
+- Histogram (phân phối): latency request, số token mỗi request, độ dài response
+
+**Trace** -- Luồng request xuyên suốt các service. "Nút thắt cổ chai ở đâu?"
+- Một trace là một cây các span đại diện cho hành trình của một request qua hệ thống của bạn.
+- Mỗi span có: tên operation, thời gian bắt đầu/kết thúc, parent span, attribute (cặp key-value), trạng thái.
+- Trace là tín hiệu có giá trị nhất để debug agent workflow khi một request đi qua 5-10 service.
+
+**Cách chúng tương quan:** Mỗi dòng log và span nên mang một `trace_id`. Khi bạn thấy lỗi trong metric, bạn click vào để tìm trace, sau đó đi sâu vào log của span cụ thể.
+
+### Phương pháp RED và USE
+
+Hai framework tư duy để quyết định *đo cái gì*:
+
+**Phương pháp RED** -- cho các service hướng request (API, LLM endpoint của bạn):
+- **R**ate: request mỗi giây
+- **E**rrors: request thất bại mỗi giây (hoặc tỷ lệ error %)
+- **D**uration: phân phối latency (p50, p95, p99)
+
+**Phương pháp USE** -- cho tài nguyên hạ tầng (CPU, memory, GPU, disk):
+- **U**tilization: % công suất tài nguyên đang sử dụng
+- **S**aturation: lượng công việc đang xếp hàng/chờ
+- **E**rrors: số lượng lỗi phần cứng/tài nguyên
+
+Áp dụng RED cho mỗi ranh giới service. Áp dụng USE cho mỗi tài nguyên.
+
+<WhyPrompt
+  question="Dịch vụ LLM hiển thị tỷ lệ lỗi 0% và CPU bình thường, nhưng người dùng phàn nàn về câu trả lời tệ. Phương pháp RED và USE có bắt được vấn đề này không, và tại sao không?"
+  answer="Không. RED theo dõi thành công/thất bại request ở cấp HTTP -- một response với câu trả lời ảo giác (hallucination) trả về HTTP 200, nên tỷ lệ lỗi vẫn là 0%. USE theo dõi tài nguyên hạ tầng -- GPU và CPU bình thường vì model đang chạy đúng cách, nó chỉ tạo ra output chất lượng kém. Bạn cần tín hiệu thứ tư: metric chất lượng AI. Theo dõi model_quality_score được cung cấp bởi evaluator tự động lấy mẫu output production. Đây là model drift -- vô hình đối với monitoring truyền thống."
+/>
+
+### Metric đặc thù cho AI
+
+Ngoài RED/USE, hệ thống AI cần metric tùy chỉnh:
+
+| Metric | Loại | Tại sao quan trọng |
+|--------|------|----------------|
+| `llm_tokens_total{type="prompt\|completion"}` | Counter | Theo dõi chi phí, alert ngân sách |
+| `llm_request_duration_seconds` | Histogram | SLO latency, điều chỉnh timeout |
+| `llm_cache_hit_ratio` | Gauge | Hiệu quả tối ưu hóa chi phí |
+| `llm_request_errors_total{error_type="rate_limit\|timeout\|content_filter"}` | Counter | Tình trạng provider, kích hoạt fallback |
+| `agent_loop_iterations_total` | Counter | Phát hiện vòng lặp mất kiểm soát |
+| `agent_tool_calls_total{tool="search\|code\|mcp"}` | Counter | Pattern sử dụng tool |
+| `model_quality_score` | Gauge | Tín hiệu đánh giá online |
+| `token_cost_usd_total` | Counter | Theo dõi chi tiêu thời gian thực |
+
+## Cách hoạt động
+
+### OpenTelemetry (OTel) -- Tiêu chuẩn Instrumentation
+
+OpenTelemetry là tiêu chuẩn CNCF để tạo, thu thập và xuất dữ liệu telemetry. Nó cung cấp một bộ API và SDK duy nhất xuyên suốt các ngôn ngữ, nên bạn instrument một lần và gửi dữ liệu đến bất kỳ backend nào (Prometheus, Jaeger, Datadog, Grafana Cloud).
+
+**Kiến trúc:**
+
+```
+Your Service (OTel SDK)
+  |
+  v
+OTel Collector (agent mode, runs as DaemonSet)
+  |
+  +---> Prometheus/Mimir (metrics)
+  +---> Loki (logs)
+  +---> Tempo/Jaeger (traces)
+```
+
+**Các thành phần chính:**
+1. **SDK** -- Instrument code của bạn. Auto-instrumentation bao phủ HTTP, gRPC, DB client. Manual instrumentation cho business logic.
+2. **Collector** -- Nhận, xử lý và xuất telemetry. Chạy dưới dạng sidecar hoặc DaemonSet trên K8s. Xử lý batching, retry, sampling.
+3. **Exporter** -- Gửi dữ liệu đến backend. OTLP (OpenTelemetry Protocol) là định dạng gốc.
+
+**Python instrumentation cho một dịch vụ LLM:**
+
+```python
+from opentelemetry import trace, metrics
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+tracer_provider = TracerProvider()
+tracer_provider.add_span_processor(
+    BatchSpanProcessor(OTLPSpanExporter(endpoint="otel-collector:4317"))
+)
+trace.set_tracer_provider(tracer_provider)
+
+tracer = trace.get_tracer("ai-service")
+
+async def call_llm(prompt: str, model: str = "gpt-4o"):
+    with tracer.start_as_current_span("llm.chat_completion") as span:
+        span.set_attribute("gen_ai.system", "openai")
+        span.set_attribute("gen_ai.request.model", model)
+        # ... thực hiện lời gọi LLM
+```
+
+### LGTM Stack trên Kubernetes
+
+Grafana LGTM stack cung cấp cho bạn một nền tảng observability mã nguồn mở hoàn chỉnh:
+
+<CompareTable
+  items={["Loki", "Grafana", "Tempo", "Mimir"]}
+  dimensions={["Tín hiệu", "Chức năng chính", "Cách lưu trữ", "Tương đương thương mại"]}
+  data={[
+    ["Log", "Metrics", "Trace", "Metrics (long-term)"],
+    ["Tổng hợp log, truy vấn với LogQL", "Dashboard, alerting UI, liên kết data source", "Backend distributed tracing, tra cứu theo trace ID", "Lưu trữ metric dài hạn, thay thế Prometheus"],
+    ["Object storage + chunk index", "Không lưu trữ, chỉ hiển thị", "Object storage (S3/GCS)", "Object storage, scalable"],
+    ["Splunk, Datadog Logs", "Datadog Dashboards", "Jaeger, Zipkin", "Thanos, Cortex"]
+  ]}
+/>
+
+**Cài đặt với Helm:**
+
+```bash
+helm repo add grafana https://grafana.github.io/helm-charts
+helm install prometheus prometheus-community/kube-prometheus-stack -n monitoring
+helm install loki grafana/loki -n monitoring
+helm install tempo grafana/tempo -n monitoring
+```
+
+### SLI, SLO và SLA
+
+Ba khái niệm này tạo thành xương sống của quản lý độ tin cậy SRE:
+
+**SLI (Service Level Indicator)** -- thước đo định lượng về chất lượng dịch vụ.
+- Availability: `successful_requests / total_requests`
+- Latency: `requests_under_threshold / total_requests`
+- Chất lượng: `correct_responses / total_responses`
+
+**SLO (Service Level Objective)** -- giá trị mục tiêu cho một SLI trong một khoảng thời gian.
+- "99.9% request thành công trong cửa sổ 30 ngày liên tục"
+- "95% request LLM hoàn thành trong dưới 3 giây"
+
+**SLA (Service Level Agreement)** -- một SLO kèm hậu quả hợp đồng. SLA là thỏa thuận kinh doanh; SLO là mục tiêu kỹ thuật. SLO của bạn nên luôn chặt hơn SLA.
+
+**Error budget** -- nghịch đảo của SLO. Nếu SLO là 99.9%, error budget là 0.1% = 43.2 phút downtime mỗi 30 ngày. Error budget là *quyền được thất bại* -- nó cho phép bạn di chuyển nhanh khi còn ngân sách.
+
+<Quiz question="SLO của bạn là 99.9% availability trong 30 ngày. Burn rate đang ở mức 14.4x trong 1 giờ. Điều này có nghĩa là gì?">
+  <Option>14.4% request đang thất bại</Option>
+  <Option>SLA hợp đồng đã bị vi phạm</Option>
+  <Option correct>Toàn bộ error budget hàng tháng sẽ cạn kiệt trong khoảng 2 ngày</Option>
+  <Option>Chỉ cần tạo một ticket cảnh báo</Option>
+</Quiz>
+
+### Chiến lược Alerting
+
+**Alerting burn rate đa cửa sổ** (phương pháp được Google khuyến nghị):
+
+| Mức độ | Burn Rate | Cửa sổ ngắn | Cửa sổ dài | Ý nghĩa |
+|----------|-----------|-------------|-------------|---------|
+| Critical (page) | 14.4x | 1 giờ | 5 phút | Ngân sách hết trong 2 ngày |
+| Warning (ticket) | 6x | 6 giờ | 30 phút | Ngân sách hết trong 5 ngày |
+| Info (dashboard) | 3x | 3 ngày | 6 giờ | Ngân sách hết trong 10 ngày |
+
+```yaml
+# Prometheus alerting rules
+groups:
+  - name: slo-burn-rate-alerts
+    rules:
+      - alert: ChatAPIHighBurnRate_Critical
+        expr: |
+          (
+            slo:chat_api:burn_rate_1h > 14.4
+            and
+            slo:chat_api:burn_rate_5m > 14.4
+          )
+        for: 2m
+        labels:
+          severity: critical
+          team: ai-platform
+        annotations:
+          summary: "Chat API error budget burning 14.4x faster than sustainable"
+          runbook: "https://wiki.internal/runbooks/chat-api-high-error-rate"
+```
+
+### Nguyên tắc SRE
+
+**Giảm toil** -- Toil là công việc thủ công, lặp đi lặp lại, có thể tự động hóa. Đội SRE hướng đến &lt; 50% toil, > 50% kỹ thuật. Tự động hóa: khởi động lại agent worker bị kẹt, cập nhật cấu hình model, kiểm tra dashboard chi phí.
+
+**Error budget và tốc độ phát hành** -- Khi error budget lành mạnh (> 50%): ship nhanh, chấp nhận rủi ro. Khi cạn kiệt (&lt; 10%): đóng băng thay đổi không quan trọng, tập trung vào độ tin cậy.
+
+**Progressive rollout** -- Canary (1-5%) -> Shadow mode (chạy song song, phục vụ model cũ) -> Triển khai dần dần (5% -> 25% -> 50% -> 100%) với rollback tự động khi vi phạm SLO.
+
+**SRE vs DevOps vs Platform Engineering:**
+- **DevOps** -- phong trào văn hóa, "mọi người đều chịu trách nhiệm cho production"
+- **SRE** -- ngành cụ thể với mục tiêu độ tin cậy định lượng và error budget
+- **Platform Engineering** -- xây dựng nền tảng nội bộ để đội sản phẩm tự phục vụ
+
+### Quản lý sự cố
+
+**Phân loại mức độ nghiêm trọng:**
+
+| Mức | Tiêu chí | Phản hồi | Ví dụ |
+|-------|----------|----------|---------|
+| SEV1 | Ngừng hoàn toàn, rủi ro mất dữ liệu | Page oncall, war room, 15 phút | API trả 500 cho tất cả người dùng |
+| SEV2 | Suy giảm nghiêm trọng | Page oncall, 30 phút | LLM latency gấp 10x, 50% timeout |
+| SEV3 | Suy giảm nhẹ, có workaround | Ticket, ngày làm việc tiếp theo | Một agent tool lỗi |
+| SEV4 | Thẩm mỹ, không ảnh hưởng người dùng | Backlog | Lỗi hiển thị dashboard |
+
+<Diagram
+  title="Vòng đời phản hồi sự cố"
+  steps={[
+    "Phát hiện: Alert tự động (SLO burn rate) hoặc báo cáo người dùng",
+    "Phân loại: Đánh giá mức độ (SEV1-4), quyết định mức phản hồi",
+    "Gán IC: Cho SEV1/2, Incident Commander điều phối — ủy quyền, giao tiếp, không tự debug",
+    "Giao tiếp: Cập nhật status page trong 15 phút (SEV1) hoặc 1 giờ (SEV2)",
+    "Giảm thiểu: Khôi phục dịch vụ trước — rollback, failover, feature flag",
+    "Giải quyết: Xác nhận SLI lành mạnh, đóng kênh sự cố",
+    "Postmortem: Trong 48 giờ, không đổ lỗi, có action item"
+  ]}
+/>
+
+**Blameless postmortem** -- Sau mỗi sự cố đáng kể, tập trung vào *hệ thống và quy trình*, không phải cá nhân. Kỹ thuật Five Whys tìm nguyên nhân gốc. Đầu ra: timeline, nguyên nhân gốc, action item với người phụ trách và deadline.
+
+### Observability đặc thù cho AI
+
+Standard infrastructure observability chưa đủ cho hệ thống AI. Bạn cũng cần quan sát *hành vi* của model và agent.
+
+| Công cụ | Loại | Tính năng chính | Phù hợp nhất cho |
+|------|------|------------|----------|
+| **Langfuse** | OSS, tự host | OTel-native, quản lý prompt, đánh giá | Đội muốn kiểm soát hoàn toàn, bảo mật |
+| **LangSmith** | SaaS (LangChain) | Cấu hình tự động với LangChain/LangGraph | Stack sử dụng nhiều LangChain |
+| **Arize Phoenix** | OSS | Tập trung đánh giá, embedding drift | Đội ML, giám sát chất lượng |
+| **Traceloop OpenLLMetry** | Thư viện OSS | Drop-in OTel cho 20+ nhà cung cấp LLM | Thêm LLM trace vào OTel hiện có |
+
+**Những gì cần giám sát cho chất lượng AI:**
+- **Model drift**: Theo dõi phân phối đầu ra theo thời gian.
+- **Tỷ lệ hallucination**: Chạy eval checks trên mẫu response production. Theo dõi `quality_check_pass_rate`.
+- **Theo dõi chi phí token**: Phân tích theo model, tenant, tính năng. Alert khi bất thường.
+- **Sức khỏe vòng lặp agent**: Theo dõi số lần lặp. Đặt giới hạn cứng (tối đa 20 tool call).
+- **Sức khỏe MCP server**: Giám sát latency, tỷ lệ lỗi của mỗi MCP server như service riêng biệt.
+
+<WhyPrompt
+  question="Dịch vụ agent hoàn thành mọi request thành công (0% lỗi), nhưng chi phí tăng gấp đôi qua đêm. Bạn điều tra như thế nào?"
+  answer="Metric RED tiêu chuẩn không bắt được điều này -- tất cả request trả về HTTP 200. Bắt đầu với metric chi phí: truy vấn `sum(increase(llm_cost_usd_total[1h])) by (service, model)` trong Grafana để xác định service và model chịu trách nhiệm. Sau đó đi sâu vào trace cho service đó -- lọc request có `gen_ai.usage.prompt_tokens + completion_tokens` cao. Kiểm tra agent_loop_iterations_total; nếu số lần lặp nhảy từ ~5 lên ~30 mỗi request, có thể thay đổi prompt khiến agent lặp với query mơ hồ. Xem timeline trace Langfuse cho request đắt tiền cụ thể -- bạn sẽ thấy chính xác chuỗi tool call và nơi vòng lặp bắt đầu. Khắc phục: revert prompt, thêm giới hạn max-iterations, thêm alert rule: `rate(llm_cost_usd_total[1h]) > 2 * rate(llm_cost_usd_total[24h] offset 1d)`."
+/>
+
+## Ứng dụng thực tế
+
+### Kịch bản 1: Thiết lập Monitoring cho dịch vụ AI Agent mới
+
+1. **Instrument với OTel**: Thêm OTel SDK, auto-instrument HTTP/gRPC, manual instrument LLM/tool call với `gen_ai.*` attribute
+2. **Định nghĩa SLO**: Availability 99.5%, latency p95 &lt; 15s, chất lượng > 90% eval score
+3. **Thiết lập LGTM stack**: Prometheus + Loki + Tempo, dashboard Grafana với RED metric và cost gauge
+4. **Cấu hình alert**: Burn rate SLO, token cost spike (2x bình thường), agent loop (> 50 lần)
+5. **Tạo runbook**: Cho mỗi alert: kiểm tra gì, cách giảm thiểu, escalate cho ai
+
+### Kịch bản 2: Điều tra đột biến Latency Production
+
+1. Alert Grafana: "Chat API p99 > 10s trong 5 phút"
+2. Mở Tempo, tìm trace chậm trong khoảng thời gian đó
+3. Tìm span `llm.chat_completion` mất 11.8s, `gen_ai.request.model=claude-sonnet-4-5`
+4. Xác nhận: tất cả request chậm đều từ cùng một model -- vấn đề từ provider
+5. Giảm thiểu: bật fallback sang model khác qua feature flag
+
+### Kịch bản 3: Phát hiện bất thường chi phí
+
+1. Chi phí LLM hàng ngày tăng gấp đôi
+2. `sum(increase(llm_cost_usd_total[1h])) by (service, model)` xác định `research-agent`
+3. Trace: agent thực hiện 30+ lời gọi LLM mỗi request (thường 5-8)
+4. Nguyên nhân gốc: thay đổi prompt khiến agent lặp với query mơ hồ
+5. Khắc phục: revert prompt, thêm giới hạn lần lặp, alert cho `agent_loop_iterations > 20`
+
+## Đánh đổi chính
+
+| Phương pháp | Ưu điểm | Nhược điểm | Phù hợp nhất cho |
+|----------|------|------|----------|
+| **LGTM (mã nguồn mở)** | Kiểm soát hoàn toàn, miễn phí | Chi phí vận hành, bạn tự chạy | Đội có chuyên môn K8s, nhạy cảm chi phí |
+| **Datadog** | Quản lý hoàn toàn, UX tuyệt vời | Đắt ở quy mô lớn, khóa vendor | Đội ưu tiên thời gian hơn tiền |
+| **Grafana Cloud** | LGTM được quản lý, công cụ OSS quen thuộc | Ít tích hợp hơn Datadog, vẫn tốn phí | Giải pháp trung gian |
+
+**SLO quá chặt (99.99%):** liên tục alert fatigue, không thể ship tính năng.
+**SLO quá lỏng (99%):** người dùng có trải nghiệm tệ trước khi bạn nhận ra.
+**Khuyến nghị:** Bắt đầu với 99.5% cho dịch vụ AI mới.
+
+**Tail-based sampling ở 10% với 100% giữ lại lỗi** là điểm cân bằng cho hầu hết dịch vụ AI.
+
+## Đọc thêm
+
+- [Google SRE Book](https://sre.google/sre-book/table-of-contents/) -- Tài liệu nền tảng. Đọc các chương về SLO, error budget và postmortem.
+- [Google SRE Workbook](https://sre.google/workbook/table-of-contents/) -- Bài tập thực hành triển khai SRE.
+- [OpenTelemetry Documentation](https://opentelemetry.io/docs/) -- Tài liệu chính thức cho SDK, Collector và semantic convention.
+- [OTel GenAI Semantic Conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) -- Attribute chuẩn hóa cho LLM tracing.
+- [Langfuse Documentation](https://langfuse.com/docs) -- Nền tảng LLM observability tự host.
+- [OpenLLMetry (Traceloop)](https://github.com/traceloop/openllmetry) -- Drop-in OTel instrumentation cho các nhà cung cấp LLM.
+- [Alerting on SLOs (Google)](https://sre.google/workbook/alerting-on-slos/) -- Alerting burn rate đa cửa sổ chi tiết.
+
+## Cheatsheet
+
+**Ba trụ cột:** Log (chuyện gì xảy ra), Metric (hiệu suất ra sao), Trace (nút thắt ở đâu)
+
+**Phương pháp RED (service):** Rate, Errors, Duration
+**Phương pháp USE (tài nguyên):** Utilization, Saturation, Errors
+
+**Phân cấp SLI/SLO/SLA:**
+- SLI = phép đo (ví dụ: tỷ lệ thành công = 99.92%)
+- SLO = mục tiêu (ví dụ: >= 99.9% trong 30 ngày)
+- SLA = hợp đồng (nếu dưới 99.5%, khách hàng được credit)
+- Error budget = 1 - SLO (0.1% = 43.2 phút/tháng)
+
+**Ngưỡng alerting burn rate:**
+- Critical (page): 14.4x trong 1h (ngân sách hết trong ~2 ngày)
+- Warning (ticket): 6x trong 6h (hết trong ~5 ngày)
+- Info: 3x trong 3 ngày (hết trong ~10 ngày)
+
+**LGTM Stack:** Loki (log) + Grafana (hiển thị) + Tempo (trace) + Mimir (metric)
+
+**Metric AI chính:** token_count, cost_usd, cache_hit_ratio, agent_loop_iterations, quality_score, provider_error_rate
+
+**Mức độ sự cố:**
+- SEV1: ngừng hoàn toàn -> page ngay, war room
+- SEV2: suy giảm nghiêm trọng -> page oncall, 30 phút
+- SEV3: vấn đề nhỏ -> ticket, ngày làm việc tiếp theo
+- SEV4: thẩm mỹ -> backlog
+
+**Phân cấp span agent:** Request -> Agent -> Task -> Tool Call -> LLM Call
+
+**Quy tắc sampling:** Giữ 100% lỗi + trace chậm, sample 10% trace bình thường (tail-based)

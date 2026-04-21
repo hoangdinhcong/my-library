@@ -1,0 +1,424 @@
+---
+title: "GraphRAG & Knowledge Graphs for AI"
+domain: "ai-engineering"
+tags: [graphrag, knowledge-graphs, rag, graph-databases, neo4j, entity-extraction, community-detection, hybrid-retrieval, microsoft-graphrag]
+created: "2026-03-27"
+updated: "2026-03-27"
+sources:
+  - "https://arxiv.org/html/2404.16130v2"
+  - "https://microsoft.github.io/graphrag/"
+  - "https://github.com/microsoft/graphrag"
+  - "https://www.microsoft.com/en-us/research/blog/graphrag-unlocking-llm-discovery-on-narrative-private-data/"
+  - "https://www.microsoft.com/en-us/research/blog/lazygraphrag-setting-a-new-standard-for-quality-and-cost/"
+  - "https://neo4j.com/blog/developer/unstructured-text-to-knowledge-graph/"
+  - "https://docs.llamaindex.ai/en/stable/examples/cookbooks/GraphRAG_v2/"
+  - "https://arxiv.org/abs/2502.11371"
+  - "https://weaviate.io/blog/graph-rag"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "vector-databases-embeddings"
+  - "prompt-engineering-llm-optimization"
+  - "llm-evaluation-testing-strategies"
+  - "ai-agents-agentic-workflows"
+  - "system-design-ai-systems"
+status: "draft"
+---
+
+## Overview
+
+GraphRAG is a retrieval-augmented generation architecture that replaces or augments traditional vector similarity search with knowledge graph-based retrieval. Where standard RAG chunks documents, embeds them, and retrieves the top-k most similar chunks to a query, GraphRAG first constructs a knowledge graph from source documents -- extracting entities, relationships, and hierarchical community structures -- then uses graph traversal and community summaries to retrieve contextually richer information. The key insight is that relationships between entities carry information that flat text chunks lose: knowing that "Company A acquired Company B which supplies Component C" is a structured fact that vector similarity over individual paragraphs may fail to surface.
+
+Microsoft Research introduced the most prominent GraphRAG implementation in 2024 with the paper "From Local to Global: A Graph-Based Approach to Query-Focused Summarization." Their system demonstrated 72-83% improvements in comprehensiveness over traditional RAG for questions requiring reasoning across an entire dataset. By 2026, GraphRAG has matured from experimental to production-ready, with Microsoft shipping it as part of Azure AI Foundry, LazyGraphRAG reducing indexing costs by 1000x, and the broader ecosystem (Neo4j, LlamaIndex, LangChain) offering robust integration paths.
+
+For an AI engineer already comfortable with traditional RAG pipelines, GraphRAG represents the next capability tier: handling global summarization queries ("What are the main themes across all customer complaints?"), multi-hop reasoning ("Which suppliers are connected to companies under SEC investigation?"), and explainable retrieval where you can trace exactly which entity relationships informed the answer. The trade-off is real -- graph construction is expensive (both in LLM calls and engineering complexity) -- so understanding when GraphRAG adds value over vector RAG is as important as knowing how to build it.
+
+<Quiz question="In which scenario does GraphRAG add the most value over traditional vector RAG?">
+  <Option>Answering a specific factual question like "What is the capital of France?"</Option>
+  <Option>Low-latency chatbot responses where sub-second replies are required</Option>
+  <Option correct>Synthesizing themes across an entire dataset, e.g. "What are the main patterns across all customer complaints?"</Option>
+  <Option>Retrieving a single relevant paragraph from a small document collection</Option>
+</Quiz>
+
+## Core Concepts
+
+### Knowledge Graphs Fundamentals
+
+A knowledge graph represents information as a network of **entities** (nodes) connected by **relationships** (edges). Each fact is stored as a triple: **(subject, predicate, object)** -- e.g., `(OpenAI, developed, GPT-4)`. This structure enables traversal-based queries that are impossible with flat document stores.
+
+Two dominant models exist:
+
+- **RDF (Resource Description Framework)**: W3C standard using URIs for globally unique identifiers. Triples stored as `(subject, predicate, object)`. Query language: SPARQL. Best for linked open data, semantic web, ontology-heavy domains.
+- **Property Graphs**: Nodes and edges can carry arbitrary key-value properties. More intuitive for application developers. Query language: Cypher (Neo4j), Gremlin (Apache TinkerPop). Best for application-embedded graphs, flexible schemas.
+
+For GraphRAG applications, **property graphs are the dominant choice** because you need to store metadata (source document, extraction confidence, timestamps) alongside entities and relationships.
+
+**Ontologies** define the schema -- what types of entities exist and what relationships are valid between them. In LLM-based graph construction, ontologies can be:
+- **Predefined**: You specify entity types (Person, Organization, Technology) and relation types (works_at, acquired, competes_with) upfront
+- **Open**: The LLM extracts whatever entities and relations it finds (more coverage, noisier graph)
+- **Hybrid**: Predefined core types with open extraction for edge cases
+
+### Microsoft GraphRAG Architecture
+
+Microsoft's GraphRAG pipeline has two phases: **indexing** (offline) and **querying** (online).
+
+**Indexing Pipeline:**
+
+1. **Text Chunking** -- Split source documents into overlapping chunks (typically 300-600 tokens with glean overlap)
+2. **Entity & Relationship Extraction** -- LLM processes each chunk to extract entities (with type, description) and relationships (with description, weight). Uses carefully designed prompts that ask the LLM to output structured JSON
+3. **Entity Summarization** -- Multiple mentions of the same entity across chunks are merged and summarized into a single description via LLM
+4. **Graph Construction** -- Extracted entities and relationships form a property graph
+5. **Community Detection** -- Leiden algorithm partitions the graph into hierarchical communities of densely connected entities
+6. **Community Summarization** -- LLM generates natural language summaries for each community at each hierarchical level
+
+<Diagram title="Microsoft GraphRAG Indexing Pipeline" steps={["Documents", "Chunking", "Entity Extraction", "Graph Construction", "Community Detection", "Community Summaries"]} />
+
+**Query Modes:**
+
+- **Local Search**: For specific entity-centric questions. Finds relevant entities via embedding similarity, then traverses their neighborhood in the graph, pulling in connected entities, relationships, community reports, and associated text chunks. Combines graph context + text context in the LLM prompt.
+- **Global Search**: For broad, dataset-wide questions. Uses community summaries in a map-reduce pattern -- each community summary is scored for relevance, top summaries are aggregated, and the LLM synthesizes a final answer. This is what traditional RAG fundamentally cannot do.
+- **DRIFT Search**: (Dynamic Reasoning and Inference with Flexible Traversal) Combines local and global by starting from community-level context then drilling into specific entities. Introduced late 2024.
+
+### LazyGraphRAG
+
+A 2025 breakthrough from Microsoft Research that dramatically reduces costs. Key insight: you do not need to pre-summarize all communities at indexing time. Instead:
+
+- **Indexing cost = vector RAG cost** (just extract entities and build the graph, skip community summaries)
+- **Query time**: Dynamically builds relevant community summaries only when needed
+- **Result**: Outperforms full GraphRAG on local queries, matches Global Search quality at 700x lower query cost
+- **Trade-off**: Slightly higher query latency since summarization happens on-demand
+
+This is a game-changer for adoption because the #1 barrier to GraphRAG was indexing cost.
+
+<WhyPrompt question="Why is deferring community summaries to query time a game-changer for GraphRAG adoption?" answer="Pre-computing community summaries at indexing time was the dominant cost driver in full GraphRAG -- requiring 10-100x more LLM tokens than vector RAG just to prepare the index. LazyGraphRAG collapses indexing cost to near vector-RAG levels by skipping this step entirely, generating summaries only for communities relevant to a specific query. This means teams can afford to build and maintain knowledge graphs without a prohibitive upfront budget, unlocking GraphRAG for use cases where the full pipeline was previously too expensive. The trade-off is modest: slightly higher query latency and per-query cost, but far lower total cost of ownership for most workloads." />
+
+### Graph Construction from Unstructured Text
+
+This is the most critical and error-prone step. The pipeline:
+
+1. **Entity Extraction**: LLM identifies named entities and their types from each text chunk
+2. **Relation Extraction**: LLM identifies relationships between entities within and across chunks
+3. **Coreference Resolution**: "the company," "Microsoft," "MSFT," "the Redmond-based firm" all refer to the same entity. LLMs handle this implicitly but need explicit prompting for consistency
+4. **Entity Disambiguation**: "Apple" the company vs. "apple" the fruit. Context-dependent resolution
+5. **Entity Merging**: Deduplicate entities extracted from different chunks, merge their descriptions
+6. **Graph Refinement**: Remove low-confidence edges, merge near-duplicate nodes, normalize relation types
+
+**Practical extraction prompt pattern:**
+
+```
+Given the following text chunk, extract all entities and relationships.
+
+Entity format: (entity_name, entity_type, entity_description)
+Relationship format: (source_entity, relationship_type, target_entity, relationship_description)
+
+Entity types: {Person, Organization, Technology, Event, Location, Concept}
+
+Text: {chunk}
+```
+
+**Key tool**: Neo4j's LLM Knowledge Graph Builder automates this pipeline with support for OpenAI, Claude, Gemini, and open-source models. LlamaIndex's `PropertyGraphIndex` and LangChain's `LLMGraphTransformer` provide programmatic alternatives.
+
+### Community Detection: The Leiden Algorithm
+
+The Leiden algorithm finds communities (clusters of densely connected nodes) in the knowledge graph. It improves on the older Louvain algorithm by guaranteeing well-connected communities.
+
+**How it works:**
+1. Start with each node in its own community
+2. Move nodes between communities to maximize **modularity** (ratio of internal edges to expected edges)
+3. Aggregate communities into super-nodes and repeat
+4. Periodically refine by breaking poorly-connected communities
+
+**In GraphRAG**, Leiden is applied hierarchically:
+- **Level 0**: Fine-grained communities (5-20 entities each)
+- **Level 1**: Medium communities (aggregates of level 0)
+- **Level N**: Coarse communities (entire topic domains)
+
+Each level gets its own summary. Local search uses lower levels, global search uses higher levels. This hierarchical structure is what enables GraphRAG to answer questions at different granularity levels.
+
+<Quiz question="What does the Leiden algorithm guarantee that the older Louvain algorithm does not?">
+  <Option>Faster runtime on large graphs with millions of nodes</Option>
+  <Option correct>Well-connected communities, by periodically refining and breaking apart poorly-connected clusters</Option>
+  <Option>Exact global modularity maximization, finding the single optimal partition</Option>
+  <Option>Support for directed graphs and weighted relationship types</Option>
+</Quiz>
+
+### Hybrid Retrieval: Vector + Graph
+
+Production systems rarely use pure graph retrieval. The hybrid pattern:
+
+```
+Query → [Vector Search] → candidate entities
+      → [Graph Traversal] → expand to neighbors, relationships, community context
+      → [Reranking] → score combined context
+      → [LLM Generation] → answer with graph-enriched context
+```
+
+**Implementation with Neo4j + vector store:**
+
+```python
+# 1. Vector search finds starting entities
+similar_entities = vector_store.similarity_search(query, k=10)
+
+# 2. Cypher query expands graph neighborhood
+cypher = """
+MATCH (e:Entity)-[r]-(neighbor)
+WHERE e.name IN $entity_names
+RETURN e, r, neighbor, r.description
+LIMIT 50
+"""
+graph_context = neo4j_driver.execute(cypher, entity_names=similar_entities)
+
+# 3. Combine and generate
+prompt = f"""
+Question: {query}
+Graph Context: {graph_context}
+Text Context: {text_chunks}
+Answer the question using the provided context.
+"""
+```
+
+## How It Works
+
+### End-to-End GraphRAG Pipeline Architecture
+
+```
+Documents → Chunker → LLM Entity Extractor → Entity Resolver → Graph DB
+                                                                    ↓
+                                                            Leiden Communities
+                                                                    ↓
+                                                        Community Summarizer
+                                                                    ↓
+Query → Router → [Local Search]  → Entity Lookup + Graph Traversal + Text Chunks → LLM → Answer
+              → [Global Search] → Community Summary Map-Reduce → LLM → Answer
+              → [DRIFT Search]  → Community → Entity Drill-down → LLM → Answer
+```
+
+### Graph Database Options
+
+| Database | Model | Query Language | Best For | GraphRAG Support |
+|----------|-------|----------------|----------|-----------------|
+| **Neo4j** | Property Graph | Cypher | Most GraphRAG use cases, rich ecosystem | Native (neo4j-graphrag-python) |
+| **Amazon Neptune** | Property Graph + RDF | Gremlin, SPARQL, openCypher | AWS-native deployments | Via custom integration |
+| **FalkorDB** | Property Graph | Cypher-subset | Low-latency, Redis-compatible | LangChain integration |
+| **Memgraph** | Property Graph | Cypher | Real-time streaming graphs | Native GraphRAG support |
+| **ArangoDB** | Multi-model | AQL | Polyglot persistence needs | Community integrations |
+
+**Cypher query essentials for GraphRAG:**
+
+```cypher
+// Find entity and its 2-hop neighborhood
+MATCH (e:Entity {name: "GraphRAG"})-[r*1..2]-(connected)
+RETURN e, r, connected
+
+// Find shortest path between two entities
+MATCH path = shortestPath(
+  (a:Entity {name: "OpenAI"})-[*]-(b:Entity {name: "Microsoft"})
+)
+RETURN path
+
+// Get community members
+MATCH (e:Entity)-[:BELONGS_TO]->(c:Community {level: 1})
+WHERE c.id = $community_id
+RETURN e.name, e.description
+
+// Vector similarity + graph expansion (Neo4j GDS)
+CALL db.index.vector.queryNodes('entity_embeddings', 5, $query_vector)
+YIELD node, score
+MATCH (node)-[r]-(neighbor)
+RETURN node, score, collect(r) as relationships, collect(neighbor) as neighbors
+```
+
+### Implementation Paths
+
+**Path 1: Microsoft GraphRAG (Python package)**
+
+```bash
+pip install graphrag
+```
+
+```python
+# Initialize and run indexing
+import graphrag.api as api
+
+# Configure in settings.yaml:
+# - LLM provider (OpenAI, Azure OpenAI)
+# - Chunk size, overlap
+# - Entity extraction prompts
+# - Community detection resolution
+
+# Run indexing pipeline
+await api.build_index(config)
+
+# Query
+result = await api.local_search(config, "What entities are connected to X?")
+result = await api.global_search(config, "Summarize the main themes")
+```
+
+**Path 2: LlamaIndex PropertyGraphIndex**
+
+```python
+from llama_index.core import PropertyGraphIndex
+from llama_index.graph_stores.neo4j import Neo4jPropertyGraphStore
+
+graph_store = Neo4jPropertyGraphStore(
+    username="neo4j", password="password",
+    url="bolt://localhost:7687"
+)
+
+index = PropertyGraphIndex.from_documents(
+    documents,
+    graph_store=graph_store,
+    show_progress=True,
+)
+
+# Query with graph-enhanced retrieval
+query_engine = index.as_query_engine(include_text=True)
+response = query_engine.query("How are X and Y related?")
+```
+
+**Path 3: LangChain + Neo4j**
+
+```python
+from langchain_community.graphs import Neo4jGraph
+from langchain.chains import GraphCypherQAChain
+from langchain_openai import ChatOpenAI
+
+graph = Neo4jGraph(url="bolt://localhost:7687", username="neo4j", password="password")
+
+chain = GraphCypherQAChain.from_llm(
+    ChatOpenAI(model="gpt-4o", temperature=0),
+    graph=graph,
+    verbose=True,
+    validate_cypher=True,
+)
+
+result = chain.invoke({"query": "Which companies are connected to Microsoft?"})
+```
+
+## Practical Applications
+
+### When GraphRAG Adds Value Over Vector RAG
+
+| Query Type | Vector RAG | GraphRAG | Winner |
+|-----------|------------|----------|--------|
+| "What is concept X?" | Good -- finds relevant chunks | Overhead without benefit | Vector RAG |
+| "What are the main themes across all docs?" | Poor -- limited to retrieved chunks | Excellent -- community summaries | GraphRAG |
+| "How are X and Y related?" | Hit-or-miss | Explicit path traversal | GraphRAG |
+| "What are all entities connected to X?" | Cannot enumerate | Graph traversal | GraphRAG |
+| "Summarize everything about topic Z" | Partial -- top-k limit | Community-level summaries | GraphRAG |
+| Low-latency chatbot | Sub-second | Higher latency | Vector RAG |
+
+<CompareTable
+  items={["Vector RAG", "GraphRAG"]}
+  dimensions={["Global summarization", "Multi-hop reasoning", "Specific factoid lookup", "Latency", "Relationship enumeration", "Explainability"]}
+  data={[
+    ["Poor — limited to top-k chunks", "Excellent — community summaries"],
+    ["Hit-or-miss", "Explicit graph path traversal"],
+    ["Good — finds relevant chunks quickly", "Overhead without added benefit"],
+    ["Sub-second", "Higher — graph traversal + LLM summarization"],
+    ["Cannot enumerate all connected entities", "Full traversal over graph structure"],
+    ["Opaque — no trace of why chunks were retrieved", "Transparent — entity paths shown"]
+  ]}
+/>
+
+### Real-World Use Cases
+
+**Enterprise Knowledge Management**: A legal firm with 500K documents needs to answer "Which regulations affect companies in our portfolio that operate in the EU?" -- requires traversing company-regulation-jurisdiction relationships across thousands of documents.
+
+**Drug Discovery**: Pharmaceutical companies build knowledge graphs from research papers linking genes, proteins, diseases, and drug compounds. GraphRAG enables queries like "What proteins are targeted by drugs that treat diseases related to gene X?" -- multi-hop reasoning that vector search cannot reliably answer.
+
+**Fraud Detection**: Financial institutions build transaction graphs where entities are accounts, companies, and individuals. GraphRAG surfaces hidden connections: "Show me entities within 3 hops of this flagged account that also appear in Panama Papers documents."
+
+**Technical Documentation**: For a large codebase or product with extensive docs, GraphRAG can answer "What components depend on Service X and what happens if it goes down?" by traversing dependency graphs enriched with documentation context.
+
+### Implementation Strategy for Your RAG Pipeline
+
+If you already have a working vector RAG pipeline, adopt GraphRAG incrementally:
+
+1. **Start with hybrid**: Add a knowledge graph alongside your existing vector store. Use vector search for initial entity identification, graph traversal for context expansion.
+2. **Build the graph incrementally**: Extract entities from new documents as they arrive rather than batch-processing everything.
+3. **Use LazyGraphRAG patterns**: Skip expensive pre-computed community summaries. Build them on-demand at query time.
+4. **Evaluate with specific query types**: Measure where GraphRAG improves over your baseline. If most queries are "What is X?", you may not need it.
+
+## Key Trade-offs
+
+### Advantages
+
+- **Global query answering**: Can synthesize answers across entire datasets, not just top-k chunks
+- **Multi-hop reasoning**: Explicit relationship traversal for connected entity questions
+- **Explainability**: Can show exactly which entity paths informed the answer
+- **Deduplication**: Entity resolution means the same concept referenced across documents is unified
+- **Hierarchical context**: Community summaries at different granularities serve different query types
+
+### Disadvantages
+
+- **Indexing cost**: Full Microsoft GraphRAG indexing uses 10-100x more LLM tokens than vector RAG indexing (mitigated by LazyGraphRAG)
+- **Graph quality is everything**: Garbage extraction = garbage graph = garbage retrieval. Entity extraction accuracy directly bounds system quality
+- **Latency**: Graph traversal + LLM summarization adds 2-10x latency over vector retrieval
+- **Complexity**: More moving parts -- graph DB, entity extraction pipeline, community detection, multiple query strategies
+- **Schema design**: Choosing entity types and relationship types requires domain expertise
+- **Maintenance**: Graphs need continuous curation as source documents update
+
+### Anti-Patterns to Avoid
+
+1. **Using GraphRAG when vector RAG suffices**: If 90% of your queries are factoid lookups, GraphRAG is unnecessary overhead
+2. **Over-extracting entities**: Extracting every noun as an entity creates a noisy graph. Constrain to domain-relevant types
+3. **Ignoring entity resolution**: Without deduplication, you get parallel subgraphs for "Microsoft" and "MSFT" that never connect
+4. **Skipping graph quality evaluation**: Always sample and manually inspect extracted triples before building community summaries
+5. **Batch-only indexing**: Design for incremental updates from day one. Re-indexing 1M documents every time is unsustainable
+6. **Neglecting the hybrid approach**: Pure graph retrieval misses semantic nuance. Always combine with vector similarity
+
+### Cost Comparison (approximate, per 1M tokens of source text)
+
+| Step | Vector RAG | Full GraphRAG | LazyGraphRAG |
+|------|-----------|---------------|--------------|
+| Chunking | ~$0 | ~$0 | ~$0 |
+| Embedding | ~$0.10 | ~$0.10 | ~$0.10 |
+| Entity Extraction | N/A | ~$15-50 | ~$15-50 |
+| Community Detection | N/A | ~$0.01 | ~$0.01 |
+| Community Summaries | N/A | ~$10-30 | $0 (deferred) |
+| **Total Indexing** | **~$0.10** | **~$25-80** | **~$15-50** |
+| Per Query | ~$0.01-0.05 | ~$0.05-0.50 | ~$0.02-0.10 |
+
+<CompareTable
+  items={["Vector RAG", "Full GraphRAG", "LazyGraphRAG"]}
+  dimensions={["Chunking", "Embedding", "Entity Extraction", "Community Detection", "Community Summaries", "Total Indexing", "Per Query"]}
+  data={[
+    ["~$0", "~$0", "~$0"],
+    ["~$0.10", "~$0.10", "~$0.10"],
+    ["N/A", "~$15–50", "~$15–50"],
+    ["N/A", "~$0.01", "~$0.01"],
+    ["N/A", "~$10–30", "$0 (deferred to query time)"],
+    ["~$0.10", "~$25–80", "~$15–50"],
+    ["~$0.01–0.05", "~$0.05–0.50", "~$0.02–0.10"]
+  ]}
+/>
+
+## Further Reading
+
+- [From Local to Global: A Graph-Based Approach to Query-Focused Summarization (Original Paper)](https://arxiv.org/html/2404.16130v2) -- The foundational Microsoft GraphRAG paper
+- [Microsoft GraphRAG GitHub Repository](https://github.com/microsoft/graphrag) -- Official implementation with documentation
+- [LazyGraphRAG: Setting a New Standard for Quality and Cost](https://www.microsoft.com/en-us/research/blog/lazygraphrag-setting-a-new-standard-for-quality-and-cost/) -- Cost-efficient GraphRAG variant
+- [DRIFT Search: Combining Global and Local Search](https://www.microsoft.com/en-us/research/blog/introducing-drift-search-combining-global-and-local-search-methods-to-improve-quality-and-efficiency/) -- Hybrid query strategy
+- [Neo4j: Converting Unstructured Text to Knowledge Graphs](https://neo4j.com/blog/developer/unstructured-text-to-knowledge-graph/) -- Practical graph construction guide
+- [LlamaIndex GraphRAG v2 Cookbook](https://docs.llamaindex.ai/en/stable/examples/cookbooks/GraphRAG_v2/) -- Implementation walkthrough
+- [RAG vs. GraphRAG: A Systematic Evaluation](https://arxiv.org/abs/2502.11371) -- Empirical comparison with benchmarks
+- [Weaviate: Exploring RAG and GraphRAG](https://weaviate.io/blog/graph-rag) -- When to use which approach
+
+## Cheatsheet
+
+- **Knowledge Graph**: Entities (nodes) + Relationships (edges) + Properties. Stored as triples: (subject, predicate, object)
+- **GraphRAG**: RAG that uses knowledge graph structure for retrieval instead of (or alongside) vector similarity
+- **Microsoft GraphRAG Pipeline**: Chunk → Extract Entities/Relations → Build Graph → Leiden Communities → Community Summaries → Query (Local/Global/DRIFT)
+- **Local Search**: Entity-centric queries. Vector lookup → graph traversal → text chunks → LLM
+- **Global Search**: Dataset-wide queries. Community summaries → map-reduce → LLM
+- **DRIFT Search**: Hybrid of local and global. Community context → entity drill-down
+- **LazyGraphRAG**: Skips pre-computed community summaries. Indexing cost = vector RAG. On-demand summarization at query time
+- **Leiden Algorithm**: Community detection that partitions graph into hierarchical clusters of densely connected nodes
+- **Property Graph vs RDF**: Property graphs (Neo4j/Cypher) for applications; RDF (SPARQL) for linked data/semantic web
+- **Hybrid Retrieval**: Vector search finds candidate entities → Graph traversal expands context → Rerank → Generate
+- **Entity Extraction Prompt**: Specify entity types + relation types. Ask LLM for structured JSON output per chunk
+- **Key Tools**: Microsoft `graphrag` package, Neo4j + `neo4j-graphrag-python`, LlamaIndex `PropertyGraphIndex`, LangChain `GraphCypherQAChain`
+- **When to use GraphRAG**: Multi-hop reasoning, global summarization, relationship-centric queries, explainable retrieval
+- **When NOT to**: Simple factoid lookup, low-latency requirements, small document sets, limited budget for indexing
+- **Cost rule of thumb**: Full GraphRAG indexing costs 100-800x more than vector RAG. LazyGraphRAG reduces this to 150-500x but defers cost to query time
+- **Quality depends on**: Entity extraction accuracy > Entity resolution > Relationship extraction > Community detection parameters

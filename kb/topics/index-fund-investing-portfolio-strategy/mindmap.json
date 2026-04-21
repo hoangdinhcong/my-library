@@ -1,0 +1,95 @@
+{
+  "nodes": [
+    { "id": "index-fund-investing", "label": "Index Fund Investing", "group": "core" },
+
+    { "id": "compound-interest", "label": "Compound Interest", "group": "core" },
+    { "id": "rule-of-72", "label": "Rule of 72", "group": "core" },
+    { "id": "dollar-cost-averaging", "label": "Dollar-Cost Averaging", "group": "core" },
+    { "id": "expense-ratios", "label": "Expense Ratios", "group": "core" },
+    { "id": "efficient-market-hypothesis", "label": "Efficient Market Hypothesis", "group": "core" },
+    { "id": "survivorship-bias", "label": "Survivorship Bias", "group": "core" },
+    { "id": "diversification", "label": "Diversification", "group": "core" },
+    { "id": "tax-efficiency", "label": "Tax Efficiency", "group": "core" },
+
+    { "id": "three-fund-portfolio", "label": "Three-Fund Portfolio", "group": "strategy" },
+    { "id": "asset-allocation", "label": "Asset Allocation", "group": "strategy" },
+    { "id": "rebalancing", "label": "Rebalancing", "group": "strategy" },
+    { "id": "glide-path", "label": "Glide Path", "group": "strategy" },
+    { "id": "international-diversification", "label": "International Diversification", "group": "strategy" },
+    { "id": "tax-account-waterfall", "label": "Tax Account Waterfall", "group": "strategy" },
+    { "id": "tax-loss-harvesting", "label": "Tax-Loss Harvesting", "group": "strategy" },
+
+    { "id": "vti", "label": "VTI (US Total Market)", "group": "output" },
+    { "id": "vxus", "label": "VXUS (Intl Market)", "group": "output" },
+    { "id": "bnd", "label": "BND (US Total Bond)", "group": "output" },
+    { "id": "sp500-voo", "label": "S&P 500 (VOO)", "group": "output" },
+    { "id": "target-date-funds", "label": "Target-Date Funds", "group": "output" },
+    { "id": "fidelity-zero-funds", "label": "Fidelity Zero Funds", "group": "output" },
+
+    { "id": "401k", "label": "401(k)", "group": "input" },
+    { "id": "roth-ira", "label": "Roth IRA", "group": "input" },
+    { "id": "hsa", "label": "HSA (Triple Tax)", "group": "input" },
+    { "id": "taxable-brokerage", "label": "Taxable Brokerage", "group": "input" },
+    { "id": "emergency-fund", "label": "Emergency Fund", "group": "input" },
+
+    { "id": "fire-movement", "label": "FIRE Movement", "group": "concept" },
+    { "id": "four-percent-rule", "label": "4% Safe Withdrawal Rule", "group": "concept" },
+    { "id": "fire-number", "label": "FIRE Number", "group": "concept" },
+    { "id": "coast-fire", "label": "Coast FIRE", "group": "concept" },
+    { "id": "savings-rate", "label": "Savings Rate", "group": "concept" },
+
+    { "id": "panic-selling", "label": "Panic Selling", "group": "pitfall" },
+    { "id": "performance-chasing", "label": "Performance Chasing", "group": "pitfall" },
+    { "id": "market-timing", "label": "Market Timing", "group": "pitfall" },
+    { "id": "high-fees", "label": "High Fees", "group": "pitfall" }
+  ],
+  "edges": [
+    { "source": "index-fund-investing", "target": "compound-interest" },
+    { "source": "index-fund-investing", "target": "dollar-cost-averaging" },
+    { "source": "index-fund-investing", "target": "expense-ratios" },
+    { "source": "index-fund-investing", "target": "diversification" },
+    { "source": "index-fund-investing", "target": "three-fund-portfolio" },
+    { "source": "index-fund-investing", "target": "efficient-market-hypothesis" },
+    { "source": "index-fund-investing", "target": "fire-movement" },
+
+    { "source": "compound-interest", "target": "rule-of-72" },
+    { "source": "compound-interest", "target": "expense-ratios" },
+    { "source": "efficient-market-hypothesis", "target": "survivorship-bias" },
+    { "source": "survivorship-bias", "target": "performance-chasing" },
+    { "source": "dollar-cost-averaging", "target": "market-timing" },
+    { "source": "expense-ratios", "target": "high-fees" },
+    { "source": "diversification", "target": "international-diversification" },
+    { "source": "tax-efficiency", "target": "tax-loss-harvesting" },
+
+    { "source": "three-fund-portfolio", "target": "vti" },
+    { "source": "three-fund-portfolio", "target": "vxus" },
+    { "source": "three-fund-portfolio", "target": "bnd" },
+    { "source": "three-fund-portfolio", "target": "asset-allocation" },
+    { "source": "asset-allocation", "target": "rebalancing" },
+    { "source": "asset-allocation", "target": "glide-path" },
+    { "source": "glide-path", "target": "target-date-funds" },
+    { "source": "international-diversification", "target": "vxus" },
+    { "source": "tax-account-waterfall", "target": "401k" },
+    { "source": "tax-account-waterfall", "target": "hsa" },
+    { "source": "tax-account-waterfall", "target": "roth-ira" },
+    { "source": "tax-account-waterfall", "target": "taxable-brokerage" },
+    { "source": "tax-loss-harvesting", "target": "taxable-brokerage" },
+
+    { "source": "sp500-voo", "target": "vti" },
+    { "source": "fidelity-zero-funds", "target": "vti" },
+
+    { "source": "emergency-fund", "target": "tax-account-waterfall" },
+    { "source": "hsa", "target": "roth-ira" },
+
+    { "source": "fire-movement", "target": "four-percent-rule" },
+    { "source": "fire-movement", "target": "fire-number" },
+    { "source": "fire-movement", "target": "savings-rate" },
+    { "source": "four-percent-rule", "target": "fire-number" },
+    { "source": "coast-fire", "target": "compound-interest" },
+    { "source": "fire-movement", "target": "coast-fire" },
+    { "source": "savings-rate", "target": "compound-interest" },
+
+    { "source": "panic-selling", "target": "market-timing" },
+    { "source": "performance-chasing", "target": "high-fees" }
+  ]
+}

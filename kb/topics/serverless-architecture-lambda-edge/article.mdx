@@ -1,0 +1,407 @@
+---
+title: "Serverless Architecture — Lambda, Edge Functions & Beyond"
+domain: "devops"
+tags: [serverless, aws-lambda, cloudflare-workers, edge-functions, step-functions, cold-start, event-driven, faas]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://aws.amazon.com/blogs/compute/understanding-and-remediating-cold-starts-an-aws-lambda-perspective/"
+  - "https://prabhatgiri.com/blogs/lambdaedge-vs-cloudflare-workers-vs-vercel-edge-latency-limits-and-cost-in-2025/"
+  - "https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/event-driven-architectures.html"
+  - "https://sedai.io/blog/comparing-aws-lambda-eks-ecs-ecs-factors-in-system-design-and-cost-management"
+  - "https://aws.amazon.com/blogs/aws-cloud-financial-management/a-finops-guide-to-comparing-containers-and-serverless-functions-for-compute/"
+  - "https://www.thoughtworks.com/insights/blog/mitigating-serverless-lock-fears"
+  - "https://aws.amazon.com/step-functions/"
+connections:
+  - "docker-containerization"
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "event-driven-architecture-message-queues"
+  - "terraform-infrastructure-as-code"
+  - "observability-sre-practices"
+  - "api-design-developer-experience"
+status: "draft"
+---
+
+## Overview
+
+Serverless architecture is a cloud execution model where the provider dynamically manages the allocation and provisioning of servers. Despite the name, servers still exist — you just never provision, scale, or maintain them. Your unit of deployment is a **function** (FaaS) or an **event handler**, and you pay only for actual compute time consumed. AWS Lambda pioneered this model in 2014, and the landscape has since expanded to include edge computing platforms like Cloudflare Workers and Vercel Edge Functions that push execution to 300+ global PoPs for sub-50ms latency.
+
+For engineers already comfortable with Docker and Kubernetes, serverless represents a different trade-off axis: you give up control over the runtime environment and execution duration in exchange for zero operational overhead and automatic scaling from zero to thousands of concurrent executions. The key question is never "serverless or containers?" but rather "which workloads benefit from which model?" — and increasingly, the answer is a hybrid architecture that uses both.
+
+The serverless ecosystem in 2025-2026 has matured significantly. Cold starts — once the deal-breaker — are now manageable through SnapStart, provisioned concurrency, and V8 isolate-based platforms that eliminate them entirely. Step Functions handle complex orchestration. EventBridge enables sophisticated event routing. The real challenge has shifted from "can serverless handle this?" to "what is the total cost of ownership and how do I avoid vendor lock-in?"
+
+## Core Concepts
+
+### Functions as a Service (FaaS)
+
+The fundamental unit of serverless is the **function**: a stateless, event-triggered piece of code with a defined entry point. Key characteristics:
+
+- **Event-driven invocation** — triggered by HTTP requests, queue messages, file uploads, cron schedules, database changes
+- **Stateless execution** — no guaranteed persistence between invocations (use external state stores)
+- **Automatic scaling** — from zero to thousands of concurrent instances, managed by the platform
+- **Pay-per-use billing** — charged per invocation + duration (GB-seconds), not for idle time
+
+<WhyPrompt
+  question="Why is statelessness a core requirement for FaaS, not just a recommendation?"
+  answer="FaaS platforms can route any invocation to any execution environment — even in a different region or a fresh VM. If functions stored state in-memory, two consecutive requests could hit different environments and see different state. External state stores (DynamoDB, Redis) decouple state from execution so the platform can scale freely and survive environment recycling."
+/>
+
+<Diagram
+  title="Lambda Invocation Flow"
+  steps={[
+    "Event trigger (HTTP, SQS, S3, EventBridge)",
+    "Platform routes to available execution environment",
+    "Cold start: provision microVM + init runtime (first time only)",
+    "Handler function executes with event payload",
+    "Environment frozen — reused for subsequent warm starts",
+    "Result returned to caller"
+  ]}
+/>
+
+### The Three Serverless Platforms Compared
+
+<CompareTable
+  items={["AWS Lambda", "Cloudflare Workers", "Vercel Edge Functions"]}
+  dimensions={["Runtime", "Cold start", "Max memory", "Max duration", "Locations", "P50 latency", "Cost (10M req/mo)", "Ecosystem"]}
+  data={[
+    ["Container-based (any runtime)", "V8 isolates (JS/Wasm)", "V8 isolates (JS/TS)"],
+    ["100ms–2s+ (runtime dependent)", "~0ms (no cold starts)", "<50ms"],
+    ["10,240 MB", "128 MB", "128 MB"],
+    ["15 minutes", "30s (paid)", "15s"],
+    ["30+ AWS regions", "300+ edge PoPs", "30+ edge PoPs"],
+    ["50–200ms", "10–30ms globally", "20–50ms"],
+    ["~$17", "~$5", "~$20"],
+    ["200+ AWS service integrations", "R2, KV, D1, Durable Objects", "Tied to Next.js/SvelteKit"]
+  ]}
+/>
+
+**AWS Lambda** is the right choice when you need deep AWS integration, long-running tasks, large memory, or languages beyond JS. **Cloudflare Workers** win on latency and cost for request-response workloads. **Vercel Edge Functions** are optimal when deploying Next.js/SvelteKit and want zero-config serverless.
+
+### Cold Starts — The Physics
+
+A cold start happens when the platform must initialize a new execution environment:
+
+```
+Cold start phases:
+1. Provision compute resources (VM/microVM)
+2. Download and extract deployment package
+3. Initialize runtime (JVM, Node.js, Python interpreter)
+4. Execute initialization code (imports, connections, SDK setup)
+5. Run handler function ← "warm" execution starts here
+```
+
+**2025-2026 benchmarks by runtime:**
+- Rust/Go: &lt;100ms cold start
+- Node.js: 150-300ms
+- Python: 200-500ms
+- Python + SnapStart: &lt;200ms
+- Java: 1-5s (without optimization)
+- Java + SnapStart: 200-500ms
+- Java + GraalVM Native Image: &lt;100ms
+
+**Key insight**: Arm64 (Graviton) consistently shows 13-24% faster cold start initialization across all runtimes, plus ~20% cost savings.
+
+<Quiz question="Your Java Lambda has 3s cold starts causing SLA breaches on initial user requests. Your team cannot change the runtime. What is the MOST cost-effective first step?">
+  <Option>Switch to Cloudflare Workers to eliminate cold starts entirely</Option>
+  <Option correct>Enable SnapStart — it restores from a pre-initialized snapshot and delivers 4–10x cold start improvement with minimal code changes</Option>
+  <Option>Add Provisioned Concurrency to all functions</Option>
+  <Option>Migrate to containers on ECS Fargate where cold starts do not apply</Option>
+</Quiz>
+
+### Cold Start Optimization Strategies
+
+**1. Provisioned Concurrency** — Pre-warms N execution environments. Eliminates cold starts but costs ~$44/month per instance (1GB memory). Use for latency-critical paths only.
+
+**2. SnapStart** — AWS snapshots the initialized execution environment and restores from snapshot instead of re-initializing. Now supports Java, Python, and .NET. Delivers 4-10x improvement with minimal code changes.
+
+**3. Architectural mitigation:**
+- Keep deployment packages small (tree-shake, lazy-load dependencies)
+- Use lightweight runtimes (Node.js, Python, Rust over Java)
+- Avoid VPC attachment unless necessary (adds ~1s, though improved with Hyperplane ENIs)
+- Fan-out pattern: lightweight orchestrator triggers warm worker functions
+- Move initialization code outside the handler (runs once per container lifecycle)
+
+**4. Use edge platforms** — Cloudflare Workers and similar V8-isolate platforms have zero cold starts by design (isolates share a single process, no VM boot needed).
+
+### Event-Driven Architecture Patterns
+
+Serverless shines in event-driven architectures where services communicate asynchronously:
+
+**Pattern 1: API Backend (Synchronous)**
+```
+Client → API Gateway → Lambda → DynamoDB
+                              → S3
+                              → External API
+```
+Best for: CRUD APIs, webhooks, BFF (Backend for Frontend). Watch for: cold starts on first request, 29s API Gateway timeout.
+
+**Pattern 2: Event Processing (Asynchronous)**
+```
+S3 Upload → EventBridge → Lambda (transform) → DynamoDB
+                        → Lambda (thumbnail) → S3
+                        → SNS (notify)
+```
+Best for: file processing, notifications, audit trails. The fan-out pattern lets producers and consumers evolve independently.
+
+**Pattern 3: Data Pipeline (Streaming)**
+```
+Kinesis/SQS → Lambda (batch processor) → Redshift/S3
+```
+Best for: clickstream analytics, IoT telemetry, log processing. Lambda processes batches of records, with built-in retry and DLQ support.
+
+**Pattern 4: Workflow Orchestration**
+```
+Step Functions state machine:
+  → Validate input
+  → Process payment (Lambda)
+  → Wait for approval (callback)
+  → Ship order (Lambda)
+  → Send notification (SNS direct)
+```
+Best for: multi-step processes, saga patterns, human-in-the-loop workflows. Step Functions support up to 1-year execution, parallel branches, error handling, and retries.
+
+### AWS Step Functions Deep Dive
+
+Step Functions solve the "Lambda as orchestrator" anti-pattern by providing a state machine that coordinates AWS services:
+
+- **Standard Workflows**: up to 1 year, exactly-once execution, audit history — for order processing, ETL pipelines
+- **Express Workflows**: up to 5 minutes, at-least-once, high throughput (100K+ per second) — for streaming data, IoT
+- **Distributed Map**: process millions of items in parallel (S3 objects, DynamoDB items) — replaces custom fan-out code
+- **Direct integrations**: 220+ AWS services without Lambda glue code (DynamoDB PutItem, SQS SendMessage, Bedrock InvokeModel)
+- **HTTPS Endpoints** (2025): call external APIs (Stripe, Twilio) directly from state machine definition
+
+```json
+{
+  "Type": "Task",
+  "Resource": "arn:aws:states:::dynamodb:putItem",
+  "Parameters": {
+    "TableName": "Orders",
+    "Item": {
+      "orderId": {"S.$": "$.orderId"},
+      "status": {"S": "CONFIRMED"}
+    }
+  }
+}
+```
+
+## How It Works
+
+### Lambda Execution Model
+
+When AWS Lambda receives an invocation:
+
+1. **Routing**: The Lambda service routes the request to an available execution environment
+2. **Init (cold start only)**: A Firecracker microVM boots, runtime initializes, your init code runs
+3. **Invoke**: The handler function executes with the event payload
+4. **Freeze**: After execution, the environment is frozen (not destroyed) and can be reused
+5. **Thaw (warm start)**: Next invocation reuses the frozen environment — skips steps 1-2
+
+**Concurrency model**: Each concurrent request needs its own execution environment. If you get 100 simultaneous requests, Lambda spins up 100 environments (subject to account concurrency limits, default 1000).
+
+**INIT billing** (since August 2025): AWS now charges for the initialization phase, meaning cold starts have a direct cost impact. A Java function with 2s cold starts at 1M monthly invocations adds $400-600/month in INIT costs alone.
+
+### Edge Computing Model (V8 Isolates)
+
+Cloudflare Workers use a fundamentally different approach:
+
+```
+Traditional (Lambda):     One microVM per function instance
+Edge (Workers):           Many isolates share one process
+
+Process ─┬─ Isolate A (your function)
+          ├─ Isolate B (another function)
+          ├─ Isolate C (yet another)
+          └─ ... hundreds of isolates
+```
+
+V8 isolates provide memory isolation without the overhead of a full VM or container. Trade-offs:
+- **Pro**: No cold starts, 300+ locations, ~10ms P50 latency
+- **Con**: No native code, limited to JS/Wasm, 128MB memory, no filesystem access, limited execution time
+
+### Serverless State Management
+
+Since functions are stateless, you need external state stores:
+
+| Pattern | Service | Use Case |
+|---------|---------|----------|
+| Key-Value | DynamoDB, Cloudflare KV | Session data, config, cache |
+| Durable Objects | Cloudflare Durable Objects | Coordination, real-time state |
+| Queue | SQS, Cloudflare Queues | Async work distribution |
+| Event Bus | EventBridge | Event routing, fan-out |
+| File Store | S3, R2 | Large objects, artifacts |
+| Cache | ElastiCache, Workers KV | Frequently-read data |
+
+## Practical Applications
+
+### When Serverless is the Right Choice
+
+**Strong fit:**
+- Bursty or unpredictable traffic (0 to 10K requests in seconds)
+- Event-driven processing (file uploads, webhooks, notifications)
+- Scheduled tasks (cron jobs, cleanup, reports)
+- API backends with variable load
+- Prototyping and MVPs (zero infrastructure setup)
+- Glue code connecting managed services
+
+**Weak fit:**
+- Steady high-throughput workloads (containers are cheaper)
+- Long-running processes >15 minutes
+- GPU-intensive workloads (ML inference at scale)
+- Applications requiring persistent connections (WebSockets — though some platforms now support this)
+- Workloads needing >10GB memory
+
+### Real-World Decision Framework
+
+Use this 4-dimension evaluation:
+
+```
+Dimension 1: Traffic Pattern
+├── Spiky/unpredictable → Serverless (auto-scales, pay per use)
+├── Steady/predictable  → Containers (reserved capacity cheaper)
+└── Mixed               → Hybrid (serverless for spikes, containers for baseline)
+
+Dimension 2: Execution Profile
+├── <1 second, stateless → Serverless or Edge
+├── 1-15 minutes        → Lambda with caution
+├── >15 minutes         → Containers or Step Functions
+└── Needs GPU           → Containers
+
+Dimension 3: Latency Requirements
+├── <50ms P99 globally  → Edge Functions (Cloudflare Workers)
+├── <200ms P99 regional → Lambda with provisioned concurrency
+└── Best-effort         → Standard Lambda
+
+Dimension 4: Team & Ops
+├── Small team, no SRE  → Serverless (less ops burden)
+├── Mature platform team → Either (based on workload fit)
+└── Compliance-heavy     → Evaluate vendor controls carefully
+```
+
+### Hybrid Architecture Example
+
+A typical production system mixing serverless and containers:
+
+```
+                    ┌─── CloudFront + Lambda@Edge (auth, routing)
+                    │
+Internet ──── ALB ──┼─── ECS Fargate (core API, steady traffic)
+                    │
+                    └─── API Gateway + Lambda (webhooks, async tasks)
+                              │
+                              ├── EventBridge → Lambda (event processing)
+                              ├── SQS → Lambda (background jobs)
+                              └── Step Functions (order workflow)
+```
+
+The core API runs on ECS Fargate with reserved capacity for cost efficiency. Spiky workloads (webhooks, event processing) use Lambda. Auth and routing happen at the edge.
+
+## Key Trade-offs
+
+<WhyPrompt
+  question="When should you choose containers over serverless even if the traffic is bursty?"
+  answer="Three scenarios override bursty traffic as the deciding factor: (1) GPU workloads — Lambda has no GPU support; (2) execution time >15 minutes — Lambda's hard limit forces container use or Step Functions decomposition; (3) persistent connection requirements like WebSocket servers or long-polling — ephemeral functions cannot hold connections between invocations. Always evaluate execution profile and resource requirements before traffic pattern."
+/>
+
+### Cost Modeling: Serverless vs Containers
+
+**Lambda cost formula:**
+```
+Monthly cost = (invocations × $0.20/1M) + (GB-seconds × $0.0000166667)
+             + INIT costs (cold starts) + Provisioned Concurrency (if used)
+```
+
+**Cost crossover point**: Lambda is cheaper when utilization is below ~20-30%. Above that, containers (especially with reserved instances or Savings Plans) win on raw compute cost.
+
+**Example comparison at 100M requests/month, 200ms avg duration, 512MB:**
+- Lambda: ~$367/month (compute) + $20 (requests) = ~$387
+- Fargate (2 vCPU, 4GB, always-on): ~$140/month
+- EC2 Reserved (t3.medium): ~$30/month
+
+But factor in hidden costs:
+- Containers: ALB ($18/mo + data), NAT Gateway, CloudWatch Logs, ECS/EKS management overhead, on-call burden
+- Lambda: No hidden infra costs, but vendor lock-in cost, INIT billing, potential provisioned concurrency costs
+
+**Rule of thumb**: If your function runs >50% of the time, you're probably paying more than containers. If it runs &lt;10% of the time, serverless is dramatically cheaper.
+
+### Vendor Lock-in
+
+Serverless has deeper lock-in than containers because you depend on:
+1. **Function runtime API** (Lambda handler signature, context object)
+2. **Event source integrations** (API Gateway, EventBridge, S3 triggers)
+3. **State services** (DynamoDB, SQS, Step Functions)
+4. **IAM and security model**
+
+**Mitigation strategies:**
+- Use hexagonal architecture: business logic in pure modules, platform-specific code in adapters
+- Choose portable languages/runtimes supported across providers
+- Use Terraform/Pulumi for infrastructure (easier to re-target)
+- Prefer open standards (HTTP APIs over custom event formats)
+- Consider Cloudflare R2 over S3 for zero-egress storage
+- Accept "soft lock-in" for managed services that dramatically reduce ops burden — the migration cost may never exceed the operational savings
+
+### Observability Challenges
+
+Serverless observability is harder than containers because:
+- Functions are ephemeral — no SSH, no long-lived logs
+- Distributed traces span many functions and services
+- Cold starts create latency variance that obscures real performance
+- Costs are per-invocation, requiring function-level cost attribution
+
+**Essential tooling**: AWS X-Ray / CloudWatch Embedded Metrics, Datadog Serverless, Lumigo, or OTEL-based solutions. Always instrument: duration, cold start frequency, error rate, concurrency utilization, and cost per function.
+
+## Further Reading
+
+- [AWS Lambda Operator Guide](https://docs.aws.amazon.com/lambda/latest/operatorguide/) — Official deep dive on Lambda internals and optimization
+- [Serverless Land](https://serverlessland.com/) — AWS patterns library with architecture examples
+- [Cloudflare Workers Documentation](https://developers.cloudflare.com/workers/) — Edge computing platform docs
+- [AWS Well-Architected Serverless Lens](https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/) — Architecture best practices
+- [Serverless Framework](https://www.serverless.com/) — Multi-cloud deployment framework
+- [AWS Step Functions Developer Guide](https://docs.aws.amazon.com/step-functions/latest/dg/) — Workflow orchestration
+- [FinOps Guide: Containers vs Serverless](https://aws.amazon.com/blogs/aws-cloud-financial-management/a-finops-guide-to-comparing-containers-and-serverless-functions-for-compute/) — Cost comparison methodology
+
+## Cheatsheet
+
+**Lambda Limits (2025):**
+- Memory: 128 MB – 10,240 MB
+- Duration: max 15 minutes
+- Package size: 50 MB (zipped), 250 MB (unzipped), 10 GB (container image)
+- Concurrency: 1,000 default (adjustable)
+- Payload: 6 MB (sync), 256 KB (async)
+
+**Cold Start Optimization Priority:**
+1. Use lightweight runtimes (Rust &lt; Go &lt; Node.js &lt; Python &lt;&lt; Java)
+2. Minimize package size (tree-shake, layers for shared deps)
+3. Move init code outside handler
+4. Use Arm64/Graviton (13-24% faster init)
+5. Enable SnapStart (Java, Python, .NET)
+6. Provisioned Concurrency for latency-critical paths only
+
+**When to Use What:**
+- Bursty + stateless + short → Lambda
+- Latency-critical + global → Cloudflare Workers
+- Steady + long-running + stateful → ECS/EKS
+- Multi-step workflow → Step Functions
+- Frontend API → Vercel Edge Functions
+- Mixed traffic → Hybrid architecture
+
+**Cost Decision:**
+- Utilization &lt;20% → Serverless wins
+- Utilization 20-50% → Compare carefully (include ops costs)
+- Utilization >50% → Containers likely cheaper
+- INIT billing matters: budget for cold start costs in Java/.NET
+
+**Event Source Patterns:**
+- HTTP → API Gateway + Lambda
+- File upload → S3 event → Lambda
+- Queue → SQS → Lambda (batch processing)
+- Schedule → EventBridge rule → Lambda
+- Stream → Kinesis/DynamoDB Streams → Lambda
+- Cross-service → EventBridge → fan-out to multiple Lambdas
+
+**Vendor Lock-in Mitigation:**
+- Hexagonal architecture (ports & adapters)
+- Business logic in pure modules, platform code in thin adapters
+- Terraform/Pulumi for IaC (re-targetable)
+- Portable runtimes (Node.js, Python work everywhere)
+- Accept strategic lock-in where operational savings justify it

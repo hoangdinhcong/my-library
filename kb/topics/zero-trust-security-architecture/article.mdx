@@ -1,0 +1,429 @@
+---
+title: "Zero Trust Security Architecture"
+domain: "devops"
+tags: [zero-trust, security, beyondcorp, spiffe, opa, microsegmentation, identity-based-access, cloud-security]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://csrc.nist.gov/pubs/sp/800/207/final"
+  - "https://www.cisa.gov/zero-trust-maturity-model"
+  - "https://cloud.google.com/beyondcorp"
+  - "https://spiffe.io/"
+  - "https://www.openpolicyagent.org/"
+  - "https://platformengineering.org/blog/zero-trust-architecture-for-platform-engineers-securing-modern-developer-platforms"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "observability-sre-practices"
+  - "gitops-argocd-flux"
+  - "platform-engineering-internal-developer-platforms"
+status: "draft"
+---
+
+## Overview
+
+Zero Trust Security Architecture is a security model that eliminates implicit trust from network architecture. Instead of the traditional "castle and moat" approach — where anything inside the corporate perimeter is trusted — zero trust operates on the principle of **"never trust, always verify."** Every request, whether from inside or outside the network, must be authenticated, authorized, and continuously validated before access is granted. The model was formalized by NIST SP 800-207 and popularized by Google's BeyondCorp initiative after the 2009 Operation Aurora attacks.
+
+For engineers working with Kubernetes, service meshes, and CI/CD pipelines, zero trust is not an abstract security philosophy — it is a concrete set of architectural patterns that govern how services authenticate to each other, how network policies are enforced, and how access decisions are made at runtime. The shift from perimeter-based security to identity-based security directly impacts how you design infrastructure, deploy workloads, and manage secrets.
+
+The urgency is real: by 2026, Gartner predicted that 10% of large enterprises would have a fully mature zero trust program (up from less than 1% in 2023). For cloud-native environments where workloads are ephemeral, IPs are meaningless, and the attack surface spans multiple clouds, zero trust is becoming the baseline expectation rather than an aspirational goal.
+
+<WhyPrompt
+  question="Why does network location fail as a security boundary in cloud-native systems?"
+  answer="Cloud-native workloads are ephemeral — pods restart with new IPs, services scale horizontally, and workloads span multiple clouds and regions. An IP address is no longer a reliable identity. Furthermore, after a breach, attackers inside the perimeter can move laterally unchecked. Zero trust treats identity (not location) as the security boundary, so every request is verified regardless of where it originates."
+/>
+
+## Core Concepts
+
+### The Three Pillars of Zero Trust
+
+1. **Verify Explicitly** — Authenticate and authorize every request based on all available data points: user identity, device health, location, service identity, workload classification, and data sensitivity. Never rely on network location as a proxy for trust.
+
+2. **Least Privilege Access** — Grant the minimum permissions necessary, for the shortest duration possible. Use just-in-time (JIT) and just-enough-access (JEA) policies. A production database grants read-only by default and temporarily escalates to write permissions only for migrations.
+
+3. **Assume Breach** — Design systems as if an attacker is already inside your network. Minimize blast radius through microsegmentation, end-to-end encryption, and continuous monitoring. Verify every lateral movement.
+
+### NIST SP 800-207 Architecture Components
+
+NIST defines three logical components that form the control plane for zero trust:
+
+- **Policy Engine (PE)** — The brain. Makes access decisions based on enterprise policy, threat intelligence, and context. Decides whether to grant, deny, or revoke access.
+- **Policy Administrator (PA)** — Executes the PE's decisions. Generates session-specific credentials or tokens, configures the enforcement point.
+- **Policy Enforcement Point (PEP)** — The gate. Sits in the data path, enabling or terminating connections based on PA instructions. In Kubernetes, this maps to service mesh sidecars, network policies, or API gateways.
+
+### CISA Zero Trust Maturity Model — Five Pillars
+
+CISA's maturity model breaks zero trust into five pillars, each progressing from Traditional to Optimal:
+
+<CompareTable
+  items={["Identity", "Devices", "Networks", "Applications", "Data"]}
+  dimensions={["What It Covers", "Cloud-Native Mapping"]}
+  data={[
+    ["User and service authentication, MFA, SSO", "OIDC, SPIFFE/SPIRE, Workload Identity"],
+    ["Device inventory, health checks, compliance", "Node attestation, device trust scoring"],
+    ["Microsegmentation, encrypted traffic", "NetworkPolicy, service mesh mTLS"],
+    ["Secure access to apps, API security", "OPA Gatekeeper, admission controllers"],
+    ["Classification, encryption, DLP", "Encryption at rest/in transit, RBAC on data stores"]
+  ]}
+/>
+
+Cross-cutting: **Visibility & Analytics** (logging, SIEM), **Automation & Orchestration** (policy-as-code, auto-remediation).
+
+## How It Works
+
+### BeyondCorp: The Origin Story
+
+Google developed BeyondCorp starting in 2011 as a response to Operation Aurora. The key insight: **the network perimeter is not a security boundary**. BeyondCorp's architecture:
+
+1. **No VPN required** — Employees access internal apps from any network. The network you connect from does not determine what you can access.
+2. **Device Trust** — Every device has a certificate from a device inventory. A Trust Inferrer continuously evaluates device posture (OS patch level, disk encryption, endpoint protection).
+3. **Access Proxy** — All requests flow through an access proxy that checks both user identity (SSO) and device trust before routing to the application.
+4. **Context-Aware Access** — Access decisions combine: Who are you? What device? What's the device health? What resource? What time/location?
+
+<Diagram
+  title="BeyondCorp Access Flow"
+  steps={[
+    "User + Device initiates request",
+    "Access Proxy receives request",
+    "Identity Check: SSO authentication verified",
+    "Device Trust: Trust Inferrer evaluates device posture",
+    "Access Control Engine applies policy decision",
+    "Request routed to Application (or denied)"
+  ]}
+/>
+
+### SPIFFE/SPIRE: Workload Identity for Cloud-Native
+
+In Kubernetes, pods are ephemeral — IPs change constantly, and traditional identity mechanisms (IP allowlists, static API keys) break down. SPIFFE and SPIRE solve this.
+
+**SPIFFE** (Secure Production Identity Framework For Everyone) is a CNCF graduated standard that defines:
+
+- **SPIFFE ID** — A URI that uniquely identifies a workload: `spiffe://trust-domain/path` (e.g., `spiffe://prod.mycompany.com/payment-service`)
+- **SVID** (SPIFFE Verifiable Identity Document) — A short-lived X.509 certificate containing the SPIFFE ID. Typically valid for minutes to hours, automatically rotated.
+
+**SPIRE** (SPIFFE Runtime Environment) is the reference implementation:
+
+```
+                    SPIRE Server
+                    (signs SVIDs, manages registration)
+                         |
+            +-----------+-----------+
+            |                       |
+       SPIRE Agent            SPIRE Agent
+       (Node 1)               (Node 2)
+            |                       |
+     +------+------+          +-----+-----+
+     |      |      |          |     |     |
+   Pod A  Pod B  Pod C      Pod D  Pod E  Pod F
+```
+
+**How attestation works:**
+
+1. **Node Attestation** — The SPIRE Agent on each node proves its identity to the SPIRE Server using platform-specific signals (Kubernetes service account token, AWS instance identity document, GCP metadata).
+2. **Workload Attestation** — When a pod requests an identity, the local SPIRE Agent inspects the pod's properties (namespace, service account, labels, container image hash) against registered entries.
+3. **SVID Issuance** — If attestation passes, the agent fetches a short-lived SVID from the server. The workload uses this for mTLS with other services.
+4. **Automatic Rotation** — SVIDs are renewed before expiration. No manual certificate management.
+
+**Key benefit: Zero static secrets.** No passwords, API keys, or long-lived certificates stored in environment variables or Kubernetes Secrets. The workload runtime itself is the source of identity.
+
+**Trust Domains and Federation:**
+
+- `spiffe://prod.mycompany.com` and `spiffe://dev.mycompany.com` are separate trust domains — workloads cannot cross-authenticate by default.
+- SPIFFE Federation enables explicit trust relationships between domains when cross-environment calls are needed.
+
+### Microsegmentation with Network Policies
+
+Microsegmentation enforces fine-grained network boundaries between individual workloads rather than broad network segments.
+
+**Kubernetes NetworkPolicy example — default deny all ingress:**
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: production
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+```
+
+**Allow only specific service-to-service communication:**
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-payment-to-database
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: payment-service
+      ports:
+        - port: 5432
+```
+
+**Service mesh integration (Istio/Linkerd):**
+
+Service meshes add L7 (application-layer) policies on top of L3/L4 network policies:
+
+- **mTLS everywhere** — Sidecar proxies handle mTLS automatically between services.
+- **Authorization policies** — Define which services can call which endpoints (not just which ports).
+- **Traffic observation** — Full visibility into service-to-service communication patterns.
+
+```yaml
+# Istio AuthorizationPolicy
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: payment-api-access
+  namespace: production
+spec:
+  selector:
+    matchLabels:
+      app: payment-service
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/production/sa/order-service"]
+      to:
+        - operation:
+            methods: ["POST"]
+            paths: ["/api/v1/charges"]
+```
+
+### OPA (Open Policy Agent) as Policy Engine
+
+OPA is a general-purpose policy engine that decouples policy decisions from application code. In zero trust, OPA serves as the Policy Engine from the NIST model.
+
+<WhyPrompt
+  question="Why separate policy decisions from application code using OPA?"
+  answer="Embedding authorization logic inside application code creates several problems: policies are scattered across services, changing a rule requires redeployment, and there is no single place to audit what policies exist. OPA centralizes policy as code — Rego policies are versioned, tested, and deployed independently of the services they govern. This also enables uniform policy across heterogeneous services (Go, Python, Java) since OPA evaluates via a standard JSON/HTTP interface."
+/>
+
+**How OPA fits:**
+
+```
+Request --> PEP (Envoy/Gateway) --> OPA (Policy Engine) --> Allow/Deny
+                                        |
+                                   Rego Policies
+                                   + External Data (LDAP, device inventory, threat feeds)
+```
+
+**OPA Gatekeeper for Kubernetes admission control:**
+
+```yaml
+# Constraint: No containers running as root
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sDisallowedCapabilities
+metadata:
+  name: no-privileged-containers
+spec:
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+  parameters:
+    disallowedCapabilities: ["ALL"]
+```
+
+**Rego policy example — RBAC with context:**
+
+```rego
+package authz
+
+default allow = false
+
+allow {
+    input.method == "GET"
+    input.path == ["api", "v1", "orders"]
+    token.payload.role == "viewer"
+    token.payload.department == "finance"
+}
+
+allow {
+    input.method == "POST"
+    input.path == ["api", "v1", "orders"]
+    token.payload.role == "admin"
+    time.now_ns() < token.payload.exp * 1e9
+}
+
+token := {"payload": payload} {
+    [_, payload, _] := io.jwt.decode(input.token)
+}
+```
+
+## Practical Applications
+
+### Implementation Phases for Cloud-Native Environments
+
+**Phase 1: Discover and Baseline (Weeks 1-4)**
+- Audit all service-to-service communication patterns
+- Map identity systems (which services use what credentials)
+- Deploy network monitoring to understand traffic flows
+- Inventory all secrets (API keys, certificates, passwords)
+
+**Phase 2: Identity Foundation (Weeks 5-8)**
+- Deploy SPIRE with non-critical services first
+- Migrate from IP-based to certificate-based service identity
+- Implement workload identity for cloud provider APIs (GKE Workload Identity, EKS IRSA)
+- Enable mTLS via service mesh in permissive mode (observe, don't enforce)
+
+**Phase 3: Policy Enforcement (Weeks 9-12)**
+- Deploy OPA Gatekeeper in audit mode
+- Write NetworkPolicies starting with default-deny
+- Define authorization policies with security champions
+- Switch service mesh mTLS from permissive to strict
+
+**Phase 4: Continuous Hardening (Ongoing)**
+- Tighten policies based on observed patterns
+- Add device trust for human users (managed device requirements)
+- Integrate policy checks into CI/CD pipelines
+- Automate remediation for policy violations
+
+### Zero Trust in CI/CD Pipelines
+
+Apply zero trust to your deployment pipeline itself:
+
+- **Signed commits** — Verify developer identity at code commit
+- **Signed images** — Use Sigstore/cosign to sign container images; admission controllers reject unsigned images
+- **Ephemeral credentials** — CI runners use OIDC federation (GitHub Actions OIDC, GitLab CI) instead of long-lived service account keys
+- **Policy gates** — OPA checks run as pipeline stages before deployment
+- **Supply chain verification** — SLSA framework ensures build provenance
+
+### Real-World Architecture Example
+
+```
+                        Internet
+                           |
+                    [Cloud Load Balancer]
+                           |
+                    [API Gateway / WAF]
+                    (AuthN: JWT validation)
+                           |
+                    [Service Mesh Ingress]
+                    (mTLS termination, AuthZ policy)
+                           |
+            +--------------+--------------+
+            |              |              |
+      [Frontend]    [Order Service]  [User Service]
+      (SPIFFE ID)   (SPIFFE ID)     (SPIFFE ID)
+            |              |              |
+            |         [Payment Svc]  [Auth Provider]
+            |         (SPIFFE ID)    (OIDC/SAML)
+            |              |
+            |         [Database]
+            |         (mTLS + RBAC)
+            |
+      [CDN/Static]
+
+All east-west traffic: mTLS via service mesh
+All access decisions: OPA policies
+All identities: SPIFFE SVIDs (services) + OIDC tokens (humans)
+Network policies: default-deny, explicit allow per service pair
+```
+
+## Key Trade-offs
+
+### Advantages
+
+- **Reduced blast radius** — Compromised service cannot laterally move freely
+- **No single point of failure** — No VPN concentrator as the chokepoint
+- **Cloud-native fit** — Works with ephemeral workloads, multi-cloud, hybrid
+- **Compliance alignment** — Maps directly to NIST, CISA, and regulatory frameworks
+- **Auditability** — Every access decision is logged and attributable
+
+### Challenges
+
+- **Operational complexity** — Significantly more moving parts than perimeter security
+- **Performance overhead** — mTLS, policy evaluation, and token validation add latency (typically 1-5ms per hop)
+- **Initial learning curve** — Teams need to understand SPIFFE, OPA/Rego, NetworkPolicies
+- **Legacy integration** — Not all systems support modern identity protocols; may need SPIFFE-aware proxies
+- **Policy sprawl** — Without discipline, Rego policies and NetworkPolicies become hard to maintain
+
+### When to Use
+
+- Cloud-native microservices architectures
+- Multi-cloud or hybrid environments
+- Environments with regulatory/compliance requirements (SOC2, PCI-DSS, HIPAA)
+- Organizations recovering from or preventing lateral movement attacks
+
+### When It May Be Overkill
+
+- Small monolithic applications with a single trust boundary
+- Internal development environments with no sensitive data
+- Very early-stage startups where velocity trumps security posture (but plan for it)
+
+<Quiz question="A payment microservice pod is compromised by an attacker. In a Zero Trust architecture with default-deny NetworkPolicy and mTLS enforcement, what is the most significant constraint on the attacker's ability to move laterally?">
+  <Option>The attacker cannot exfiltrate data because all traffic is encrypted</Option>
+  <Option correct>The attacker cannot connect to other services because no SVID allows cross-service communication without explicit policy authorization</Option>
+  <Option>The attacker is immediately detected and the pod is automatically terminated</Option>
+  <Option>The attacker cannot reach the database because it is in a separate VPC</Option>
+</Quiz>
+
+## Further Reading
+
+- [NIST SP 800-207: Zero Trust Architecture](https://csrc.nist.gov/pubs/sp/800/207/final) — The foundational standard
+- [CISA Zero Trust Maturity Model v2.0](https://www.cisa.gov/zero-trust-maturity-model) — Maturity assessment framework
+- [Google BeyondCorp Papers](https://cloud.google.com/beyondcorp) — The original implementation that popularized zero trust
+- [SPIFFE.io](https://spiffe.io/) — Official SPIFFE/SPIRE documentation and tutorials
+- [OPA Documentation](https://www.openpolicyagent.org/docs/latest/) — Policy-as-code engine
+- [Zero Trust for Platform Engineers](https://platformengineering.org/blog/zero-trust-architecture-for-platform-engineers-securing-modern-developer-platforms) — Practical guide for platform teams
+- [NIST SP 800-207A](https://csrc.nist.gov/pubs/sp/800/207/a/final) — Zero trust for cloud-native multi-cloud environments
+
+## Cheatsheet
+
+**Core Principle:** Never trust, always verify. Assume breach.
+
+**NIST Control Plane:**
+- Policy Engine (PE) = decides access
+- Policy Administrator (PA) = executes decisions
+- Policy Enforcement Point (PEP) = enforces at data path
+
+**CISA Five Pillars:** Identity, Devices, Networks, Applications, Data
+
+**SPIFFE/SPIRE Quick Reference:**
+- SPIFFE ID format: `spiffe://trust-domain/workload-path`
+- SVID = short-lived X.509 cert with SPIFFE ID embedded
+- SPIRE Server = signs SVIDs; SPIRE Agent = per-node, attests workloads
+- Node attestation: platform-specific (K8s SA token, AWS IID)
+- Workload attestation: namespace, service account, labels, image hash
+
+**Kubernetes Patterns:**
+- `NetworkPolicy` with default-deny + explicit allow per service pair
+- Service mesh mTLS (Istio/Linkerd) for L7 authorization
+- OPA Gatekeeper for admission control (audit mode first, then enforce)
+- Workload Identity (GKE/EKS IRSA) instead of static SA keys
+
+**Implementation Order:**
+1. Discover traffic patterns (observe mode)
+2. Deploy identity foundation (SPIRE, workload identity)
+3. Enforce policies (NetworkPolicy, AuthorizationPolicy, OPA)
+4. Harden continuously (tighten rules, automate remediation)
+
+**OPA/Rego Pattern:**
+```rego
+default allow = false
+allow { <conditions based on identity + context + resource> }
+```
+
+**CI/CD Zero Trust:**
+- Signed commits + signed images (cosign/Sigstore)
+- OIDC federation for CI runners (no long-lived keys)
+- Policy gates before deployment
+- SLSA for build provenance
+
+**Key Metrics:**
+- Mean time to patch critical vulnerabilities
+- Policy violation rate and resolution time
+- Secrets rotation coverage
+- mTLS adoption percentage across services

@@ -1,0 +1,378 @@
+---
+title: "System Design Thinking for AI Systems"
+domain: "ai-engineering"
+tags: [system-design, ai-platform, multi-tenancy, agent-orchestration, sandbox, guardrails, llm-infrastructure, scheduling, cost-optimization]
+created: "2026-03-24"
+updated: "2026-04-12"
+sources:
+  - "https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/approaches/ai-ml"
+  - "https://kubernetes.io/blog/2026/03/20/running-agents-on-kubernetes-with-agent-sandbox/"
+  - "https://github.com/kubernetes-sigs/agent-sandbox"
+  - "https://northflank.com/blog/how-to-sandbox-ai-agents"
+  - "https://docs.aws.amazon.com/pdfs/prescriptive-guidance/latest/agentic-ai-multitenant/agentic-ai-multitenant.pdf"
+  - "https://docs.litellm.ai/docs/proxy/multi_tenant_architecture"
+  - "https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk/"
+  - "https://www.datadoghq.com/blog/llm-guardrails-best-practices/"
+  - "https://compute.hivenet.com/post/llm-rate-limiting-quotas"
+connections:
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "mlops-model-deployment-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "ai-powered-saas-products"
+  - "observability-sre-practices"
+  - "ai-code-generation-vibe-coding"
+  - "api-design-developer-experience"
+status: "draft"
+---
+
+## Tổng quan
+
+<WhyPrompt
+  question="Tại sao thiết kế nền tảng AI lại khác biệt hoàn toàn so với SaaS truyền thống? Điều gì thay đổi khi 'request' của bạn có thể chạy hàng giờ và sinh ra hàng chục sub-operation?"
+  answer="Phạm vi thiệt hại mở rộng đáng kể. Trong SaaS truyền thống, request tệ trả về lỗi 500. Trong nền tảng AI, request tệ có thể tiêu hao ngân sách LLM, rò rỉ dữ liệu qua tool call, hoặc làm sập workload của tenant khác. Tính stateful, thời gian chạy lâu, và tính tự trị của agent workload buộc bạn phải xây dựng một control plane kiểu OS — không chỉ là một API."
+/>
+
+Thiết kế hệ thống cho nền tảng AI về cơ bản khác biệt so với kiến trúc ứng dụng web truyền thống. Một ứng dụng SaaS điển hình xử lý HTTP request stateless -- parse input, truy vấn database, render response. Một nền tảng AI agent xử lý workload stateful, chạy lâu, không thể dự đoán, nơi một "request" duy nhất có thể sinh ra tool call, tạo code, thực thi process trong sandbox, gọi nhiều LLM provider, và chạy trong nhiều phút hoặc hàng giờ. Phạm vi thiệt hại của một request tệ không phải là lỗi 500 -- mà là một agent tiêu hao ngân sách LLM, rò rỉ dữ liệu qua tool call, hoặc làm sập workload của tenant khác.
+
+Ghi chú này nắm bắt các pattern kiến trúc xuất hiện khi bạn xây dựng nền tảng AI production quy mô lớn: multi-tenant isolation nơi mỗi tenant có cấu hình LLM và quyền tool riêng, agent sandboxing nơi code không đáng tin chạy trong container cách ly mạng, hệ thống scheduling quản lý concurrency qua các lane và queue, và pipeline model steering tiêm guardrail và hint ở mỗi giai đoạn của agent loop. Đây không phải pattern lý thuyết -- chúng được rút ra từ kiến trúc production thực tế đang chạy LLM agent cho nhiều tenant trên Kubernetes.
+
+Sự chuyển đổi tư duy: ngừng nghĩ về hệ thống AI như "một API gọi OpenAI." Bắt đầu nghĩ về chúng như hệ điều hành cho software agent tự trị, nơi bạn kiểm soát scheduling, isolation, permission, phân bổ tài nguyên, và lifecycle -- giống như kernel làm cho process.
+
+## Khái niệm cốt lõi
+
+### Multi-Tenancy cho nền tảng AI
+
+<Quiz question="Điều gì là bắt buộc tối thiểu cho mỗi tenant trong nền tảng AI production?">
+  <Option>Schema database riêng với row-level security</Option>
+  <Option correct>Cấu hình LLM riêng, quyền tool riêng, kết nối MCP riêng, và dữ liệu riêng — được phân giải tại gateway</Option>
+  <Option>Chỉ cần namespace Kubernetes riêng biệt</Option>
+  <Option>Scoping API key ở tầng load balancer</Option>
+</Quiz>
+
+Multi-tenancy trong nền tảng AI vượt xa database dùng chung. Mỗi tenant cần cấu hình LLM provider riêng biệt (API key riêng, model preference, rate limit), quyền tool/skill riêng biệt, kết nối MCP server riêng biệt, và dữ liệu riêng biệt. Pattern cơ bản là một lớp tenant isolation phân giải `tenant_id` từ credential và tiêm nó vào mọi operation downstream.
+
+```go
+// Tenant resolution middleware -- every request starts here
+func TenantMiddleware(next http.Handler) http.Handler {
+    return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        token := r.Header.Get("Authorization")
+        tenant, err := resolveTenant(token) // JWT claim or API key lookup
+        if err != nil {
+            http.Error(w, "unauthorized", 401)
+            return
+        }
+        // Inject tenant into context -- ALL downstream code uses this
+        ctx := context.WithValue(r.Context(), tenantKey, tenant)
+        next.ServeHTTP(w, r.WithContext(ctx))
+    })
+}
+
+// Every DB query is scoped -- no exceptions
+func (r *AgentRepo) ListAgents(ctx context.Context) ([]Agent, error) {
+    tenant := ctx.Value(tenantKey).(Tenant)
+    return r.db.Query("SELECT * FROM agents WHERE tenant_id = $1", tenant.ID)
+}
+```
+
+**Cấu hình override theo tenant** rất quan trọng cho nền tảng AI. Tenant A có thể dùng Claude với context window 200K; Tenant B dùng GPT-4o với giới hạn 32K. Tenant A cho phép truy cập shell tool; Tenant B hạn chế. Điều này đòi hỏi hệ thống cấu hình phân tầng:
+
+```go
+type TenantConfig struct {
+    TenantID      string
+    LLMProvider   string            // "anthropic", "openai", "azure"
+    ModelID       string            // "claude-sonnet-4-20250514", "gpt-4o"
+    MaxContextLen int               // per-tenant context limits
+    AllowedTools  []string          // whitelist of permitted tools
+    MCPServers    []MCPServerConfig // per-tenant MCP connections
+    RateLimits    RateLimitConfig   // RPM, TPM, concurrent sessions
+    BudgetLimit   MonthlyBudget     // spending caps
+}
+```
+
+**Trừu tượng hóa kết nối** -- tenant kết nối qua nhiều kênh (HTTP API với Bearer token, WebSocket cho streaming thời gian thực, tích hợp chat platform như Slack/Discord, web dashboard). Một lớp kết nối thống nhất trừu tượng hóa transport:
+
+```go
+type Connection interface {
+    Send(msg Message) error
+    Receive() <-chan Message
+    TenantID() string
+    ChannelType() ChannelType // HTTP, WebSocket, Slack, Dashboard
+    SessionID() string
+}
+```
+
+### Kiến trúc Agent Sandbox
+
+<Diagram
+  title="Trạng thái Lifecycle Agent Sandbox"
+  steps={[
+    "Active: Pod đang chạy, EBS đã gắn, sẵn sàng phục vụ (~$5/tháng)",
+    "Paused: Pod đã tắt, EBS volume được giữ lại (~$1.60/tháng)",
+    "Archived: EBS snapshot đã chụp, volume bị xóa (~$0.50/tháng)",
+    "Warm Pool: Pod tạo sẵn cho cold start <1s với request mới"
+  ]}
+/>
+
+Mỗi agent chạy trong container cách ly riêng. Đây không phải tùy chọn -- agent thực thi tool call tùy ý, có thể chạy code, và tương tác với service bên ngoài. Mô hình shared-process là một sự cố bảo mật đang chờ xảy ra.
+
+**Container-per-agent trên EKS/GKE:**
+
+```yaml
+# Sandbox CRD -- declarative agent environment
+apiVersion: sandbox.k8s.io/v1alpha1
+kind: Sandbox
+metadata:
+  name: agent-abc123
+  labels:
+    tenant: tenant-42
+    agent-type: coding-assistant
+spec:
+  image: registry.internal/agent-runtime:v3.2
+  runtime: gvisor  # or kata-containers for stronger isolation
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+  storage:
+    persistentVolumeClaim:
+      claimName: agent-abc123-workspace
+      storageClass: gp3
+      size: 10Gi
+  networkPolicy:
+    egress:
+      - to: [api-gateway.internal]
+      - to: [llm-proxy.internal]
+    ingress:
+      - from: [api-gateway.internal]
+  lifecycle:
+    idleTimeout: 30m
+    maxDuration: 24h
+```
+
+**Trạng thái lifecycle** để tối ưu chi phí -- agent không phải lúc nào cũng hoạt động, và chạy container idle đốt tiền:
+
+| Trạng thái | Điều gì xảy ra | Chi phí ước tính/tháng |
+|-------|-------------|-------------------|
+| **Active** | Pod đang chạy, EBS đã gắn, sẵn sàng phục vụ | ~$5.00 |
+| **Paused** | Pod đã tắt, EBS volume được giữ lại | ~$1.60 |
+| **Archived** | EBS snapshot đã chụp, volume bị xóa | ~$0.50 |
+
+Controller quản lý các chuyển đổi:
+
+```
+Active --[idle 30m]--> Paused --[idle 7d]--> Archived
+Archived --[request]--> Active (restore from snapshot, ~15s)
+Paused --[request]--> Active (reattach volume, ~3s)
+```
+
+**Warm pool** -- tạo trước pool pod sandbox chung để việc tạo agent mới gần như tức thì (&lt; 1s) thay vì phải đợi pod scheduling và volume provisioning (~10-30s).
+
+### Hệ thống Lane Scheduling
+
+Khi bạn chạy hàng trăm agent cho nhiều tenant, bạn cần traffic shaping. Một queue phẳng với FIFO ordering nghĩa là batch job của một tenant sẽ bỏ đói interactive chat của tenant khác. Hệ thống lane giải quyết vấn đề này:
+
+```
+Scheduler
+  |
+  +-- Lane Manager
+       |
+       +-- Main Lane      (capacity: 30)  -- interactive user requests
+       +-- Subagent Lane   (capacity: 50)  -- delegated agent-to-agent calls
+       +-- Team Lane       (capacity: 100) -- background team workflows
+       +-- Cron Lane       (capacity: 30)  -- scheduled/periodic tasks
+```
+
+**Quy tắc scheduling chính:**
+- **DM (direct message) session**: thực thi tuần tự, tối đa 1 request đồng thời mỗi agent.
+- **Group session**: song song tối đa 3. Nhiều user có thể tương tác với cùng agent đồng thời.
+- **Adaptive throttling**: khi context usage của bất kỳ agent nào vượt 60%, scheduler giảm phân bổ lane của agent đó.
+
+### Pipeline Model Steering: Track -> Guard -> Hint
+
+Phần tinh vi nhất của nền tảng AI production là steering pipeline -- hệ thống kiểm soát agent LÀM GÌ, không chỉ nó CÓ THỂ truy cập gì. Đây là pipeline bốn giai đoạn bao bọc agent loop:
+
+```
+Request
+  |
+  v
+[TRACK] --> Which lane? Which queue? What priority?
+  |
+  v
+[GUARD] --> Is this allowed? Input validation, tool restrictions, shell deny
+  |
+  v
+[HINT]  --> What should happen? Budget, progress, nudges, formatting
+  |
+  v
+[AGENT LOOP] --> LLM thinks, acts, evaluates
+  |
+  v
+[GUARD] --> Output validation, content filtering, PII detection
+  |
+  v
+Response
+```
+
+**Track** xác định NƠI request chạy. **Guard** xác định ĐƯỢC PHÉP LÀM GÌ. **Hint** xác định NÊN XẢY RA GÌ -- đây là hệ thống tiêm hướng dẫn mềm.
+
+### Hệ thống Hint: 8 loại hướng dẫn
+
+Hint là chỉ dẫn ngữ cảnh được tiêm ở các giai đoạn khác nhau của agent loop. Chúng không phải ràng buộc cứng (đó là guard) -- chúng là hướng dẫn mềm điều hướng hành vi mà không chặn nó.
+
+| Loại Hint | Điểm tiêm | Mục đích |
+|-----------|----------------|---------|
+| **Budget Hint** | System prompt | "Bạn còn ~15K token. Kết thúc ngắn gọn." |
+| **Output Truncation** | Xử lý tool result | Cắt output tool lớn để vừa ngân sách context |
+| **Skill Evolution Nudge** | LLM iteration | "Hãy cân nhắc dùng skill `code-review` mới cho tác vụ này" |
+| **Team Progress Nudge** | System prompt | "Team member X đã hoàn thành subtask Y. Điều chỉnh kế hoạch." |
+| **Sandbox Hint** | System prompt | "Bạn có quyền truy cập /workspace với 10GB. Python 3.11 đã cài." |
+| **Channel Formatting** | LLM iteration | "User đang trên Slack. Dùng markdown. Tối đa 4000 ký tự mỗi message." |
+| **Task Creation Guidance** | Xử lý tool result | "Chia thành subtask nếu effort ước tính > 30 phút" |
+| **System Prompt Reminder** | Mỗi N iteration | Tiêm lại chỉ dẫn quan trọng có thể drift trong context dài |
+
+### Mô hình dữ liệu cho nền tảng AI Multi-Tenant
+
+```sql
+CREATE TABLE tenants (
+    id          UUID PRIMARY KEY,
+    name        TEXT NOT NULL,
+    plan        TEXT NOT NULL DEFAULT 'free',
+    config      JSONB NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE agents (
+    id          UUID PRIMARY KEY,
+    tenant_id   UUID NOT NULL REFERENCES tenants(id),
+    name        TEXT NOT NULL,
+    system_prompt TEXT,
+    model_config JSONB NOT NULL DEFAULT '{}',
+    skills      TEXT[] NOT NULL DEFAULT '{}',
+    mcp_servers TEXT[] NOT NULL DEFAULT '{}',
+    lifecycle   TEXT NOT NULL DEFAULT 'active',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_agents_tenant ON agents(tenant_id);
+```
+
+### Pattern tối ưu chi phí
+
+Chi phí LLM chiếm phần lớn chi phí nền tảng AI. Ba đòn bẩy chi phí:
+
+1. **Quản lý lifecycle compute** -- không chạy thứ không ai dùng (tiết kiệm 68-90%)
+2. **Tối ưu LLM call** -- semantic caching (15-30% hit rate), model routing, context pruning
+3. **Kiểm soát ngân sách theo tenant** -- daily và monthly caps
+
+## Cách hoạt động
+
+### Vòng đời Request trong nền tảng AI Multi-Tenant
+
+<CompareTable
+  items={["SaaS truyền thống", "Nền tảng AI"]}
+  dimensions={["Compute", "State", "Cost driver", "Isolation", "Latency", "Failure mode"]}
+  data={[
+    ["CPU-bound, dự đoán được", "GPU/CPU, bùng phát, chạy lâu"],
+    ["Chủ yếu stateless", "Stateful nặng (context, workspace)"],
+    ["Compute + storage", "LLM API call (thường 80%+ chi phí)"],
+    ["Row-level trong DB", "Container + network + volume level"],
+    ["Mili giây", "Giây đến phút mỗi request"],
+    ["Error response", "Agent lệch hướng, tiêu hao ngân sách"]
+  ]}
+/>
+
+Luồng request hoàn chỉnh qua hệ thống:
+
+1. Client gửi message qua WebSocket
+2. Connection layer phân giải tenant từ Bearer token
+3. TRACK: Scheduler gán vào Main Lane, vị trí 3 trong queue
+4. GUARD (Input): kiểm tra PII, prompt injection, skill permission, ngân sách
+5. HINT (System Prompt injection): budget warning, sandbox info, channel format
+6. Agent Loop thực thi trong container sandbox
+7. GUARD (Output): content filter, PII scrubber
+8. Response stream về qua WebSocket, token dùng được ghi vào tracker
+
+## Ứng dụng thực tế
+
+### Pattern 1: Xây dựng nền tảng Agent Multi-Tenant
+
+1. **API Gateway** với middleware phân giải tenant
+2. **Agent Controller** quản lý lifecycle sandbox (create, pause, archive, resume)
+3. **LLM Proxy** route call đến provider đúng theo cấu hình tenant
+4. **Scheduler** với traffic shaping dựa trên lane
+5. **Steering Pipeline** (Track -> Guard -> Hint) bao bọc agent loop
+
+### Pattern 2: Di chuyển từ Single-Tenant sang Multi-Tenant
+
+1. Thêm `tenant_id` vào mọi bảng và mọi query (không ngoại lệ)
+2. Chuyển cấu hình LLM từ environment variable sang bảng cấu hình theo tenant
+3. Thêm middleware tenant isolation ở tầng API gateway
+4. Thay call LLM trực tiếp bằng proxy enforce giới hạn theo tenant
+5. Thêm theo dõi ngân sách theo tenant từ ngày đầu
+
+## Đánh đổi chính
+
+<WhyPrompt
+  question="Khi nào nên dùng Kata Containers thay vì gVisor cho agent sandbox?"
+  answer="Dùng Kata (microVM) khi agent thực thi code tùy ý — ví dụ coding assistant với quyền shell. Overhead boot ~200ms chấp nhận được với isolation mạnh hơn ở cấp kernel. Dùng gVisor cho agent chỉ gọi API và dùng tool nhưng không thực thi shell command; 10-30% I/O overhead của gVisor đáng đánh đổi với footprint nhẹ hơn."
+/>
+
+| Quyết định | Lựa chọn A | Lựa chọn B | Khi nào chọn |
+|----------|----------|----------|----------------|
+| Mức isolation | gVisor (~10-30% overhead) | Kata/microVM (~200ms boot) | gVisor cho hầu hết; Kata cho agent thực thi code |
+| Multi-tenancy | DB dùng chung với row-level isolation | DB riêng mỗi tenant | Dùng chung cho &lt; 100 tenant; riêng cho enterprise |
+| Scheduling | FIFO queue đơn giản | Lane-based với priority | FIFO đến khi có > 3 tenant đồng thời |
+| Hint injection | Chỉ system prompt | Multi-phase | Multi-phase khi agent chạy > 5 iteration |
+
+**Sai lầm phổ biến:**
+- Dùng container tiêu chuẩn không có gVisor/Kata cho agent sandbox
+- Quên scope kết nối MCP server theo tenant
+- Không implement adaptive throttling
+- Hardcode lựa chọn model thay vì biến nó thành cấu hình theo tenant
+- Coi hint như guard -- hint hướng dẫn, guard enforce, không bao giờ trộn lẫn
+
+## Đọc thêm
+
+- [AWS Well-Architected: Building Multi-Tenant Architectures for Agentic AI](https://docs.aws.amazon.com/pdfs/prescriptive-guidance/latest/agentic-ai-multitenant/agentic-ai-multitenant.pdf)
+- [Kubernetes Agent Sandbox SIG](https://github.com/kubernetes-sigs/agent-sandbox)
+- [Northflank: How to Sandbox AI Agents in 2026](https://northflank.com/blog/how-to-sandbox-ai-agents)
+- [NVIDIA: Practical Security Guidance for Sandboxing Agentic Workflows](https://developer.nvidia.com/blog/practical-security-guidance-for-sandboxing-agentic-workflows-and-managing-execution-risk/)
+- [Microsoft: Multi-Tenant AI/ML Architecture Patterns](https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/approaches/ai-ml)
+- [LiteLLM: Multi-Tenant LLM Proxy Architecture](https://docs.litellm.ai/docs/proxy/multi_tenant_architecture)
+
+## Cheatsheet
+
+**Yếu tố cần thiết Multi-Tenancy:**
+- Phân giải `tenant_id` từ credential tại gateway -- tiêm vào context
+- Mọi DB query bao gồm `WHERE tenant_id = $N` -- không ngoại lệ
+- Cấu hình theo tenant: LLM provider, model, tool, MCP server, rate limit, ngân sách
+
+**Kiến trúc Sandbox:**
+- Container-per-agent với gVisor hoặc Kata runtime
+- Network isolation: egress whitelist only (API gateway + LLM proxy)
+- Lifecycle: Active (~$5/tháng) -> Paused (~$1.60/tháng) -> Archived (~$0.50/tháng)
+- Warm pool cho cold start &lt; 1s
+
+**Lane Scheduling:**
+- 4 lane: Main (interactive), Subagent, Team (background), Cron (scheduled)
+- DM session: tuần tự (tối đa 1 đồng thời)
+- Group session: song song (tối đa 3 đồng thời)
+- Adaptive throttle khi context usage > 60%
+
+**Steering Pipeline (Track -> Guard -> Hint):**
+- Track = NƠI NÀO (lane, queue, priority)
+- Guard = ĐƯỢC PHÉP GÌ (input validation, tool permission, budget check)
+- Hint = NÊN XẢY RA GÌ (cảnh báo ngân sách, formatting, progress nudge)
+- Guard chặn; hint hướng dẫn -- không bao giờ trộn lẫn
+
+**Tối ưu chi phí:**
+- Trạng thái lifecycle tiết kiệm 68-90% cho agent idle
+- Semantic caching: tỷ lệ hit 15-30% điển hình
+- Model routing: model rẻ cho tác vụ đơn giản, đắt cho reasoning
+- Context pruning: tóm tắt lượt cũ trước LLM call

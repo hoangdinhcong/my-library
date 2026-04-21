@@ -1,0 +1,127 @@
+---
+title: "LLM Fine-Tuning & Model Customization - Exercises"
+topic: "llm-fine-tuning-model-customization"
+domain: "ai-engineering"
+---
+
+## Exercise 1: The Customization Spectrum
+
+<Quiz question="You are building a customer support chatbot that needs to answer questions using your company's private product documentation, which is updated weekly. What is the most appropriate customization approach?">
+  <Option>Full fine-tuning — bake all product knowledge into model weights for fastest inference</Option>
+  <Option correct>RAG — retrieve relevant documentation at inference time to keep answers current without retraining</Option>
+  <Option>Continued pre-training — expose the model to all documentation text during pre-training</Option>
+  <Option>Zero-shot prompting — modern LLMs can answer from their parametric knowledge</Option>
+</Quiz>
+
+**Key insight:** RAG is the right choice when knowledge is dynamic or frequently updated. Fine-tuning bakes knowledge into frozen weights — it becomes stale the moment documentation changes. RAG retrieves at inference time, keeping answers current.
+
+---
+
+## Exercise 2: LoRA Parameter Math
+
+<Quiz question="A transformer weight matrix W has dimension 1024 x 1024. You apply LoRA with rank r=16. How many trainable parameters does LoRA introduce compared to full fine-tuning?">
+  <Option>LoRA: 1,048,576 params vs full fine-tune: 1,048,576 params (no reduction)</Option>
+  <Option>LoRA: 131,072 params vs full fine-tune: 1,048,576 params (~8x fewer)</Option>
+  <Option correct>LoRA: 32,768 params vs full fine-tune: 1,048,576 params (~32x fewer)</Option>
+  <Option>LoRA: 16,384 params vs full fine-tune: 1,048,576 params (~64x fewer)</Option>
+</Quiz>
+
+**Key insight:** LoRA adds two matrices: B (d x r) and A (r x d). With d=1024, r=16: 2 x 1024 x 16 = 32,768 trainable params vs the full matrix's 1024 x 1024 = 1,048,576. That is a 32x reduction. At rank 8, you get a 64x reduction — the sweet spot for most use cases.
+
+---
+
+## Exercise 3: DPO vs RLHF Trade-offs
+
+<Quiz question="What is the key innovation of DPO (Direct Preference Optimization) compared to RLHF?">
+  <Option>DPO uses a larger reward model for more accurate preference scoring</Option>
+  <Option correct>DPO eliminates the reward model entirely by reframing alignment as a binary classification loss over preference pairs</Option>
+  <Option>DPO trains faster by using larger batch sizes and skipping warmup</Option>
+  <Option>DPO uses reinforcement learning with verifiable rewards to develop reasoning chains</Option>
+</Quiz>
+
+**Key insight:** RLHF requires training a separate reward model, then using PPO (a complex RL algorithm) to optimize the LLM against it. DPO skips both steps — it directly optimizes the LLM to prefer chosen over rejected outputs using a closed-form loss. More stable, less infrastructure, comparable results. GRPO/DAPO (used by DeepSeek-R1) is the evolution for reasoning tasks where rewards can be verified.
+
+---
+
+## Exercise 4: Overfitting Diagnosis
+
+<Quiz question="At epoch 3 of fine-tuning, your training loss is 0.82 and still decreasing, but your validation loss has risen from 1.05 (epoch 2) to 1.31 (epoch 3). What is the correct action?">
+  <Option>Continue training for 2 more epochs — the model needs time to converge past the loss spike</Option>
+  <Option>Increase the learning rate to help the model escape the local minimum causing the spike</Option>
+  <Option correct>Stop training and deploy the epoch 2 checkpoint — rising validation loss is the definitive signal of overfitting</Option>
+  <Option>Add more model layers to increase capacity so both losses can decrease together</Option>
+</Quiz>
+
+**Key insight:** Diverging train/val loss (train decreasing, val increasing) is the textbook definition of overfitting. More training makes it worse. Use early stopping and restore the best checkpoint. For future runs: reduce epochs, lower learning rate, add dropout to LoRA adapters, or augment training data for more diversity.
+
+---
+
+## Exercise 5: GPU Resource Planning
+
+<Quiz question="You want to fine-tune a 7B parameter model with QLoRA on a single consumer GPU. What is the approximate VRAM requirement, and which GPU can handle it?">
+  <Option>~42GB VRAM — requires A100 80GB</Option>
+  <Option>~24GB VRAM — requires RTX 4090</Option>
+  <Option correct>~7GB VRAM — fits on a 16GB GPU like RTX 4070 Ti</Option>
+  <Option>~2GB VRAM — fits on any modern GPU</Option>
+</Quiz>
+
+**Key insight:** QLoRA loads model weights in 4-bit quantization (~4GB for 7B), adds LoRA adapters (~1GB), and optimizer states (~2GB) = roughly 7GB total. This makes QLoRA the critical enabler for single-GPU fine-tuning on consumer hardware. Full fine-tuning of the same model needs ~42GB (6 bytes/param x 7B).
+
+---
+
+## Exercise 6: Choosing the Right Tool
+
+<Scenario
+  title="Single-GPU Fine-Tuning Tool Selection"
+  context="You are a solo ML engineer with a single RTX 4090 (24GB VRAM). You need to fine-tune Llama 3.1 8B on 2,000 customer support examples. Budget is tight and training time matters. You are comparing Unsloth vs Axolotl vs LLaMA Factory."
+>
+  <Decision id="unsloth" label="Unsloth">
+    <Outcome status="success">
+      Correct choice for this constraint. Unsloth uses custom CUDA kernels for 2-5x faster training and 80% less VRAM compared to standard HuggingFace PEFT. On an RTX 4090 with a 8B model and QLoRA, you can run batch size 4-8 comfortably. Pairs perfectly with TRL's SFTTrainer. For a solo engineer on a single GPU, this is the definitive recommendation.
+    </Outcome>
+  </Decision>
+  <Decision id="axolotl" label="Axolotl">
+    <Outcome status="warning">
+      Good tool but over-engineered for this scenario. Axolotl shines in multi-GPU research settings with complex training configurations (curriculum learning, multi-dataset mixing). For a single GPU and focused dataset, Unsloth is simpler and faster. Axolotl is worth learning when you scale to 4+ GPUs.
+    </Outcome>
+  </Decision>
+  <Decision id="llamafactory" label="LLaMA Factory">
+    <Outcome status="warning">
+      LLaMA Factory offers a web UI (LlamaBoard) which is excellent for rapid experimentation without writing code. However, it has more overhead than Unsloth and less performance optimization. Good for exploration, but Unsloth is faster for production fine-tuning runs where you have a clear training config.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 7: Should You Fine-Tune? Decision Making
+
+<Scenario
+  title="To Fine-Tune or Not"
+  context="A product team wants their LLM-powered feature to generate API documentation in a specific format — always using a particular markdown structure, code examples in a consistent style, and technical terminology aligned with their SDK. They have 80 existing documentation pages as examples. No new factual knowledge is needed — just consistent format and style."
+>
+  <Decision id="finetune" label="Fine-tune on the 80 examples">
+    <Outcome status="warning">
+      Risky. 80 examples is below the safe threshold for fine-tuning (100+ recommended). With this dataset size, the model will likely overfit — performing well on training distribution but breaking on new inputs. Before fine-tuning, try: (1) generate synthetic variations of the 80 examples using GPT-4o to get to 500+, or (2) try prompt engineering first.
+    </Outcome>
+  </Decision>
+  <Decision id="prompt" label="Prompt engineering with few-shot examples">
+    <Outcome status="success">
+      Best first approach. For format/style consistency, a well-crafted system prompt with 3-5 few-shot examples of the desired output format often achieves 80-90% of what fine-tuning would get. Zero implementation cost, immediately testable, no GPU required. Measure quality before escalating to fine-tuning.
+    </Outcome>
+  </Decision>
+  <Decision id="synth-then-ft" label="Generate synthetic data first, then fine-tune">
+    <Outcome status="success">
+      Correct escalation path if prompting is insufficient. Use a strong model (GPT-4o, Claude Sonnet) to generate 500-1000 synthetic training examples that follow the 80 real examples as templates. Then fine-tune with QLoRA. This is the production-validated pattern for style/format customization with limited real data.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 8: Core Concepts Synthesis
+
+<TeachBack
+  concept="LoRA (Low-Rank Adaptation) and why it works for fine-tuning"
+  referenceAnswer="LoRA works on the observation that weight updates during fine-tuning have low intrinsic rank — meaning most of the information can be expressed in far fewer dimensions than the full matrix. Instead of updating the full weight matrix W (d x d), LoRA freezes W and adds a bypass: delta_W = B @ A, where B is (d x r) and A is (r x d) with rank r much smaller than d. During training, only B and A are updated. This reduces trainable parameters by 2*d*r vs d*d — a 32x to 1000x reduction depending on rank. After training, you can merge the adapters back into W for zero-inference overhead, or keep them separate to swap behaviors at runtime. QLoRA extends this by also quantizing the frozen base model to 4-bit, further reducing VRAM without sacrificing adapter quality."
+/>

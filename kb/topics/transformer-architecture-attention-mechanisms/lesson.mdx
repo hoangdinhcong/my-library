@@ -1,0 +1,106 @@
+---
+title: "Transformer Architecture & Attention Mechanisms - Exercises"
+topic: "transformer-architecture-attention-mechanisms"
+domain: "ai-engineering"
+---
+
+## Exercise 1: The Scaling Factor
+
+<Quiz question="Why does scaled dot-product attention divide by sqrt(d_k)?">
+  <Option>To normalize the output to unit length</Option>
+  <Option correct>To prevent dot products from growing too large, which would push softmax into low-gradient regions</Option>
+  <Option>To make the computation numerically stable on GPUs</Option>
+  <Option>To ensure Q and K have the same magnitude</Option>
+</Quiz>
+
+**Key insight:** For `d_k = 128`, random dot products of 128-dimensional vectors have variance ~128. Large values push softmax to near-1 / near-0 outputs, creating tiny gradients (the "vanishing gradient in softmax" problem). Dividing by `sqrt(128)` brings variance back to ~1, keeping gradients healthy during training.
+
+## Exercise 2: KV Cache Mechanics
+
+<Quiz question="What exactly is stored in the KV cache during autoregressive generation?">
+  <Option>The attention weight matrices W_q, W_k, W_v (the learned projections)</Option>
+  <Option>The Q, K, and V vectors for all previous tokens</Option>
+  <Option correct>The K and V vectors for all previous tokens — Q is computed fresh for each new token</Option>
+  <Option>The softmax attention scores from the previous generation step</Option>
+</Quiz>
+
+**Key insight:** Q is the "query" for the *current* token — it changes at every step and must be freshly computed. K and V represent what each *previous* token contains and can provide — these are fixed once a token is generated and safely cached. Caching K and V reduces inference from O(n^2) to O(n) per step.
+
+## Exercise 3: Architecture Choice
+
+<Quiz question="Why have decoder-only models (GPT, LLaMA, Claude) become dominant over encoder-decoder (T5)?">
+  <Option>Decoder-only models have better bidirectional understanding</Option>
+  <Option>Encoder-decoder models cannot generate text</Option>
+  <Option correct>Simpler architecture scales better, and long context covers most use cases that needed bidirectional encoding</Option>
+  <Option>Decoder-only models require significantly less training data</Option>
+</Quiz>
+
+**Key insight:** One unified architecture is simpler to optimize, parallelize, and serve at scale. With sufficient context length, a decoder can "understand" input tokens (they're all visible to each other in the forward pass) just as well as a dedicated encoder. The cross-attention layer in encoder-decoder adds parameters and complexity without proportional quality gains at scale.
+
+## Exercise 4: Flash Attention Memory
+
+<Quiz question="Flash Attention achieves O(n) memory (instead of O(n^2)) by:">
+  <Option>Using sparse attention patterns to skip most token pairs</Option>
+  <Option>Compressing the attention matrix using low-rank approximation</Option>
+  <Option correct>Tiling Q/K/V into SRAM-sized blocks and computing softmax incrementally — never materializing the full n×n matrix in HBM</Option>
+  <Option>Quantizing the attention scores to 4-bit precision</Option>
+</Quiz>
+
+**Key insight:** Flash Attention computes *exact* attention — no approximation. The trick is exploiting GPU memory hierarchy: SRAM (on-chip, ~20MB on A100) is ~100x faster than HBM (off-chip). By processing tiles that fit in SRAM and using the online softmax algorithm to maintain correctness, Flash Attention avoids ever writing the full n×n matrix to HBM.
+
+## Exercise 5: Production Debugging Scenario
+
+<Scenario
+  title="Lost in the Middle"
+  context="You're building a RAG system. The LLM receives a 32K-token prompt with the most relevant retrieved context placed at token position 15K–20K (the middle). Despite the context containing the exact answer, the LLM consistently ignores it and hallucinates. You've verified the retrieval is correct."
+>
+  <Decision label="Restructure the prompt — move critical context to the beginning or end of the prompt">
+    <Outcome quality="optimal">
+      Correct diagnosis. The "lost in the middle" problem is a well-documented attention distribution phenomenon: attention weights concentrate more heavily on tokens near the start and end of long sequences, systematically under-attending to middle content. Moving critical context to the start (or end) of the prompt directly addresses this. Combined with shorter, more focused chunks, this is the standard fix.
+    </Outcome>
+  </Decision>
+  <Decision label="Switch to a model with a larger context window (e.g., 128K instead of 32K)">
+    <Outcome quality="suboptimal">
+      A larger context window won't fix the underlying attention distribution issue — it may even make it worse by stretching the "middle zone" further. The problem is not capacity but attention weight concentration, which affects long contexts regardless of the window size.
+    </Outcome>
+  </Decision>
+  <Decision label="Reduce retrieval chunk size so the total prompt is shorter">
+    <Outcome quality="suboptimal">
+      Helpful as a secondary measure — a shorter prompt reduces the "middle zone" problem — but this alone may mean you retrieve less relevant context. The better primary fix is position-aware prompt design (critical context at the start/end).
+    </Outcome>
+  </Decision>
+  <Decision label="The issue is Flash Attention dropping middle tokens to save memory">
+    <Outcome quality="poor">
+      Incorrect. Flash Attention computes exact attention over all tokens — it does not drop or approximate any tokens. The "lost in the middle" problem is a property of how softmax attention weights are distributed across long sequences, not a Flash Attention bug.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 6: Feynman Check — Self-Attention
+
+<TeachBack
+  concept="self-attention"
+  referenceAnswer="Self-attention lets each token in a sequence compute a weighted sum of all other tokens' information. For each token, three vectors are computed: Q (what I'm looking for), K (what I contain / my label), and V (my actual content to share). Each token's Q is dot-producted against every other token's K to get raw relevance scores; these are scaled by sqrt(d_k) and passed through softmax to get attention weights (a probability distribution). The token then takes a weighted sum of all V vectors, weighted by those attention weights. This produces a new representation for each token that blends context from the entire sequence. All tokens do this simultaneously (not sequentially), which is why transformers can be parallelized so efficiently during training."
+/>
+
+## Exercise 7: GQA Trade-off
+
+<Quiz question="A team is deploying LLaMA-3-70B in production and wants to serve longer contexts with larger batch sizes. Standard MHA has 64 Q heads and 64 KV heads. They switch to GQA with 64 Q heads and 8 KV heads. What is the primary benefit?">
+  <Option>The model becomes 8x faster at attention computation for every request</Option>
+  <Option correct>The KV cache is 8x smaller per sequence, enabling larger batch sizes and longer contexts without running out of GPU memory</Option>
+  <Option>The model requires 8x fewer parameters, making it faster to load</Option>
+  <Option>Attention quality improves because each KV head now serves multiple Q heads</Option>
+</Quiz>
+
+**Key insight:** GQA's benefit is almost entirely at the KV cache level, not compute. With 8 KV heads instead of 64, the cache is 8x smaller per token per layer. For a 4K-token context on LLaMA-70B, this difference can be the deciding factor between fitting one vs eight sequences in a batch — directly multiplying throughput. Model quality drops are negligible in practice, which is why LLaMA-3, Mistral, Gemma, and Qwen all use GQA.
+
+## Exercise 8: Positional Encoding
+
+<Quiz question="A decoder-only model with RoPE positional encoding is finetuned on sequences up to 4096 tokens. At inference time, it receives a 6000-token prompt. What is most likely to happen without any context extension technique?">
+  <Option>The model crashes with an out-of-bounds error</Option>
+  <Option correct>Attention scores for tokens beyond position 4096 become degraded — the model hasn't seen those rotation angles during training — likely causing incoherent outputs</Option>
+  <Option>The model silently truncates the input to 4096 tokens</Option>
+  <Option>RoPE automatically extrapolates perfectly because it uses relative positions</Option>
+</Quiz>
+
+**Key insight:** RoPE encodes positions as rotation angles applied to Q and K vectors. During training the model sees angles for positions 0–4095 and learns to interpret them correctly. At position 6000, the rotation angles are "out of distribution" — the model has never learned what those angles mean. The result is degraded attention patterns. Techniques like YaRN, NTK-aware scaling, and LongRoPE specifically address this by rescaling the rotation frequencies to cover longer ranges without full retraining.

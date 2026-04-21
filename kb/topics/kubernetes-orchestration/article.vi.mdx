@@ -1,0 +1,340 @@
+---
+title: "Kubernetes Container Orchestration"
+domain: "devops"
+tags: [kubernetes, k8s, orchestration, containers, deployment, scaling, gpu, ai-ml, helm, gitops, security, networking]
+created: "2026-03-20"
+updated: "2026-04-12"
+sources:
+  - "https://kubernetes.io/docs/concepts/architecture/"
+  - "https://kubernetes.io/docs/concepts/overview/components/"
+  - "https://devopscube.com/kubernetes-architecture-explained/"
+  - "https://kubernetes.io/docs/concepts/workloads/autoscaling/"
+  - "https://argo-cd.readthedocs.io/en/stable/"
+  - "https://argo-rollouts.readthedocs.io/en/stable/concepts/"
+  - "https://kserve.github.io/website/docs/intro"
+  - "https://sealos.io/blog/a-practical-guide-to-kubernetes-security-hardening-your-cluster-in-2025/"
+  - "https://atmosly.com/blog/kubernetes-security-checklist-50-best-practices-2025"
+  - "https://debugg.ai/resources/kubernetes-gpu-scheduling-2025-kueue-volcano-mig"
+  - "https://www.spectrocloud.com/blog/kubernetes-autoscaling-patterns-hpa-vpa-and-keda"
+  - "https://sealos.io/blog/the-2025-guide-to-kubernetes-cost-optimization-10-strategies-to-cut-your-bill-in-half"
+connections:
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ci-cd-pipelines"
+  - "terraform-infrastructure-as-code"
+status: "draft"
+---
+
+## Tổng quan
+
+Kubernetes (K8s) là nền tảng điều phối container chủ đạo, nhưng biết những khái niệm cơ bản -- Pod, Deployment, Service -- chỉ là bước khởi đầu. Vận hành workload production, đặc biệt là service AI/ML đòi hỏi GPU, yêu cầu nắm vững tầng vận hành: topology mạng, điều phối storage, scaling nâng cao, chiến lược triển khai, tăng cường bảo mật, observability, và kiểm soát chi phí.
+
+Bề mặt vận hành của Kubernetes đã phát triển đáng kể. Một cluster production hiện đại bao gồm Helm để đóng gói, ArgoCD hoặc Flux cho GitOps delivery, Argo Rollouts cho triển khai dần dần, KEDA cho scaling hướng sự kiện, NVIDIA GPU Operator cho workload ML, service mesh cho observability, và policy engine như OPA/Gatekeeper cho bảo mật.
+
+Ghi chú này được cấu trúc cho kỹ sư AI đã hiểu Docker và các khái niệm K8s cơ bản. Chúng ta đi thẳng vào kiến trúc nội bộ, networking chuyên sâu, GPU scheduling, pattern triển khai production, và thực hành vận hành giữ cluster khỏe mạnh.
+
+<WhyPrompt
+  question="Tại sao Kubernetes dùng mô hình khai báo thay vì lệnh mệnh lệnh?"
+  answer="Trạng thái khai báo nghĩa là bạn mô tả những gì bạn muốn, không phải cách đạt được. Controller Kubernetes liên tục điều chỉnh trạng thái thực tế về trạng thái mong muốn -- nếu node chết và kéo theo pod, Deployment controller tự động tạo pod thay thế mà không cần can thiệp thủ công. Lệnh mệnh lệnh không có cơ chế phục hồi; config khai báo cho phép tự phục hồi."
+/>
+
+## Khái niệm Cốt lõi
+
+### Kiến trúc Control Plane (Chuyên sâu)
+
+Control plane là bộ não của Kubernetes. Hiểu nội bộ của nó giúp bạn debug vấn đề production và đưa ra quyết định kiến trúc.
+
+**kube-apiserver** -- Thành phần duy nhất giao tiếp với etcd. Tất cả thành phần khác (scheduler, controller, kubelet) giao tiếp độc quyền qua API server. Nó xử lý xác thực, ủy quyền (RBAC), admission control (webhook, OPA), và validation. Trong production, bạn chạy 3+ replica phía sau load balancer. Mỗi lệnh `kubectl` là một HTTP request đến server này.
+
+```
+Client (kubectl) --> Load Balancer --> kube-apiserver --> etcd
+                                          |
+                    +---------------------+---------------------+
+                    |                     |                     |
+              kube-scheduler    controller-manager         cloud-controller
+```
+
+**etcd** -- Kho key-value phân tán sử dụng đồng thuận Raft. Lưu trữ TẤT CẢ trạng thái cluster: định nghĩa tài nguyên, secret, ConfigMap, lease object. Hiệu năng rất quan trọng -- độ trễ etcd ảnh hưởng trực tiếp đến thời gian phản hồi API server. Quy tắc production:
+- Dùng SSD (không phải HDD) cho etcd storage
+- Tách etcd cluster khỏi worker node
+- Snapshot thường xuyên: `etcdctl snapshot save backup.db`
+- Giám sát `etcd_disk_wal_fsync_duration_seconds` -- nếu >10ms, bạn có vấn đề đĩa
+
+**kube-scheduler** -- Gán Pod vào Node qua pipeline chấm điểm:
+1. **Lọc** -- Loại node không thể chạy Pod (tài nguyên không đủ, taint, affinity rule)
+2. **Chấm điểm** -- Xếp hạng node còn lại (tài nguyên ít dùng nhất, node affinity, topology spread)
+3. **Gán** -- Gán Pod vào node điểm cao nhất
+
+Đối với workload GPU, scheduler kiểm tra extended resource (`nvidia.com/gpu`) trong bước lọc. Nếu không có node nào có GPU khả dụng, Pod ở trạng thái Pending cho đến khi Cluster Autoscaler cung cấp GPU node.
+
+**controller-manager** -- Chạy vòng lặp hoà giải (controller) điều khiển trạng thái thực tế hướng về trạng thái mong muốn. Các controller chính:
+- **Deployment controller** -- Quản lý ReplicaSet cho rolling update
+- **Node controller** -- Giám sát sức khoẻ node, trục xuất Pod khỏi node không khỏe
+- **Job controller** -- Theo dõi hoàn thành Job, xử lý thử lại
+- **Endpoint controller** -- Điền endpoint cho Service
+
+### Nội bộ Worker Node
+
+**kubelet** -- Agent trên mọi node. Trách nhiệm:
+- Pull Pod spec từ API server
+- Quản lý vòng đời container qua Container Runtime Interface (CRI)
+- Báo cáo trạng thái node và mức sử dụng tài nguyên
+- Thực thi liveness, readiness, và startup probe
+- Quản lý volume mount và device plugin (bao gồm GPU device)
+
+**kube-proxy** -- Duy trì network rule (iptables hoặc IPVS) cho Service routing. Trong chế độ IPVS, nó dùng load balancing ở kernel-space -- nhanh hơn đáng kể cho cluster có hàng nghìn Service.
+
+**Container Runtime** -- containerd là chuẩn (Docker shim đã bị loại bỏ trong K8s 1.24). containerd giao tiếp với runc cho container chuẩn và nvidia-container-runtime cho container GPU.
+
+## Cách Hoạt động
+
+### Networking Chuyên sâu
+
+Kubernetes networking tuân theo ba quy tắc cơ bản: (1) mỗi Pod có IP riêng, (2) Pod có thể giao tiếp với bất kỳ Pod nào khác không cần NAT, (3) agent trên node có thể giao tiếp với tất cả Pod trên node đó.
+
+**Các Loại Service**
+
+| Loại | Phạm vi | Trường hợp sử dụng | Truy cập |
+|------|-------|----------|--------|
+| ClusterIP | Chỉ nội bộ | Microservice-đến-microservice | `service-name.namespace.svc.cluster.local` |
+| NodePort | Bên ngoài qua IP node | Phát triển/debug | `&lt;NodeIP>:&lt;30000-32767>` |
+| LoadBalancer | Bên ngoài qua cloud LB | Truy cập production bên ngoài | IP do cloud cung cấp |
+| ExternalName | DNS alias | Truy cập dịch vụ bên ngoài | Bản ghi CNAME |
+
+**NetworkPolicy**
+
+Mặc định, tất cả Pod có thể nói chuyện với tất cả Pod. NetworkPolicy hoạt động như firewall cấp Pod:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inference-allow-only-api
+  namespace: ml-serving
+spec:
+  podSelector:
+    matchLabels:
+      app: inference-server
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: api-gateway
+    ports:
+    - protocol: TCP
+      port: 8080
+```
+
+**Service Mesh (Istio/Linkerd)**
+
+Service mesh thêm sidecar proxy (Envoy cho Istio, linkerd2-proxy cho Linkerd) vào mỗi Pod, cung cấp:
+- **mTLS** -- Mã hoá tự động giữa tất cả service
+- **Quản lý traffic** -- Canary routing, retry, circuit breaking, rate limiting
+- **Observability** -- Metric cấp request, distributed tracing, đồ thị service
+- **Istio ambient mode** (2025+) -- Mesh không sidecar dùng ztunnel trên mỗi node, giảm ~50% chi phí tài nguyên
+
+Khi nào dùng mesh: 10+ microservice, yêu cầu mTLS nghiêm ngặt, cần traffic splitting không qua Argo Rollouts. Khi nào tránh: cluster nhỏ (&lt;5 service), team chưa quen debug proxy, ngân sách tài nguyên hạn hẹp.
+
+### Chiến lược Scaling
+
+**Horizontal Pod Autoscaler (HPA)**
+
+HPA tự động điều chỉnh số lượng replica dựa trên metric. Thực hành tốt nhất:
+- Dùng custom metric (request rate, queue depth) thay vì CPU cho workload inference
+- Đặt `scaleDown.stabilizationWindowSeconds` từ 300 trở lên để tránh dao động
+- Không bao giờ dùng memory làm metric HPA chính -- quá chậm và thường dẫn đến OOMKill khi scale down
+- Cho workload GPU, scale theo `gpu_utilization` hoặc `inference_queue_length`
+
+**KEDA (Kubernetes Event-Driven Autoscaling)**
+
+KEDA mở rộng HPA với 60+ nguồn sự kiện (Kafka, RabbitMQ, Redis, Prometheus, HTTP, cron). KEDA lý tưởng cho batch inference, xử lý bất đồng bộ, và workload có pattern traffic dự đoán được -- đặc biệt khi cần scale về zero.
+
+**Cluster Autoscaler so với Karpenter**
+
+<CompareTable
+  items={["Cluster Autoscaler", "Karpenter"]}
+  dimensions={["Phạm vi", "Tốc độ cung cấp", "Linh hoạt instance", "Xử lý spot", "Hỗ trợ cloud"]}
+  data={[
+    ["Scale nhóm node định sẵn", "Cung cấp node kích thước phù hợp riêng lẻ"],
+    ["2–5 phút", "30–60 giây"],
+    ["Chỉ instance type định sẵn", "Tự chọn instance type tối ưu"],
+    ["Cơ bản", "Hạng nhất: consolidation, drift, on-demand fallback"],
+    ["AWS, GCP, Azure", "AWS EKS chính; đang mở rộng"]
+  ]}
+/>
+
+### Chiến lược Triển khai
+
+**Rolling Update (Mặc định)** -- An toàn, không downtime, nhưng rollback chậm (phải re-deploy phiên bản trước).
+
+**Blue-Green với Service** -- Chạy hai Deployment đầy đủ, chuyển Service selector. Rollback tức thì nhưng cần 2x tài nguyên trong quá trình triển khai.
+
+**Canary với Argo Rollouts** -- Tiêu chuẩn vàng cho triển khai model ML production: dần dần chuyển traffic, xác thực metric tại mỗi bước, tự động rollback khi thất bại.
+
+<WhyPrompt
+  question="Tại sao GitOps tốt hơn chạy 'helm upgrade' trực tiếp từ CI?"
+  answer="helm upgrade trực tiếp trong CI có nghĩa là trạng thái cluster chỉ tồn tại trong log CI -- không có audit trail, không phát hiện drift, và không tự phục hồi. Nếu ai đó chạy kubectl thủ công, cluster âm thầm phân kỳ khỏi những gì CI đã deploy. GitOps (ArgoCD/Flux) xử lý Git như nguồn sự thật duy nhất: mọi thay đổi là một PR với lịch sử review, controller liên tục điều chỉnh và cảnh báo về drift, và rollback chỉ là git revert."
+/>
+
+## Ứng dụng Thực tế
+
+### AI/ML trên Kubernetes
+
+**GPU Scheduling**
+
+NVIDIA GPU Operator cài đặt mọi thứ cần cho workload GPU: device driver, container toolkit, DCGM, và device plugin xuất `nvidia.com/gpu` như tài nguyên có thể schedule.
+
+Quan trọng: GPU request phải bằng limit. Khác với CPU/memory, GPU không thể overcommit. Pod yêu cầu 1 GPU được truy cập độc quyền GPU đó.
+
+**Multi-Instance GPU (MIG)** -- NVIDIA A100/H100 có thể chia thành tối đa 7 GPU instance cách ly với memory và compute riêng.
+
+**KServe cho Model Serving** -- Tính năng chính:
+- **Scale to zero** -- Tiết kiệm chi phí GPU khi không có traffic (cold start ~30 giây)
+- **Canary rollout** -- Định tuyến phần trăm traffic đến phiên bản model mới
+- **Serving đa model** -- Đóng gói nhiều model nhỏ trên một GPU
+
+**Hệ thống Hàng đợi GPU Scheduling**
+
+Cho cluster GPU đa tenant, dùng scheduling dựa trên hàng đợi:
+- **Kueue** -- Kubernetes-native job queuing. Quản lý quota, chia sẻ công bằng, và ưu tiên giữa các team. Khuyến nghị cho hầu hết trường hợp (2025+).
+- **Volcano** -- Batch scheduler với gang scheduling (tất-cả-hoặc-không-gì cho nhóm Pod distributed training).
+
+### Stack Observability
+
+**Prometheus + Grafana** -- Stack giám sát chuẩn. Metric chính cần giám sát:
+- **Cluster**: CPU/memory node, số Pod, Pod pending
+- **Ứng dụng**: request rate, error rate, latency (p50, p95, p99)
+- **GPU**: `DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, `DCGM_FI_DEV_POWER_USAGE`
+- **etcd**: `etcd_disk_wal_fsync_duration_seconds`, `etcd_server_proposals_committed_total`
+
+**Loki cho Log** -- Log aggregation chỉ index label, rẻ hơn đáng kể so với Elasticsearch.
+
+**Distributed Tracing** -- Jaeger hoặc Tempo để trace request qua microservice.
+
+## Đánh đổi Quan trọng
+
+### Bảo mật
+
+**RBAC** -- Thực hành tốt nhất:
+- Không bao giờ dùng `*` (wildcard) verb hoặc resource trong production
+- Dùng Role (namespaced) thay ClusterRole khi có thể
+- Tạo ServiceAccount riêng cho từng ứng dụng, không bao giờ dùng `default`
+
+**Pod Security Standards** -- Ba mức được áp dụng qua namespace label:
+
+| Mức | Cho phép |
+|-------|---------------|
+| Privileged | Không hạn chế (chỉ system namespace) |
+| Baseline | Ngăn leo thang đặc quyền đã biết |
+| Restricted | Cứng hoá (không root, read-only rootfs, bỏ tất cả capability) |
+
+**Quản lý Secret**
+
+Kubernetes Secret được mã hoá base64, KHÔNG phải mã hoá. Cách tiếp cận production:
+1. Bật `EncryptionConfiguration` để mã hoá secret khi lưu trong etcd
+2. **External Secrets Operator** -- Đồng bộ từ AWS Secrets Manager, HashiCorp Vault, GCP Secret Manager
+3. **Sealed Secrets** -- Mã hoá secret trong Git bằng mã hoá bất đối xứng
+
+### Tối ưu Chi phí
+
+**Lớp QoS** (xác định bởi request/limit):
+- **Guaranteed** -- request == limit cho tất cả container. Đầu tiên được schedule, cuối cùng bị evict. Dùng cho workload GPU và service quan trọng.
+- **Burstable** -- request &lt; limit. Tốt cho hầu hết workload.
+- **BestEffort** -- Không request hoặc limit. Evict đầu tiên. Không bao giờ dùng trong production.
+
+**Chiến lược Right-Sizing**:
+1. Deploy VPA ở chế độ "Off" trong 1 tuần
+2. Đặt request theo giá trị p95 khuyến nghị của VPA
+3. Đặt memory limit 1.5x request (đệm cho spike)
+4. Bỏ CPU limit trong hầu hết trường hợp (tránh throttling, cho pod burst)
+
+### Các Lỗi Thường gặp
+
+1. **Không có resource request/limit** -- Pod nhận QoS BestEffort, bị evict ngẫu nhiên khi node áp lực
+2. **CPU limit quá chặt** -- Gây CPU throttling dù node còn dư. Cân nhắc bỏ CPU limit.
+3. **Không có Pod Disruption Budget** -- Nâng cấp cluster và drain node giết tất cả pod cùng lúc
+4. **Liveness probe quá quyết liệt** -- Giết model ML khởi động chậm. Luôn thêm startup probe cho model tải >30 giây
+5. **Secret dạng plain YAML trong Git** -- Dùng External Secrets Operator hoặc Sealed Secrets
+6. **Bỏ qua NetworkPolicy** -- Mặc định cho phép tất cả traffic. Áp deny-all, rồi allowlist.
+7. **Không có pod topology spread** -- Tất cả replica đặt trên một node, single point of failure
+8. **Dùng image tag `latest`** -- Không thể rollback, triển khai không dự đoán được. Luôn dùng tag bất biến (git SHA hoặc semver).
+
+<Diagram
+  title="Vòng đời Pod"
+  steps={[
+    "Pending — scheduler đang tìm node; image pull có thể đang diễn ra",
+    "Init Containers — chạy tuần tự; tất cả phải thành công trước khi container chính khởi động",
+    "Startup Probe — kiểm tra một lần cho app khởi động chậm (ví dụ: nạp model weight)",
+    "Running — ít nhất một container đang chạy; liveness probe đang hoạt động",
+    "Ready — readiness probe qua; Pod được thêm vào Service endpoint và nhận traffic",
+    "Terminating — bị xóa khỏi endpoint; hook preStop chạy; SIGTERM rồi SIGKILL sau grace period"
+  ]}
+/>
+
+<Quiz question="Probe nào quan trọng cho model ML cần 2+ phút để nạp weight vào bộ nhớ GPU?">
+  <Option>livenessProbe — giết container không phản hồi</Option>
+  <Option>readinessProbe — xóa pod khỏi traffic cho đến khi sẵn sàng</Option>
+  <Option correct>startupProbe — trì hoãn liveness/readiness cho đến khi app khởi động hoàn toàn</Option>
+  <Option>hook preStop — chạy trước khi container bị chấm dứt</Option>
+</Quiz>
+
+## Tài liệu Đọc thêm
+
+- [Kubernetes Official Documentation](https://kubernetes.io/docs/) -- Tài liệu tham chiếu chính thức
+- [Kubernetes Architecture Explained (DevOpsCube)](https://devopscube.com/kubernetes-architecture-explained/) -- Hướng dẫn kiến trúc trực quan
+- [CNCF: Considerations for AI on Kubernetes](https://www.cncf.io/blog/2025/09/05/considerations-when-doing-ai-on-kubernetes/) -- Pattern workload AI/ML
+- [Kubernetes GPU Scheduling Patterns (2025)](https://debugg.ai/resources/kubernetes-gpu-scheduling-2025-kueue-volcano-mig) -- Đi sâu Kueue, Volcano, MIG
+- [Argo Rollouts Documentation](https://argo-rollouts.readthedocs.io/en/stable/concepts/) -- Triển khai dần dần
+- [ArgoCD Documentation](https://argo-cd.readthedocs.io/en/stable/) -- GitOps
+- [KServe Documentation](https://kserve.github.io/website/docs/intro) -- Model serving trên K8s
+
+## Cheatsheet
+
+### Lệnh kubectl Thiết yếu
+
+```bash
+# Thông tin cluster
+kubectl cluster-info
+kubectl get nodes -o wide
+kubectl top nodes                    # Mức sử dụng tài nguyên node
+kubectl top pods -n ml-serving       # Mức sử dụng tài nguyên pod
+
+# Quản lý workload
+kubectl get pods -n ml-serving -o wide --show-labels
+kubectl describe pod <name> -n ml-serving
+kubectl logs <pod> -c <container> -f --tail=100
+kubectl logs <pod> --previous        # Log từ container đã crash
+kubectl exec -it <pod> -c <container> -- /bin/sh
+
+# Deployment
+kubectl rollout status deployment/inference -n ml-serving
+kubectl rollout history deployment/inference -n ml-serving
+kubectl rollout undo deployment/inference -n ml-serving
+kubectl scale deployment/inference --replicas=5 -n ml-serving
+
+# Debug
+kubectl get events -n ml-serving --sort-by=.lastTimestamp
+kubectl auth can-i --list --as=system:serviceaccount:ml-serving:deploy-sa
+
+# GPU
+kubectl get nodes -l nvidia.com/gpu.present=true
+kubectl describe node <gpu-node> | grep -A5 "Allocated resources"
+```
+
+### Tham chiếu Nhanh Lớp QoS
+
+```
+Guaranteed: request == limit (tất cả container)    -> Workload GPU, service quan trọng
+Burstable:  request < limit (ít nhất một cái đặt)  -> Hầu hết workload
+BestEffort: không request hoặc limit               -> Không bao giờ trong production
+```
+
+### Tham chiếu Nhanh Chuyển đổi Tài nguyên
+
+| Tài nguyên | 1 đơn vị | Giá trị phổ biến |
+|----------|--------|---------------|
+| CPU | 1 core = 1000m | Request: 250m-2, Limit: 1-4 |
+| Memory | 1Gi = 1024Mi | Request: 512Mi-8Gi, Limit: 1Gi-16Gi |
+| GPU | 1 = 1 GPU đầy đủ | Luôn request == limit |

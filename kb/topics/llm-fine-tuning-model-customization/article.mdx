@@ -1,0 +1,747 @@
+---
+title: "LLM Fine-Tuning & Model Customization"
+domain: "ai-engineering"
+tags: [fine-tuning, llm, lora, qlora, model-training, ai-engineering, alignment, dpo, rlhf, quantization, deployment]
+created: "2026-03-20"
+updated: "2026-03-20"
+sources:
+  - "https://arxiv.org/abs/2106.09685"
+  - "https://arxiv.org/abs/2305.18290"
+  - "https://arxiv.org/abs/2501.12948"
+  - "https://arxiv.org/abs/2503.14476"
+  - "https://arxiv.org/html/2510.00206v1"
+  - "https://magazine.sebastianraschka.com/p/practical-tips-for-finetuning-llms"
+  - "https://magazine.sebastianraschka.com/p/the-state-of-llm-reasoning-model-training"
+  - "https://www.philschmid.de/rl-with-llms-in-2025-dpo"
+  - "https://llm-stats.com/blog/research/post-training-techniques-2026"
+  - "https://docs.vllm.ai/en/latest/features/quantization/"
+  - "https://lightning.ai/pages/community/lora-insights/"
+  - "https://dev.to/ultraduneai/eval-003-fine-tuning-in-2026-axolotl-vs-unsloth-vs-trl-vs-llama-factory-2ohg"
+  - "https://modal.com/blog/fine-tuning-llms"
+  - "https://blogs.nvidia.com/blog/rtx-ai-garage-fine-tuning-unsloth-dgx-spark/"
+  - "https://unslothai.substack.com/p/unsloth-2026-update-faster-moe"
+  - "https://umesh-malik.com/blog/rag-vs-fine-tuning-llms-2026"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "vector-databases-embeddings"
+  - "mlops-model-deployment-pipelines"
+  - "llm-evaluation-testing-strategies"
+  - "transformer-architecture-attention-mechanisms"
+  - "synthetic-data-generation-llm-training"
+  - "ai-image-generation-diffusion-models"
+status: "draft"
+---
+
+## Overview
+
+Model customization is the spectrum of techniques for making LLMs do what you need. As an AI engineer, you already know prompting and RAG -- fine-tuning is the next lever you reach for when those aren't enough. The key mental model: **prompting changes what the model sees right now, RAG changes what facts it can access, and fine-tuning changes how the model behaves every time**. Fine-tuning bakes knowledge, style, reasoning patterns, or domain expertise into the model's weights through gradient updates on your data. It's more expensive and less flexible than prompting, but it produces models that are faster at inference (no lengthy system prompts), more consistent in behavior, and capable of learning patterns that can't be described in instructions alone.
+
+The customization spectrum, from lightest to heaviest intervention, is: **zero-shot prompting -> few-shot prompting -> prompt engineering with system prompts -> RAG (retrieval-augmented generation) -> fine-tuning (LoRA/QLoRA) -> full fine-tuning -> continued pre-training -> training from scratch**. Each step up the ladder costs more, takes longer, and requires more data -- but unlocks capabilities the previous step can't achieve. The 2025-2026 consensus is that most production teams should start at the left side and move right only when they hit measurable limitations. The hybrid pattern -- RAG for dynamic facts, fine-tuning for behavior and style -- is the dominant production architecture for domain-specific applications.
+
+For an AI engineer building products, the practical question is never "should I fine-tune?" but "does fine-tuning solve a problem that cheaper approaches can't?" This note gives you the technical depth to answer that question, execute fine-tuning when it's the right choice, and deploy fine-tuned models to production. It connects directly to your existing knowledge of [RAG](../rag-retrieval-augmented-generation/note.md) (which handles dynamic knowledge retrieval), [prompt engineering](../prompt-engineering-llm-optimization/note.md) (the first line of customization), and [AI agents](../ai-agents-agentic-workflows/note.md) (which can use fine-tuned models as their reasoning engine).
+
+<Quiz question="Your app needs to answer questions about your company's internal product catalog, which updates weekly. Which approach fits best?">
+  <Option>Fine-tune a 7B model on catalog data</Option>
+  <Option correct>Use RAG to retrieve from the live catalog at query time</Option>
+  <Option>Use few-shot prompting with 10 catalog examples</Option>
+  <Option>Continue pre-training on catalog documents</Option>
+</Quiz>
+
+## Core Concepts
+
+### Transfer Learning and the Pre-training/Fine-tuning Paradigm
+
+Modern LLMs learn general language understanding during pre-training on trillions of tokens. Fine-tuning leverages this foundation by updating weights on a much smaller, task-specific dataset. The model transfers its general capabilities (grammar, reasoning, world knowledge) to your specific domain. This is why fine-tuning works with surprisingly little data -- you're not teaching the model language from scratch, you're nudging it toward your specific use case.
+
+**Key insight**: Pre-training teaches the model *what language is*. Fine-tuning teaches it *what you want it to do*.
+
+### Catastrophic Forgetting
+
+When you fine-tune aggressively, the model can lose previously learned capabilities. Fine-tuning on medical data might degrade the model's ability to write code. Mitigation strategies:
+
+- **Low learning rates** (1e-5 to 5e-5 for full fine-tuning, 1e-4 to 3e-4 for LoRA)
+- **Parameter-efficient methods** (LoRA) that freeze most weights
+- **Data mixing** -- include some general-purpose data alongside domain-specific data
+- **Early stopping** based on validation loss on a held-out general benchmark
+
+### Training Fundamentals for LLM Context
+
+- **Learning rate**: The most important hyperparameter. Too high = catastrophic forgetting, too low = wasted compute. Use cosine scheduling with warmup (5-10% of steps).
+- **Epochs**: Number of complete passes through the training data. For LLM fine-tuning, 1-3 epochs is typical. More than 5 epochs almost always causes overfitting.
+- **Batch size**: Affects training stability and speed. Effective batch size = micro_batch_size * gradient_accumulation_steps * num_gpus. Larger batches = smoother gradients but more VRAM.
+- **Loss curves**: Training loss should decrease smoothly. Watch validation loss -- if it starts increasing while training loss decreases, you're overfitting.
+
+### The Customization Decision Framework
+
+| Approach | When to Use | Data Needed | Cost | Time |
+|----------|-------------|-------------|------|------|
+| Prompt engineering | First attempt for any task | 0 examples | Hours | Minutes |
+| Few-shot prompting | Need consistent format/style | 3-10 examples | Hours | Minutes |
+| RAG | Need dynamic/proprietary knowledge | Your knowledge base | $70-1000/mo | Days |
+| Fine-tuning (LoRA) | Need consistent behavior/style/domain expertise | 100-10,000 examples | $50-3,000 | Hours-days |
+| Full fine-tuning | Maximum quality, large budget | 10,000+ examples | $3,000-50,000 | Days-weeks |
+| Continued pre-training | Need deep domain language understanding | Millions of tokens | $50,000+ | Weeks |
+
+**When fine-tuning IS the right choice:**
+- You need a specific output format/style that prompting can't reliably produce
+- You need to reduce latency by eliminating long system prompts and few-shot examples
+- You need to reduce cost by using a smaller model that matches a larger model's quality on your task
+- You need the model to learn domain-specific reasoning patterns (legal analysis, medical coding)
+- You need to align model behavior with specific policies (content moderation, brand voice)
+
+**When fine-tuning is NOT the right choice:**
+- You need the model to know recent facts (use RAG)
+- You can solve it with better prompting (try harder first)
+- Your data changes frequently (fine-tuned knowledge is frozen at training time)
+- You have fewer than 50 high-quality examples
+- You're trying to add broad world knowledge (use RAG or a larger base model)
+
+<Diagram
+  title="Fine-Tuning Pipeline"
+  steps={[
+    "Collect & clean task-specific data (100–10K examples)",
+    "Choose base model matching task domain",
+    "Select method: QLoRA (low budget) → LoRA → Full FT",
+    "Train: SFT → optionally DPO/GRPO for alignment",
+    "Evaluate: task evals + regression benchmarks",
+    "Quantize for deployment: AWQ (GPU) or GGUF (CPU/edge)",
+    "Serve via vLLM / Ollama / managed API"
+  ]}
+/>
+
+## How It Works
+
+### Fine-Tuning Methods
+
+#### Full Fine-Tuning
+
+Updates all model parameters. Produces the highest quality results but requires the most compute, memory, and data. For a 7B model, you need ~56GB VRAM (fp16) just for the model weights, plus optimizer states (2x weights for Adam), gradients, and activations. Practically, this means 2-4x A100 80GB GPUs for a 7B model and a full node of 8x H100s for 70B.
+
+```python
+# Full fine-tuning with Hugging Face Transformers
+from transformers import AutoModelForCausalLM, TrainingArguments, Trainer
+
+model = AutoModelForCausalLM.from_pretrained("meta-llama/Llama-3.1-8B")
+# All parameters are trainable -- ~8 billion parameters
+
+training_args = TrainingArguments(
+    output_dir="./output",
+    num_train_epochs=3,
+    per_device_train_batch_size=4,
+    gradient_accumulation_steps=4,
+    learning_rate=2e-5,          # Lower LR for full fine-tuning
+    warmup_ratio=0.1,
+    lr_scheduler_type="cosine",
+    bf16=True,
+    logging_steps=10,
+    save_strategy="epoch",
+    evaluation_strategy="epoch",
+)
+```
+
+#### LoRA (Low-Rank Adaptation)
+
+**The dominant fine-tuning method in 2025-2026.** LoRA freezes all pre-trained weights and injects small trainable matrices into transformer layers.
+
+**Math intuition**: When you fine-tune a weight matrix W (d x d), the update delta-W has much lower rank than d. LoRA exploits this by decomposing delta-W into two smaller matrices:
+
+```
+W' = W + (alpha/r) * B @ A
+
+Where:
+  W  = frozen pre-trained weight matrix (d x d)
+  A  = trainable matrix (r x d), initialized with random Gaussian
+  B  = trainable matrix (d x r), initialized with zeros
+  r  = rank (typically 8-64), much smaller than d
+  alpha = scaling factor (controls update magnitude)
+```
+
+For a 4096 x 4096 weight matrix:
+- Full fine-tuning: 16.7M parameters to update
+- LoRA with rank 16: 2 * 4096 * 16 = 131K parameters (0.8% of full)
+
+**This reduces trainable parameters by 100-10,000x and GPU memory by 3x** while achieving comparable quality for most tasks.
+
+**Key hyperparameters:**
+- **rank (r)**: Higher = more capacity but more memory. Start with 16, increase to 32-64 for complex tasks.
+- **alpha**: Scaling factor. Common practice: set alpha = 2 * rank.
+- **target_modules**: Which layers to add LoRA to. Attention layers (q_proj, k_proj, v_proj, o_proj) are standard. Adding MLP layers (gate_proj, up_proj, down_proj) gives ~5-10% quality boost.
+- **dropout**: 0.05-0.1 for regularization.
+
+```python
+from peft import LoraConfig, get_peft_model, TaskType
+
+lora_config = LoraConfig(
+    task_type=TaskType.CAUSAL_LM,
+    r=16,                               # Rank
+    lora_alpha=32,                       # Alpha = 2 * r
+    lora_dropout=0.05,
+    target_modules=[
+        "q_proj", "k_proj", "v_proj", "o_proj",  # Attention
+        "gate_proj", "up_proj", "down_proj",       # MLP (optional, +quality)
+    ],
+    bias="none",
+)
+
+model = AutoModelForCausalLM.from_pretrained(
+    "meta-llama/Llama-3.1-8B",
+    torch_dtype=torch.bfloat16,
+)
+model = get_peft_model(model, lora_config)
+model.print_trainable_parameters()
+# trainable params: 41,943,040 || all params: 8,072,204,288 || trainable%: 0.52%
+```
+
+<WhyPrompt
+  question="Why does choosing a higher LoRA rank (r) not always lead to better results?"
+  answer="A higher rank increases the number of trainable parameters, giving the adapter more capacity. But with limited data this extra capacity leads to overfitting — the model memorizes training examples rather than generalizing. Higher rank also consumes more GPU memory and trains more slowly. Empirically, rank 16 performs near-identically to rank 64 on most supervised fine-tuning tasks; only complex reasoning or multi-skill tasks benefit from r=32–64. Start at 16 and only increase if validation loss plateaus with more data."
+/>
+
+#### QLoRA (Quantized LoRA)
+
+QLoRA = 4-bit quantization of base model + LoRA adapters in higher precision. This makes fine-tuning a 7B model possible on a single 16GB GPU.
+
+**How it works**: The base model weights are loaded in 4-bit NF4 (Normal Float 4) quantization. During forward pass, they're dequantized on-the-fly to bf16 for computation. LoRA adapters train in bf16/fp16. Paged optimizers handle VRAM spikes by offloading optimizer states to CPU.
+
+**Trade-off**: QLoRA saves ~33% GPU memory compared to LoRA, but training is ~39% slower due to quantization/dequantization overhead.
+
+```python
+from transformers import BitsAndBytesConfig
+
+bnb_config = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_quant_type="nf4",           # NF4 is optimal for normally-distributed weights
+    bnb_4bit_compute_dtype=torch.bfloat16,
+    bnb_4bit_use_double_quant=True,       # Quantize the quantization constants too
+)
+
+model = AutoModelForCausalLM.from_pretrained(
+    "meta-llama/Llama-3.1-8B",
+    quantization_config=bnb_config,
+    device_map="auto",
+)
+model = get_peft_model(model, lora_config)  # Same LoRA config as above
+```
+
+#### Other Parameter-Efficient Methods
+
+- **Prefix Tuning**: Prepends learnable vectors to attention keys/values at each layer. Good for generation tasks, but less popular than LoRA due to lower quality.
+- **Adapter Layers**: Inserts small bottleneck MLP modules between transformer layers. More parameters than LoRA for same quality. Used in early adapter research.
+- **IA3 (Infused Adapter by Inhibiting and Amplifying Inner Activations)**: Learns element-wise scaling vectors. Fewest trainable parameters but lower quality ceiling.
+
+**In practice, LoRA/QLoRA dominates.** The others are mostly of academic interest in 2025-2026.
+
+<CompareTable
+  items={["Full Fine-Tuning", "LoRA", "QLoRA"]}
+  dimensions={["Trainable Params", "GPU Memory (7B model)", "Training Speed", "Quality Ceiling", "Min GPU", "Best For"]}
+  data={[
+    ["100% of weights (~7B)", "~0.5–2% of weights", "~0.5–2% of weights (in bf16)"],
+    ["~42GB (fp16 + Adam)", "~14GB (bf16 + optimizer)", "~7GB (4-bit base + LoRA)"],
+    ["Fastest per step", "~1.4x slower than full FT", "~2x slower than full FT"],
+    ["Highest", "High (near full FT)", "Slightly below LoRA"],
+    ["2–4x A100 80GB", "1x A100 40GB", "1x RTX 4090 / A100 40GB"],
+    ["Maximum quality, large budget", "Most production fine-tuning", "Single-GPU, low-budget runs"]
+  ]}
+/>
+
+### Alignment Techniques
+
+The second axis of fine-tuning: making models behave according to human preferences.
+
+#### SFT (Supervised Fine-Tuning)
+
+The foundation step. Train on instruction-response pairs to teach the model to follow instructions.
+
+```json
+{"messages": [
+  {"role": "system", "content": "You are a helpful assistant."},
+  {"role": "user", "content": "Explain quantum computing in simple terms."},
+  {"role": "assistant", "content": "Think of regular computers as..."}
+]}
+```
+
+#### RLHF (Reinforcement Learning from Human Feedback)
+
+The original alignment method (ChatGPT, Claude). Three stages:
+1. **SFT** -- Train on high-quality demonstration data
+2. **Reward Model Training** -- Humans rank outputs, train a model to predict human preference scores
+3. **PPO (Proximal Policy Optimization)** -- Use the reward model to fine-tune the LLM via RL
+
+**Pros**: Powerful, proven at scale. **Cons**: Complex (3 models in memory simultaneously), unstable training, reward hacking (model exploits the reward model).
+
+#### DPO (Direct Preference Optimization)
+
+**The standard for 2025-2026 alignment.** DPO eliminates the reward model entirely. It reframes preference learning as a classification problem: given a prompt and a chosen/rejected response pair, directly optimize the LLM to prefer the chosen output.
+
+```
+Loss = -log(sigmoid(beta * (log_pi(chosen) - log_pi_ref(chosen) - log_pi(rejected) + log_pi_ref(rejected))))
+```
+
+**Practical advantages over RLHF**: Simpler (no reward model), more stable training, comparable quality. Only needs preference pairs, not absolute scores.
+
+```python
+from trl import DPOTrainer, DPOConfig
+
+# Dataset format: prompt, chosen, rejected
+dpo_config = DPOConfig(
+    output_dir="./dpo_output",
+    beta=0.1,                     # Temperature -- lower = stronger preference
+    learning_rate=5e-7,
+    num_train_epochs=1,
+    per_device_train_batch_size=4,
+    bf16=True,
+)
+
+trainer = DPOTrainer(
+    model=model,
+    ref_model=ref_model,           # Frozen copy of the SFT model
+    args=dpo_config,
+    train_dataset=dataset,
+    tokenizer=tokenizer,
+)
+trainer.train()
+```
+
+#### ORPO (Odds Ratio Preference Optimization)
+
+Combines SFT and preference optimization into one training stage using odds ratios. Eliminates the distribution shift between SFT and preference tuning. Simpler than DPO (no reference model needed) but less battle-tested.
+
+#### GRPO (Group Relative Policy Optimization) -- 2025-2026 Frontier
+
+Pioneered by DeepSeek-R1. The breakthrough idea: **eliminate the critic model entirely**. GRPO samples multiple responses per prompt, ranks them within the group, and uses relative advantages to update the policy. This is the algorithm behind emergent reasoning capabilities -- models developing chain-of-thought and self-reflection without explicit reasoning training data.
+
+**DAPO (Dynamic Advantage Policy Optimization)** improves on GRPO with:
+- Clip-higher: Wider clipping range to encourage exploration
+- Dynamic sampling: Filters out prompts where all responses are correct/incorrect
+- Token-level loss: Longer responses get proportional gradient influence
+- Overlong reward shaping: Soft penalty for truncated responses
+
+DAPO achieves 50 on AIME 2024 (vs DeepSeek-R1's 47) with 50% of the training steps.
+
+### The Modern Post-Training Stack (2025-2026)
+
+The current best practice is a modular pipeline:
+
+```
+Base Model
+  -> SFT (instruction following)
+  -> Preference Optimization (DPO/SimPO/KTO for alignment)
+  -> RL with Verifiable Rewards (GRPO/DAPO for reasoning)
+  -> Model Merging / Quantization (deployment optimization)
+```
+
+## Practical Applications
+
+### Data Preparation
+
+**Quality > Quantity.** 1,000 excellent examples beat 10,000 mediocre ones. Research consistently shows this in 2025-2026.
+
+**Data requirements by task:**
+
+| Task Type | Minimum Examples | Sweet Spot | Format |
+|-----------|-----------------|------------|--------|
+| Style/tone adaptation | 50-100 | 500-1,000 | Instruction-response pairs |
+| Domain Q&A | 200-500 | 1,000-5,000 | Chat messages |
+| Classification | 100-200 | 500-2,000 | Input-label pairs |
+| Code generation | 500-1,000 | 5,000-10,000 | Problem-solution pairs |
+| Complex reasoning | 1,000+ | 5,000-10,000 | Multi-step demonstrations |
+
+**Data format (OpenAI/standard chat format):**
+
+```jsonl
+{"messages": [{"role": "system", "content": "..."}, {"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
+{"messages": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
+```
+
+**Data quality checklist:**
+1. Deduplicate (exact and near-duplicate removal)
+2. Remove low-quality examples (too short, nonsensical, contradictory)
+3. Ensure consistent formatting across all examples
+4. Balance categories/topics (avoid the model learning one thing and forgetting the rest)
+5. Hold out 10-20% for validation
+6. Include edge cases and difficult examples
+7. If using synthetic data, validate a random sample manually
+
+### Synthetic Data Generation
+
+The dominant trend in 2025-2026. Use a larger model (GPT-4o, Claude) to generate training data for a smaller model.
+
+```python
+# Generate training data using a teacher model
+import anthropic
+
+client = anthropic.Anthropic()
+
+def generate_training_example(topic, style_guide):
+    response = client.messages.create(
+        model="claude-sonnet-4-20250514",
+        max_tokens=1024,
+        messages=[{
+            "role": "user",
+            "content": f"""Generate a training example for fine-tuning.
+Topic: {topic}
+Style: {style_guide}
+
+Output as JSON with "user" and "assistant" fields.
+The assistant response should be high-quality, detailed, and match the style guide."""
+        }]
+    )
+    return response.content[0].text
+
+# Generate, validate, deduplicate, and train
+```
+
+**Caution**: Synthetic data can cause model collapse if not carefully managed. Always validate quality and maintain diversity.
+
+### 2026 Advances: Unsloth Studio, LoRAFusion, and MoE Training
+
+**Unsloth Studio (March 2026)**: A no-code local interface for the full fine-tuning lifecycle. Key new capabilities:
+- **12x faster MoE training** with >35% less VRAM via new Triton and math kernels
+- **GRPO support** for training reasoning models without a separate critic model
+- **Embedding model support** (1.8-3.3x faster BERT/classifier training with 20% less VRAM)
+- **Ultra-long context RL** -- ~7x longer context RL with no accuracy or speed degradation
+
+**LoRAFusion (EuroSys 2026)**: System-level optimization for distributed LoRA training. Fine-tuning LLaMA-3.1-70B with LoRA rank 16 adds only 0.29% parameters, reducing GPU memory to 142GB while achieving 1.47x average end-to-end speedup over Megatron-LM.
+
+**vLLM v0.17 (2026)**: Now supports Multi-LoRA serving (serve dozens of fine-tuned adapters from one base model), FlashAttention 4 backend on Blackwell GPUs, and a `--performance-mode` flag (balanced/interactivity/throughput) for workload-specific tuning without hand-tuning flags. Multi-LoRA on H200 reaches 26 OTPS for GPT-OSS 20B.
+
+**Evolution Strategies for Fine-Tuning**: Cognizant AI Lab demonstrated that evolution strategies can fine-tune full parameter sets of LLMs, outperforming state-of-the-art RL methods on sample efficiency and robustness in some scenarios.
+
+### Training with Unsloth (Fastest Single-GPU Option)
+
+```python
+from unsloth import FastLanguageModel
+
+# Load model with Unsloth's optimized kernels (2-5x faster)
+model, tokenizer = FastLanguageModel.from_pretrained(
+    model_name="unsloth/Llama-3.1-8B-Instruct",
+    max_seq_length=4096,
+    dtype=None,            # Auto-detect
+    load_in_4bit=True,     # QLoRA
+)
+
+model = FastLanguageModel.get_peft_model(
+    model,
+    r=16,
+    target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
+                     "gate_proj", "up_proj", "down_proj"],
+    lora_alpha=32,
+    lora_dropout=0.05,
+    bias="none",
+    use_gradient_checkpointing="unsloth",  # Unsloth's optimized checkpointing
+)
+
+from trl import SFTTrainer, SFTConfig
+
+trainer = SFTTrainer(
+    model=model,
+    tokenizer=tokenizer,
+    train_dataset=dataset,
+    args=SFTConfig(
+        output_dir="./output",
+        per_device_train_batch_size=4,
+        gradient_accumulation_steps=4,
+        num_train_epochs=3,
+        learning_rate=2e-4,
+        lr_scheduler_type="cosine",
+        warmup_ratio=0.1,
+        bf16=True,
+        logging_steps=10,
+        save_strategy="epoch",
+        max_seq_length=4096,
+    ),
+)
+trainer.train()
+
+# Save and export
+model.save_pretrained_merged("./merged_model", tokenizer, save_method="merged_16bit")
+# Or export to GGUF for Ollama/llama.cpp
+model.save_pretrained_gguf("./gguf_model", tokenizer, quantization_method="q4_k_m")
+```
+
+### OpenAI Fine-Tuning API (Managed Option)
+
+```python
+import openai
+
+# 1. Upload training data
+client = openai.OpenAI()
+file = client.files.create(
+    file=open("training_data.jsonl", "rb"),
+    purpose="fine-tune"
+)
+
+# 2. Create fine-tuning job
+job = client.fine_tuning.jobs.create(
+    training_file=file.id,
+    model="gpt-4o-2024-08-06",       # Base model
+    hyperparameters={
+        "n_epochs": 3,
+        "learning_rate_multiplier": 1.8,
+        "batch_size": "auto",
+    },
+    suffix="my-domain-expert",         # Custom model name suffix
+)
+
+# 3. Monitor training
+events = client.fine_tuning.jobs.list_events(fine_tuning_job_id=job.id)
+
+# 4. Use the fine-tuned model
+response = client.chat.completions.create(
+    model=f"ft:gpt-4o-2024-08-06:my-org::my-domain-expert",
+    messages=[{"role": "user", "content": "..."}]
+)
+```
+
+### Tools & Platforms Comparison
+
+| Tool | Best For | GPU Req | Ease | Key Feature |
+|------|----------|---------|------|-------------|
+| **Unsloth** | Single-GPU speed | 1x 16GB+ | Medium | 2-5x faster, 80% less VRAM |
+| **Axolotl** | Research, multi-GPU, RLHF | Multi-GPU | Advanced | FSDP, DeepSpeed, GRPO, QAT |
+| **LLaMA Factory** | Beginners, quick experiments | 1x 16GB+ | Easy | Web UI (LlamaBoard) |
+| **TRL** | Alignment (DPO/PPO/GRPO) | Varies | Medium | HF official, best alignment lib |
+| **OpenAI API** | Managed, GPT models | None | Easy | No infrastructure needed |
+| **Together AI** | Managed, open models | None | Easy | Fine-tune Llama/Mistral via API |
+| **Modal** | Serverless GPU training | None (cloud) | Medium | Pay-per-second, Python-native |
+
+<CompareTable
+  items={["Unsloth", "Axolotl", "LLaMA Factory", "TRL"]}
+  dimensions={["Primary Strength", "Difficulty", "Multi-GPU", "Alignment Support", "Notable Feature"]}
+  data={[
+    ["Single-GPU speed & VRAM savings", "Research, distributed training", "Beginner-friendly, GUI", "Official HF alignment library"],
+    ["Medium", "Advanced", "Easy", "Medium"],
+    ["No (single-GPU optimized)", "Yes (FSDP / DeepSpeed)", "Yes (limited)", "Yes (FSDP)"],
+    ["SFT + basic DPO via TRL", "DPO, PPO, GRPO, QAT", "SFT + DPO (via UI)", "DPO, PPO, GRPO, KTO, ORPO"],
+    ["2–5x faster kernels, 80% less VRAM", "Most flexible for research", "LlamaBoard web UI", "Widest alignment algorithm coverage"]
+  ]}
+/>
+
+## Cost Analysis
+
+### GPU Pricing (March 2026)
+
+| GPU | VRAM | Cloud ($/hr) | Best For |
+|-----|------|-------------|----------|
+| RTX 4090 | 24GB | $0.30-0.50 | QLoRA 7-8B |
+| A100 40GB | 40GB | $0.66-1.50 | LoRA 7-13B |
+| A100 80GB | 80GB | $1.00-2.30 | LoRA 30-70B, Full FT 7B |
+| H100 SXM | 80GB | $2.00-3.00 | Full FT 13B+, multi-GPU |
+
+**Budget providers**: Vast.ai ($0.50/hr A100), RunPod ($0.66/hr A100), Lambda Labs ($1.10/hr A100).
+**Premium providers**: AWS ($4.10/hr A100), GCP ($3.22/hr A100).
+
+### Fine-Tuning Cost Estimates
+
+| Model Size | Method | GPUs | Time | Estimated Cost |
+|-----------|--------|------|------|---------------|
+| 7-8B | QLoRA | 1x A100 40GB | 2-8 hrs | $5-50 |
+| 7-8B | LoRA | 1x A100 80GB | 1-4 hrs | $5-30 |
+| 13B | QLoRA | 1x A100 80GB | 4-16 hrs | $20-100 |
+| 70B | QLoRA | 1x A100 80GB | 20-80 hrs | $100-500 |
+| 70B | LoRA | 4x H100 | 10-50 hrs | $500-3,000 |
+
+### When Fine-Tuning ROI Beats Prompt Engineering
+
+Fine-tuning a smaller model (8B) to replace a larger one (70B or GPT-4o) pays off when:
+- **High inference volume**: If you're making 100K+ API calls/month, the savings from a cheaper model compound fast
+- **Latency requirements**: A fine-tuned 8B model with 50ms latency vs GPT-4o at 2-5s
+- **Prompt token savings**: Fine-tuned model doesn't need 2K-token system prompts + few-shot examples
+
+**Example ROI calculation:**
+- GPT-4o: 100K calls/mo * 1,500 avg tokens * $5/1M tokens = $750/mo
+- Fine-tuned Llama-8B on vLLM: $200/mo server + $50 training = $250 first month, $200/mo after
+- Break-even: Month 1
+
+## Production Deployment
+
+### Model Merging
+
+Combine multiple LoRA adapters or fine-tuned models into a single model:
+
+- **SLERP (Spherical Linear Interpolation)**: Smooth interpolation between two models on the weight hypersphere. Best for combining two similar models.
+- **TIES-Merging**: Resolves parameter conflicts by trimming small deltas, resolving sign conflicts, and merging. Works with 3+ models.
+- **DARE (Drop And REscale)**: Randomly drops parameters during merge and rescales. Produces surprisingly good results with high sparsity (90%+ dropped).
+
+Use case: Merge a code-tuned model with a reasoning-tuned model for a multi-skill assistant.
+
+```python
+# Using mergekit
+# mergekit-yaml config:
+# models:
+#   - model: ./code-lora
+#     parameters:
+#       weight: 0.6
+#   - model: ./reasoning-lora
+#     parameters:
+#       weight: 0.4
+# merge_method: ties
+# base_model: meta-llama/Llama-3.1-8B
+```
+
+### Quantization for Deployment
+
+| Method | Bits | Quality Loss | Speed | Use Case |
+|--------|------|-------------|-------|----------|
+| **FP16/BF16** | 16 | None | Baseline | Development, high-quality serving |
+| **INT8** | 8 | Minimal | 1.5x | Production with quality focus |
+| **GPTQ** | 4 | Low | 2-3x | GPU serving (vLLM, TGI) |
+| **AWQ** | 4 | Low | 2-3x | GPU serving (best quality/speed) |
+| **GGUF** | 2-8 | Varies | Varies | CPU/local inference (Ollama, llama.cpp) |
+
+**Best practice**: Fine-tune in bf16/fp16, then quantize for deployment. AWQ with Marlin kernels gives the best quality-to-speed ratio for GPU serving (10.9x speedup over naive).
+
+### Serving Infrastructure
+
+```bash
+# vLLM -- the standard for production GPU serving
+pip install vllm
+vllm serve ./merged_model --tensor-parallel-size 2 --quantization awq
+
+# Text Generation Inference (TGI) -- Hugging Face's option
+docker run --gpus all -p 8080:80 \
+  ghcr.io/huggingface/text-generation-inference \
+  --model-id ./merged_model --quantize awq
+
+# Ollama -- local development and edge deployment
+ollama create my-model -f Modelfile  # Modelfile points to GGUF
+ollama run my-model
+```
+
+### Evaluation Strategy
+
+1. **Task-specific evals** (most important): Evaluate on examples from YOUR actual use case. Hold out 10-20% of data for this.
+2. **LLM-as-Judge**: Use a stronger model (GPT-4o, Claude) to score outputs. Cheaper than human eval, correlates well. Use rubrics to reduce bias.
+3. **Regression testing**: Run standard benchmarks (MMLU, HumanEval, MT-Bench) to verify you haven't degraded general capabilities.
+4. **A/B testing**: Deploy fine-tuned model alongside baseline, measure real user metrics.
+5. **Human evaluation**: For high-stakes applications, have domain experts evaluate a sample.
+
+```python
+# Simple LLM-as-Judge evaluation
+def evaluate_response(question, baseline_response, finetuned_response):
+    prompt = f"""Compare these two responses to the question.
+
+Question: {question}
+Response A: {baseline_response}
+Response B: {finetuned_response}
+
+Rate each on: accuracy (1-5), relevance (1-5), completeness (1-5).
+Which is better overall? Explain briefly."""
+
+    # Use Claude or GPT-4o as judge
+    return call_judge_model(prompt)
+```
+
+## Key Trade-offs
+
+### Pros of Fine-Tuning
+- Consistent behavior without long prompts (lower latency, lower cost per call)
+- Can learn patterns impossible to describe in instructions
+- Enable smaller models to match larger model quality on specific tasks
+- Domain expertise baked into weights (faster inference)
+- Proprietary capability moat
+
+### Cons of Fine-Tuning
+- Training cost and time (hours to days, not minutes)
+- Frozen knowledge (can't update without retraining)
+- Requires high-quality training data (garbage in, garbage out)
+- Risk of catastrophic forgetting if not careful
+- Ongoing maintenance (base model updates mean retraining)
+- Harder to debug than prompt changes
+
+### Common Mistakes
+
+1. **Fine-tuning when RAG would suffice** -- If you need dynamic facts, use RAG. Fine-tuning can't be updated.
+2. **Bad data quality** -- The #1 cause of failed fine-tuning projects. Audit your data before training.
+3. **Wrong base model** -- Fine-tuning a code model for creative writing or vice versa. Match base model strengths to your task.
+4. **Overfitting on small datasets** -- With &lt;100 examples, the model memorizes instead of generalizing. Watch validation loss.
+5. **Training too long** -- 1-3 epochs is usually enough. More epochs = overfitting risk.
+6. **Ignoring evaluation** -- "It feels better" is not evaluation. Measure against held-out test data.
+7. **Not trying prompting hard enough first** -- Many teams jump to fine-tuning when better system prompts and structured outputs would solve the problem.
+8. **Mixing tasks in one fine-tune** -- A model fine-tuned for classification AND creative writing AND code review will be mediocre at all three. Fine-tune separate adapters.
+
+<Quiz question="You're fine-tuning a 7B model with only 80 high-quality SFT examples and notice training loss drops to near zero by epoch 2 while validation loss climbs. What is the most likely problem and correct action?">
+  <Option>The learning rate is too low — increase it to 1e-3</Option>
+  <Option>The model is underfitting — train for 10 more epochs</Option>
+  <Option correct>The model is overfitting — reduce epochs, add dropout, or generate more synthetic data</Option>
+  <Option>The base model is too large — switch to a 1B model</Option>
+</Quiz>
+
+## Further Reading
+
+- [LoRA paper (Hu et al., 2021)](https://arxiv.org/abs/2106.09685) -- The original low-rank adaptation paper
+- [DPO paper (Rafailov et al., 2023)](https://arxiv.org/abs/2305.18290) -- Direct Preference Optimization
+- [DeepSeek-R1 paper](https://arxiv.org/abs/2501.12948) -- GRPO and emergent reasoning through RL
+- [Sebastian Raschka: Practical Tips for LoRA](https://magazine.sebastianraschka.com/p/practical-tips-for-finetuning-llms) -- Insights from hundreds of experiments
+- [Philipp Schmid: Align LLMs with DPO & Synthetic Data](https://www.philschmid.de/rl-with-llms-in-2025-dpo) -- 2025 alignment guide
+- [Post-Training in 2026: GRPO, DAPO, RLVR & Beyond](https://llm-stats.com/blog/research/post-training-techniques-2026) -- Latest alignment stack
+- [Lightning AI: LoRA Insights from Hundreds of Experiments](https://lightning.ai/pages/community/lora-insights/) -- Empirical hyperparameter guide
+- [Modal Blog: Best Frameworks for Fine-Tuning LLMs](https://modal.com/blog/fine-tuning-llms) -- Framework comparison
+- [Hugging Face PEFT Documentation](https://huggingface.co/docs/peft) -- Official parameter-efficient fine-tuning library
+- [Hugging Face TRL Documentation](https://huggingface.co/docs/trl) -- Official alignment training library
+- [DAPO paper (ByteDance/Tsinghua, 2025)](https://arxiv.org/abs/2503.14476) -- Dynamic Advantage PO, open-source RL at scale
+- [LoRAFusion (EuroSys 2026)](https://arxiv.org/html/2510.00206v1) -- System-level LoRA optimization for distributed training
+- [Sebastian Raschka: State of LLM Reasoning Training](https://magazine.sebastianraschka.com/p/the-state-of-llm-reasoning-model-training) -- GRPO, base model RL, data curation
+- [Unsloth 2026 Update: Faster MoE](https://unslothai.substack.com/p/unsloth-2026-update-faster-moe) -- 12x faster MoE training
+- [NVIDIA: Fine-Tuning with Unsloth on DGX Spark](https://blogs.nvidia.com/blog/rtx-ai-garage-fine-tuning-unsloth-dgx-spark/) -- RTX-optimized fine-tuning
+
+## Cheatsheet
+
+### Decision Tree
+
+```
+Need to customize LLM behavior?
+  |
+  +--> Can you solve it with better prompting?
+  |      YES --> Do that first. Try system prompts, few-shot, structured outputs.
+  |      NO  --> Continue
+  |
+  +--> Do you need dynamic/frequently-updated knowledge?
+  |      YES --> Use RAG (possibly + fine-tuning for style)
+  |      NO  --> Continue
+  |
+  +--> Do you have >= 100 high-quality training examples?
+  |      NO  --> Generate synthetic data or collect more data
+  |      YES --> Continue
+  |
+  +--> Is your budget < $100?
+  |      YES --> QLoRA with Unsloth on a single GPU
+  |      NO  --> Continue
+  |
+  +--> Do you need to align with preferences?
+  |      YES --> SFT + DPO (use TRL library)
+  |      NO  --> SFT with LoRA (use Unsloth or PEFT)
+  |
+  +--> Deploy: quantize (AWQ/GGUF) -> serve (vLLM/Ollama)
+```
+
+### Quick Reference
+
+| Item | Value |
+|------|-------|
+| Best starter method | QLoRA with Unsloth |
+| LoRA rank (start) | 16 (increase to 32-64 for complex tasks) |
+| LoRA alpha | 2x rank |
+| Learning rate (LoRA) | 1e-4 to 3e-4 |
+| Learning rate (full FT) | 1e-5 to 5e-5 |
+| Epochs | 1-3 (max 5) |
+| Min data (SFT) | 100-500 quality examples |
+| Min data (DPO) | 500-1000 preference pairs |
+| Best alignment method | DPO (simplicity) or GRPO (reasoning) |
+| Best serving engine | vLLM v0.17+ (GPU, Multi-LoRA) or Ollama (local/edge) |
+| Best quantization | AWQ (GPU) or GGUF Q4_K_M (CPU) |
+| Budget GPU cloud | Vast.ai, RunPod, Lambda Labs |
+
+### Formula Reference
+
+```
+LoRA parameters = 2 * d * r * num_target_layers
+LoRA update:     W' = W + (alpha / r) * B @ A
+DPO loss:        -log(sigma(beta * (log_ratio_chosen - log_ratio_rejected)))
+Effective batch:  micro_batch * grad_accum * num_gpus
+VRAM estimate:    model_params * bytes_per_param * (1 + optimizer_multiplier)
+                  7B fp16 ~ 14GB model + 28GB optimizer (Adam) = 42GB minimum
+                  7B QLoRA ~ 4GB model + 1GB LoRA + 2GB optimizer = ~7GB
+```

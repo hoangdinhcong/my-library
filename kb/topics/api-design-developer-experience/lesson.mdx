@@ -1,0 +1,99 @@
+---
+title: "API Design & Developer Experience — Interactive Lesson"
+topic: "api-design-developer-experience"
+domain: "programming"
+---
+
+## Exercise 1: Resource-Oriented URL Design
+
+Good API URLs use nouns (resources), not verbs. HTTP methods provide the verbs.
+
+<Quiz question="Which URL pattern correctly follows resource-oriented REST design?">
+  <Option>POST /v1/createConversation</Option>
+  <Option>GET /v1/getMessageById?id=123</Option>
+  <Option correct>POST /v1/conversations with a JSON body</Option>
+  <Option>POST /v1/sendMessageToConversation/456</Option>
+</Quiz>
+
+<Quiz question="You need an endpoint to add a message to an existing conversation. Which URL and method is correct?">
+  <Option>POST /v1/addMessage?conversationId=abc</Option>
+  <Option correct>POST /v1/conversations/abc/messages</Option>
+  <Option>PUT /v1/conversations/abc</Option>
+  <Option>PATCH /v1/conversations/abc/sendMessage</Option>
+</Quiz>
+
+---
+
+## Exercise 2: HTTP Status Codes
+
+<Quiz question="A client sends a POST /v1/payments with a valid body, but the Idempotency-Key was already used with a different payload. What status should you return?">
+  <Option>400 Bad Request</Option>
+  <Option>409 Conflict</Option>
+  <Option correct>422 Unprocessable Entity</Option>
+  <Option>500 Internal Server Error</Option>
+</Quiz>
+
+<Quiz question="An agent job was successfully accepted and is now running in the background. What is the correct initial response status?">
+  <Option correct>202 Accepted</Option>
+  <Option>200 OK</Option>
+  <Option>201 Created</Option>
+  <Option>204 No Content</Option>
+</Quiz>
+
+---
+
+## Exercise 3: Streaming vs Async Protocols
+
+<Scenario
+  title="Choosing the right transport for LLM token output"
+  context="You are building a chat interface that displays Claude's response word-by-word as it generates. Users need to see tokens as they arrive. The connection is from browser to your API server."
+>
+  <Decision option="Use WebSocket for bidirectional real-time communication">
+    <Outcome type="warning">WebSocket works but is heavier than needed. Token streaming is server-to-client only -- you don't need the bidirectional channel WebSocket provides. This adds connection management complexity for no benefit.</Outcome>
+  </Decision>
+  <Decision option="Use SSE (Server-Sent Events) over HTTP">
+    <Outcome type="success">Correct. SSE is the standard for streaming LLM output (used by OpenAI, Anthropic, Google). It's server-to-client only, works through proxies and CDNs, has automatic reconnection, and browsers support it natively. Simple and sufficient.</Outcome>
+  </Decision>
+  <Decision option="Use polling -- client hits GET /v1/completions/job-id every 500ms">
+    <Outcome type="error">Wrong for interactive chat. Polling has ~500ms latency per token, hammers your servers with repeated requests, and creates a poor UX. Reserve polling for truly async background jobs, not real-time streaming output.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 4: Error Response Quality
+
+<Scenario
+  title="Designing an actionable error for context length exceeded"
+  context="A developer sends a request with 250,000 tokens to your API, but your model supports a maximum of 200,000 tokens. You need to return an error that helps them fix the problem immediately."
+>
+  <Decision option="Return 400 with body: {&quot;error&quot;: &quot;Request too large&quot;}">
+    <Outcome type="error">Too vague. The developer doesn't know the limit, how far over they are, or how to fix it. This forces them to dig through docs. Every ambiguous error is a support ticket.</Outcome>
+  </Decision>
+  <Decision option="Return 400 with RFC 9457 format: status 400, code context_length_exceeded, detail with exact token counts, docs_url, request_id">
+    <Outcome type="success">Correct. A good error tells what went wrong (code), why (detail with specifics: 'Your request has 250,000 tokens, model max is 200,000'), how to fix it (docs_url with truncation guide), and a tracking handle (request_id). Zero guesswork.</Outcome>
+  </Decision>
+  <Decision option="Return 500 Internal Server Error to hide implementation details">
+    <Outcome type="error">Wrong on both counts. 500 signals a server bug, not a client mistake. Using 5xx for client errors trains developers to think your API is broken rather than helping them self-correct. Always use 4xx for client-caused problems.</Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 5: Versioning Strategy
+
+<Quiz question="Anthropic uses 'anthropic-version: 2023-06-01' header versioning. What is the primary advantage of this approach over URL path versioning (/v1/, /v2/)?">
+  <Option>Header versioning is easier to implement on the server</Option>
+  <Option correct>Fine-grained version control without URL changes -- breaking changes ship behind new dates while old clients keep working unchanged</Option>
+  <Option>Header versioning is more cacheable by CDNs</Option>
+  <Option>Header versioning requires less documentation</Option>
+</Quiz>
+
+---
+
+## Exercise 6: Feynman Check -- API Design Fundamentals
+
+<TeachBack
+  concept="Explain to a junior engineer why cursor pagination is preferred over offset pagination for AI APIs, and what 'idempotency keys' solve."
+  referenceAnswer="Cursor pagination uses a stable pointer (like a record ID) to mark position in a list, so results are consistent even when new data is inserted. Offset pagination uses a numeric skip count -- if 5 new items are added before your offset, you see duplicates or miss items. AI APIs have fast-changing data (new messages, completions), so cursor is essential for consistency. Idempotency keys solve the 'duplicate mutation' problem: if a payment POST times out and you retry, the server might charge twice. With an idempotency key, the server stores the result of the first successful execution and returns it for any retry with the same key -- safe retries without side-effects."
+/>

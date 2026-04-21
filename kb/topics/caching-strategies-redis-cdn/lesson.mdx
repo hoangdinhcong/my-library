@@ -1,0 +1,99 @@
+---
+title: "Caching Strategies — Interactive Lesson"
+topic: "caching-strategies-redis-cdn"
+domain: "system-design"
+---
+
+# Caching Strategies — Redis, CDN & Application-Level Caching
+
+Practice applying caching concepts through scenario-based exercises and comprehension checks.
+
+## Exercise 1: Cache-Aside Write Behavior
+
+<Quiz question="In cache-aside, after writing new data to the database, what should you do with the cache entry?">
+  <Option>Update the cache with the new value immediately</Option>
+  <Option correct>Delete the cache key</Option>
+  <Option>Set a shorter TTL on the existing cache entry</Option>
+  <Option>Do nothing — the TTL will handle eventual consistency</Option>
+</Quiz>
+
+## Exercise 2: Choosing a Caching Pattern
+
+<Scenario
+  title="E-Commerce Product Catalog"
+  context="You are building a product catalog service. Products are read millions of times per day but updated infrequently (a few times per hour by admin users). When a product price changes, it must be reflected within 60 seconds for compliance reasons. Your team wants to keep application code simple."
+>
+  <Decision option="Write-Through: every product update writes to cache and DB synchronously">
+    <Outcome type="partial">
+      This gives you strong consistency — the cache is always fresh after writes. However, the 60-second compliance window allows for eventual consistency, so you're paying write latency overhead you don't need. Also, infrequently-read products get cached, wasting memory on cold items.
+    </Outcome>
+  </Decision>
+  <Decision option="Cache-Aside with TTL of 60 seconds: read from cache, delete on write">
+    <Outcome type="correct">
+      This is the right balance for this scenario. The 60-second TTL satisfies the compliance window without event-driven infrastructure. On product updates, deleting the cache key forces the next read to fetch the freshest data from DB. Simple to implement and understand.
+    </Outcome>
+  </Decision>
+  <Decision option="Write-Behind: write to cache immediately, flush to DB asynchronously">
+    <Outcome type="wrong">
+      Write-behind is designed for write-heavy workloads where you want maximum write throughput. For a product catalog with infrequent writes, this adds complexity and data loss risk with no benefit. If Redis crashed during the async flush, a product price change would be lost.
+    </Outcome>
+  </Decision>
+  <Decision option="No caching: always read from the database">
+    <Outcome type="wrong">
+      Without caching, millions of daily reads hit the database directly. The DB would need to handle extreme read load, costs would spike, and latency would be ~10-100x higher than a cache hit. This is not a viable architecture at scale.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 3: Redis Eviction Policy
+
+<Quiz question="Your Redis instance caches a product recommendation engine. A stable set of ~500 products are accessed millions of times daily, but occasionally a new 'trending' product gets a brief spike of traffic then becomes cold again. Which eviction policy should you use?">
+  <Option>allkeys-lru — evict least recently used</Option>
+  <Option correct>allkeys-lfu — evict least frequently used</Option>
+  <Option>volatile-lru — evict LRU among keys with TTL</Option>
+  <Option>noeviction — reject writes when full</Option>
+</Quiz>
+
+## Exercise 4: Cache Stampede Prevention
+
+<Scenario
+  title="Flash Sale — High Traffic Spike"
+  context="Your e-commerce platform is running a flash sale. At exactly 12:00 PM, a campaign launches and 50,000 users simultaneously hit the product page for a limited-edition item. The product data is cached in Redis with a 5-minute TTL. The cache entry just expired 2 seconds before the sale goes live."
+>
+  <Decision option="Do nothing special — let all 50,000 requests query the database">
+    <Outcome type="wrong">
+      This is a classic cache stampede (thundering herd). All 50,000 requests discover the cache miss simultaneously and all hit the database at once. The DB, designed for ~500 concurrent queries, is immediately overwhelmed. Queries queue up, timeouts cascade, and the flash sale fails at launch.
+    </Outcome>
+  </Decision>
+  <Decision option="Use a distributed lock (SET NX EX): first request acquires lock, recomputes, others wait or get stale">
+    <Outcome type="correct">
+      This is the correct approach for this scenario. Only one request acquires the Redis lock and recomputes the value. All other requests either wait briefly and then get the freshly cached value, or return the stale-but-close-enough previous value. The DB receives exactly one query instead of 50,000.
+    </Outcome>
+  </Decision>
+  <Decision option="Pre-warm the cache before the sale goes live">
+    <Outcome type="correct">
+      This is actually the best approach when stampedes are predictable. Before the flash sale, a scheduled job pre-fetches and caches all product data. The TTL is set to cover the sale duration. No stampede is possible because the cache is pre-populated. This pairs well with the distributed lock as a defense-in-depth strategy.
+    </Outcome>
+  </Decision>
+  <Decision option="Use a very long TTL (24 hours) so the cache never expires during the sale">
+    <Outcome type="partial">
+      This avoids the stampede but creates a new problem: stale data. If the product's stock count reaches zero during the sale, users could see the item as available for up to 24 hours. You need event-driven invalidation to handle inventory changes, which adds complexity. Better to use a reasonable TTL with stampede prevention.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+## Exercise 5: CDN Cache Headers
+
+<Quiz question="You are deploying a React app. The main bundle is named `app.3f8a2b.js` (hash in filename). Which Cache-Control header is correct for this file?">
+  <Option>Cache-Control: no-cache</Option>
+  <Option>Cache-Control: s-maxage=3600, stale-while-revalidate=86400</Option>
+  <Option correct>Cache-Control: public, max-age=31536000, immutable</Option>
+  <Option>Cache-Control: private, max-age=86400</Option>
+</Quiz>
+
+## Exercise 6: Feynman Check — Explain Cache Invalidation
+
+<TeachBack
+  concept="Cache Invalidation"
+  referenceAnswer="Cache invalidation is the process of removing or marking stale entries in a cache when the underlying data changes. It's difficult because the cache and the database are two independent sources of truth. The main strategies are: (1) TTL-based — accept staleness up to N seconds; (2) event-driven — publish an invalidation event on every DB write and have all app instances delete affected keys; (3) version-based — bump a global version counter, old cache keys become orphaned and expire naturally; (4) tag-based — group cache entries by tag and invalidate the whole group at once. Most production systems use a hybrid: short TTL as a safety net plus event-driven invalidation for critical data."
+/>

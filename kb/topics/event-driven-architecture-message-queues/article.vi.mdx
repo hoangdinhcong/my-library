@@ -1,0 +1,317 @@
+---
+title: "Kiến Trúc Hướng Sự Kiện & Hàng Đợi Tin Nhắn"
+domain: "system-design"
+tags: [event-driven, message-queues, kafka, rabbitmq, pub-sub, event-sourcing, cqrs, saga, streaming, microservices]
+created: "2026-03-26"
+updated: "2026-04-12"
+sources:
+  - "https://microservices.io/patterns/data/event-sourcing.html"
+  - "https://microservices.io/patterns/data/saga.html"
+  - "https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs"
+  - "https://docs.confluent.io/kafka/design/delivery-semantics.html"
+  - "https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html"
+  - "https://eng.uber.com/reliable-reprocessing/"
+  - "https://aws.amazon.com/compare/the-difference-between-rabbitmq-and-kafka/"
+  - "https://docs.nats.io/nats-concepts/overview/compare-nats"
+connections:
+  - "system-design-ai-systems"
+  - "api-design-developer-experience"
+  - "kubernetes-orchestration"
+  - "observability-sre-practices"
+  - "mlops-model-deployment-pipelines"
+  - "rag-retrieval-augmented-generation"
+status: "reviewed"
+---
+
+## Tổng Quan
+
+Kiến Trúc Hướng Sự Kiện (EDA - Event-Driven Architecture) là mô hình thiết kế phần mềm trong đó luồng chương trình được quyết định bởi các sự kiện -- những bản ghi rời rạc, bất biến về điều gì đó đã xảy ra. Thay vì các service gọi nhau đồng bộ (request-response), chúng giao tiếp bằng cách tạo và tiêu thụ sự kiện thông qua message broker. Điều này tách rời producer khỏi consumer: service đơn hàng không cần biết rằng service kho hàng, service phân tích và service thông báo đều quan tâm đến "OrderPlaced" -- nó chỉ phát sự kiện và tiếp tục.
+
+<WhyPrompt
+  question="Tại sao việc tách rời producer và consumer lại quan trọng trong hệ thống quy mô lớn?"
+  answer="Khi producer và consumer được tách rời, mỗi bên có thể scale, deploy và gặp sự cố một cách độc lập. Service đơn hàng không cần biết hay chờ đợi bất kỳ consumer nào -- điều này cũng có nghĩa là một consumer bị offline không làm gián đoạn producer. Đây là đảm bảo khả năng phục hồi cốt lõi của EDA."
+/>
+
+Với kỹ sư xây dựng hệ thống có khả năng mở rộng và sản phẩm sử dụng AI, EDA không phải kiến thức tùy chọn -- đó là xương sống của cách các công ty như Uber, Netflix và LinkedIn xử lý hàng tỷ sự kiện mỗi ngày. Các pattern ở đây -- pub/sub, event sourcing, CQRS, saga -- là từ vựng của hệ thống phân tán ở quy mô lớn.
+
+## Các Khái Niệm Cốt Lõi
+
+### Các Loại Sự Kiện
+
+Martin Fowler phân biệt ba pattern:
+
+**Event Notification** -- Tín hiệu gọn nhẹ rằng điều gì đó đã xảy ra. Chứa dữ liệu tối thiểu (chỉ loại sự kiện và ID). Consumer phải gọi ngược lại nguồn để lấy chi tiết. Coupling thấp nhưng thêm độ trễ.
+```json
+{ "type": "OrderPlaced", "orderId": "abc-123", "timestamp": "2026-03-26T10:00:00Z" }
+```
+
+**Event-Carried State Transfer** -- Sự kiện đầy đủ chứa tất cả dữ liệu consumer cần. Không cần callback. Coupling cao hơn với event schema, nhưng hiệu suất và tính tự chủ tốt hơn.
+```json
+{
+  "type": "OrderPlaced",
+  "orderId": "abc-123",
+  "customerId": "cust-456",
+  "items": [{"sku": "WIDGET-1", "qty": 2, "price": 29.99}],
+  "total": 59.98
+}
+```
+
+**Event Sourcing** -- Mọi thay đổi trạng thái được lưu dưới dạng sự kiện bất biến. Trạng thái hiện tại được suy ra bằng cách phát lại tất cả sự kiện.
+
+<Quiz question="Đâu là ưu điểm chính của Event-Carried State Transfer so với Event Notification?">
+  <Option>Giảm kích thước message, giúp tiết kiệm băng thông</Option>
+  <Option correct>Consumer không cần gọi lại nguồn để lấy dữ liệu, giảm độ trễ và tải lên service nguồn</Option>
+  <Option>Đảm bảo delivery exactly-once cho tất cả consumer</Option>
+  <Option>Chỉ tương thích với Apache Kafka</Option>
+</Quiz>
+
+### Publish/Subscribe (Pub/Sub)
+
+Pattern EDA cơ bản. Producer phát sự kiện đến topic/channel. Nhiều consumer đăng ký độc lập. Thuộc tính chính:
+- **Fan-out**: Một sự kiện đến nhiều consumer
+- **Tách rời**: Producer không biết và không quan tâm ai tiêu thụ
+- **Bất đồng bộ**: Producer không chờ consumer xử lý
+
+### Event Sourcing
+
+Thay vì lưu trạng thái hiện tại, bạn lưu mọi thay đổi trạng thái dưới dạng sự kiện:
+```
+AccountCreated { id: "acc-1", owner: "Alice" }
+MoneyDeposited { id: "acc-1", amount: 200 }
+MoneyWithdrawn { id: "acc-1", amount: 50 }
+// Số dư: 0 + 200 - 50 = 150
+```
+
+**Tại sao quan trọng**: Nhật ký kiểm toán hoàn chỉnh, truy vấn theo thời gian, dễ debug, khả năng xây lại trạng thái từ đầu.
+
+**Chi phí**: Phát lại có thể chậm cho aggregate sống lâu (giải pháp: snapshot). Tiến hóa event schema khó hơn. Truy vấn trạng thái hiện tại cần projection.
+
+### CQRS (Command Query Responsibility Segregation)
+
+Tách mô hình ghi (command) khỏi mô hình đọc (query). Phía ghi xử lý command và phát sự kiện. Phía đọc tiêu thụ sự kiện để xây dựng view tối ưu cho truy vấn (projection).
+
+```
+Phía Ghi: Command -> Validate -> Lưu Event -> Phát Event
+Phía Đọc: Tiêu Thụ Event -> Cập Nhật Projection -> Phục Vụ Truy Vấn
+```
+
+**Insight quan trọng**: CQRS cho phép scale đọc và ghi độc lập. Phía ghi dùng store append-only đơn giản; phía đọc dùng bất kỳ database nào phù hợp nhất.
+
+### Saga Pattern
+
+Quản lý giao dịch phân tán qua nhiều service mà không cần khóa toàn cục.
+
+**Choreography** -- Mỗi service lắng nghe sự kiện và tự quyết định. Đơn giản cho 2-3 bước, trở thành "event soup" ở quy mô lớn.
+
+**Orchestration** -- Một saga orchestrator trung tâm chỉ thị mỗi service và xử lý thất bại. Workflow rõ ràng và dễ quan sát hơn.
+
+<Diagram
+  title="So sánh Choreography vs. Orchestration"
+  steps={[
+    "Choreography: OrderService phát OrderCreated",
+    "PaymentService phản ứng, phát PaymentCompleted",
+    "InventoryService phản ứng, phát StockReserved",
+    "Orchestration: SagaOrchestrator yêu cầu PaymentService tính tiền",
+    "SagaOrchestrator yêu cầu InventoryService đặt giữ",
+    "Khi thất bại: SagaOrchestrator phát giao dịch bù trừ theo thứ tự ngược"
+  ]}
+/>
+
+**Quy tắc**: Dùng choreography cho 2-3 service. Dùng orchestration khi có 4+ bước hoặc logic bù trừ phức tạp.
+
+## Cách Hoạt Động: Phân Tích Sâu Message Broker
+
+### Apache Kafka
+
+Kafka là nền tảng event streaming phân tán, không chỉ là message queue. Được tạo tại LinkedIn năm 2010.
+
+**Kiến trúc**:
+- **Topic** được chia thành **partition** (đơn vị song song)
+- Mỗi partition là log có thứ tự, bất biến, chỉ ghi thêm
+- **Consumer group** cho phép tiêu thụ song song
+- Message được giữ lại theo thời gian cấu hình (không xóa khi tiêu thụ)
+
+**Khái niệm chính**: Partitioning theo key | Consumer Group | Offset replay | ISR replication | Compacted Topic
+
+**Khi nào dùng Kafka**: Event streaming throughput cao, event sourcing, log aggregation, CDC, khi consumer cần phát lại sự kiện.
+
+<WhyPrompt
+  question="Tại sao Kafka được gọi là 'dumb broker / smart consumer' còn RabbitMQ là 'smart broker / dumb consumer'?"
+  answer="Trong Kafka, consumer tự quản lý offset (vị trí trong log) và kéo message theo tốc độ riêng -- broker chỉ lưu và phục vụ log. Trong RabbitMQ, broker xử lý routing (qua exchange), acknowledgment, retry và quản lý queue -- consumer chỉ nhận những gì broker quyết định gửi. Kafka linh hoạt hơn cho replay và stream processing; RabbitMQ dễ hơn cho routing phức tạp và phân phối task."
+/>
+
+### RabbitMQ
+
+Message broker truyền thống triển khai AMQP. Xuất sắc trong routing phức tạp.
+
+- Exchange nhận và route message đến queue theo quy tắc
+- Loại exchange: Direct | Topic | Fanout | Headers
+- Message bị xóa sau khi acknowledge
+
+**Khi nào dùng**: Routing phức tạp, task queue, RPC, khi cần linh hoạt protocol.
+
+### AWS SQS / SNS
+
+- **SQS Standard**: Throughput gần như vô hạn, at-least-once delivery
+- **SQS FIFO**: Exactly-once, đảm bảo thứ tự, 300 msg/giây
+- **SNS**: Pub/sub fan-out đến SQS, Lambda, HTTP
+
+**Khi nào dùng**: Kiến trúc AWS-native, serverless, zero ops.
+
+### Redis Streams & NATS
+
+**Redis Streams**: Logging append-only tích hợp Redis. Dùng khi đã chạy Redis và cần messaging độ trễ thấp.
+
+**NATS**: Single binary, ultra-lightweight. JetStream thêm persistence. Dùng cho microservice communication, IoT, edge computing.
+
+## So Sánh Broker
+
+<CompareTable
+  items={["Kafka", "RabbitMQ", "SQS/SNS", "Redis Streams", "NATS"]}
+  dimensions={["Throughput", "Thứ tự message", "Event Replay", "Độ phức tạp vận hành", "Phù hợp nhất"]}
+  data={[
+    ["Hàng triệu/giây", "Theo partition", "Có (dựa trên offset)", "Cao (ZK/KRaft, ISR)", "Event streaming, CDC, log"],
+    ["Hàng chục ngàn/giây", "Theo queue", "Không", "Trung bình", "Task queue, routing phức tạp"],
+    ["Gần như vô hạn", "Chỉ FIFO queue", "Không", "Không (managed)", "Serverless, AWS-native"],
+    ["Hàng trăm ngàn/giây", "Theo stream", "Có (dựa trên ID)", "Thấp", "Real-time + caching combo"],
+    ["Hàng triệu/giây", "Theo subject", "Có (JetStream)", "Rất thấp", "Microservice nhẹ, IoT"]
+  ]}
+/>
+
+**Heuristic quyết định**:
+1. Cần replay sự kiện? -> **Kafka**
+2. Cần routing phức tạp? -> **RabbitMQ**
+3. Chạy trên AWS, muốn zero ops? -> **SQS/SNS**
+4. Đã chạy Redis? -> **Redis Streams**
+5. Cần độ trễ cực thấp? -> **NATS**
+
+## Đảm Bảo Delivery và Idempotency
+
+**At-most-once**: Fire and forget. Có thể mất message, không bao giờ trùng. Dùng cho: metrics, log.
+
+**At-least-once**: Đảm bảo delivery nhưng có thể trùng. Mặc định thực tế. Cần consumer idempotent.
+
+**Exactly-once**: Kafka EOS: idempotent producer + transaction + `read_committed`.
+
+**Pattern Idempotency**:
+1. **Bảng deduplication**: Lưu event ID đã xử lý với unique constraint
+2. **Thao tác idempotent**: "Set balance = 150" là idempotent; "Add 50" thì không
+3. **Optimistic concurrency**: Dùng version number để detect xung đột
+4. **Transactional Outbox**: Ghi event + business data trong cùng transaction DB
+
+## Quản Lý Schema
+
+**Avro**: Binary, schema trong registry, xuất sắc cho tiến hóa. Dùng cho Kafka.
+
+**Protobuf**: Binary, `.proto` files, field tags. Dùng cho gRPC + events.
+
+**JSON Schema**: Text, human-readable, dễ debug. Dùng cho REST API.
+
+**Chế độ tương thích**:
+- **BACKWARD**: Schema mới đọc được dữ liệu cũ. Thêm field tùy chọn, xóa field có default.
+- **FORWARD**: Schema cũ đọc được dữ liệu mới.
+- **FULL**: Cả hai hướng. An toàn nhất.
+
+**Quy tắc vàng**: Luôn dùng BACKWARD hoặc FULL. Không bao giờ xóa required field. Luôn thêm default cho field mới.
+
+## Xử Lý Lỗi: DLQ, Retry và Backpressure
+
+### Dead Letter Queue (DLQ)
+
+DLQ bắt message thất bại sau tất cả lần retry. Cần thiết cho debug và phục hồi.
+
+**Pattern Uber**:
+```
+Main Topic -> Consumer -> [Xử lý]
+                            |
+                          FAIL -> Retry Topic 1 (delay: 1 phút)
+                                    |
+                                  FAIL -> Retry Topic 2 (delay: 10 phút)
+                                            |
+                                          FAIL -> DLQ (review thủ công)
+```
+
+**Best practice DLQ**: Giữ nguyên message gốc + metadata lỗi | Phân biệt lỗi transient vs. non-transient | Monitor độ sâu DLQ | Build tooling để replay.
+
+### Chiến Lược Retry
+
+- **Retry ngay**: Cho lỗi transient (network blip). Tối đa 2-3 lần.
+- **Exponential backoff + jitter**: `delay = base * 2^attempt + random`. Tránh thundering herd.
+- **Separate retry topics**: Mỗi topic retry có delay khác nhau. Không chặn consumer chính.
+
+### Backpressure
+
+- **Kafka**: Consumer kéo theo tốc độ riêng. Scale consumer đến số partition.
+- **RabbitMQ**: Queue depth tăng. Dùng prefetch limit (`basic.qos`).
+- **Nguyên tắc**: Monitor consumer lag. Auto-scale. Không dùng DLQ để throttle.
+
+## Ứng Dụng Thực Tế
+
+**LinkedIn**: Tạo Kafka để thống nhất luồng dữ liệu real-time. Mọi hành động người dùng là sự kiện. Xử lý hàng nghìn tỷ sự kiện mỗi ngày.
+
+**Uber**: Kafka + Apache Flink cho pricing, fraud detection, trip monitoring real-time. Pattern multi-retry-topic cho reliable reprocessing.
+
+**Netflix**: Mọi hành động người dùng tạo sự kiện cho recommendation engine, A/B testing, CDN optimization.
+
+### Tích Hợp AI/ML Pipeline
+
+EDA là xương sống của hệ thống ML real-time:
+
+1. **Feature Store**: Streaming event feed feature store (Feast, Tecton) qua Flink/Spark Streaming
+2. **Streaming Inference**: Event arrives -> feature lookup -> model prediction -> result event. 10-100ms end-to-end
+3. **Training Data**: Event flow đến data lake (S3/GCS) cho batch training
+4. **RAG Pipeline**: Document change event kích hoạt re-embedding real-time
+
+## Đánh Đổi Chính
+
+### Khi Nào Nên Dùng EDA
+- Yêu cầu scalability cao
+- Loose coupling quan trọng
+- Cần audit trail / event replay
+- Nhiều consumer cần phản ứng cùng sự kiện
+- Xử lý real-time và streaming analytics
+
+### Khi Nào Không Nên Dùng EDA
+- CRUD đơn giản với ít service
+- Yêu cầu strong consistency
+- Workflow đồng bộ độ trễ thấp
+- Team nhỏ không quản lý được broker
+- Overhead debug/trace không đáng so với lợi ích
+
+## Anti-Pattern
+
+1. **Event Soup**: Quá nhiều sự kiện chi tiết, không có quyền sở hữu rõ ràng
+2. **Distributed Monolith**: Service kết nối chặt qua event schema, không deploy độc lập được
+3. **Missing Schema Evolution**: Đổi schema không backward compatible
+4. **CRUD Events**: "UserUpdated" thay vì "UserEmailVerified"
+5. **Synchronous Mindset**: Dùng event nhưng kỳ vọng consistency ngay lập tức
+6. **God Event**: Một event type khổng lồ chứa tất cả
+7. **No DLQ Strategy**: Message thất bại bị drop im lặng hoặc retry vô hạn
+
+## Tài Nguyên Thêm
+
+- [Designing Event-Driven Systems (Ben Stopford)](https://www.confluent.io/designing-event-driven-systems/)
+- [Enterprise Integration Patterns](https://www.enterpriseintegrationpatterns.com/)
+- [Martin Fowler: Event-Driven Architecture](https://martinfowler.com/articles/201701-event-driven.html)
+- [Uber Engineering: Reliable Reprocessing](https://eng.uber.com/reliable-reprocessing/)
+- [microservices.io: Saga Pattern](https://microservices.io/patterns/data/saga.html)
+
+## Cheatsheet
+
+**Pattern cốt lõi**:
+- **Pub/Sub**: Producer phát -> nhiều consumer đăng ký độc lập
+- **Event Sourcing**: Lưu mọi thay đổi dưới dạng sự kiện bất biến; state = replay
+- **CQRS**: Tách write model (command/event) khỏi read model (projection)
+- **Saga**: Giao dịch phân tán = chuỗi giao dịch cục bộ + bù trừ
+- **Choreography**: Service tự phản ứng (2-3 bước)
+- **Orchestration**: Coordinator trung tâm (4+ bước, logic phức tạp)
+
+**Chọn Broker**: Kafka = streaming/replay | RabbitMQ = routing phức tạp | SQS/SNS = AWS zero-ops | Redis Streams = đã có Redis | NATS = ultra-lightweight
+
+**Delivery**: At-most-once (có thể mất) | At-least-once + Idempotency (thực tế) | Exactly-once (Kafka EOS)
+
+**Idempotency**: Dedup table | Idempotent ops | Optimistic concurrency | Transactional Outbox
+
+**Schema**: Luôn dùng BACKWARD/FULL compatibility. Không xóa required field. Luôn thêm default cho field mới.
+
+**Anti-pattern**: Event soup | Distributed monolith | CRUD events | No DLQ strategy | God event

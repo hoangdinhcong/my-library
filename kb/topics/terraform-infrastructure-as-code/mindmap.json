@@ -1,0 +1,108 @@
+{
+  "nodes": [
+    { "id": "terraform-iac", "label": "Terraform & IaC", "group": "core" },
+
+    { "id": "declarative-model", "label": "Declarative Model", "group": "core" },
+    { "id": "idempotency", "label": "Idempotency", "group": "core" },
+    { "id": "drift-detection", "label": "Drift Detection", "group": "core" },
+    { "id": "immutable-infra", "label": "Immutable Infrastructure", "group": "core" },
+    { "id": "dependency-graph", "label": "Dependency Graph (DAG)", "group": "core" },
+
+    { "id": "hcl-syntax", "label": "HCL Syntax", "group": "hcl" },
+    { "id": "resources", "label": "Resources", "group": "hcl" },
+    { "id": "data-sources", "label": "Data Sources", "group": "hcl" },
+    { "id": "variables-outputs", "label": "Variables & Outputs", "group": "hcl" },
+    { "id": "locals", "label": "Locals", "group": "hcl" },
+    { "id": "providers", "label": "Providers", "group": "hcl" },
+    { "id": "modules", "label": "Modules", "group": "hcl" },
+
+    { "id": "state-file", "label": "State File (tfstate)", "group": "state" },
+    { "id": "remote-backend", "label": "Remote Backend", "group": "state" },
+    { "id": "s3-locking", "label": "S3 + Locking", "group": "state" },
+    { "id": "state-locking", "label": "State Locking", "group": "state" },
+    { "id": "state-operations", "label": "State Operations", "group": "state" },
+    { "id": "secrets-in-state", "label": "Secrets in State", "group": "state" },
+
+    { "id": "workflow", "label": "init > plan > apply > destroy", "group": "workflow" },
+    { "id": "atlantis", "label": "Atlantis", "group": "workflow" },
+    { "id": "github-actions", "label": "GitHub Actions", "group": "workflow" },
+    { "id": "terraform-cloud", "label": "Terraform Cloud", "group": "workflow" },
+    { "id": "workspaces", "label": "Workspaces", "group": "workflow" },
+    { "id": "environments-pattern", "label": "Environments Pattern", "group": "workflow" },
+
+    { "id": "terraform-validate", "label": "terraform validate", "group": "testing" },
+    { "id": "tflint", "label": "tflint", "group": "testing" },
+    { "id": "checkov", "label": "Checkov", "group": "testing" },
+    { "id": "terratest", "label": "Terratest", "group": "testing" },
+    { "id": "opa-conftest", "label": "OPA / Conftest", "group": "testing" },
+    { "id": "sentinel", "label": "Sentinel", "group": "testing" },
+
+    { "id": "for-each-vs-count", "label": "for_each vs count", "group": "advanced" },
+    { "id": "dynamic-blocks", "label": "Dynamic Blocks", "group": "advanced" },
+    { "id": "conditional-resources", "label": "Conditional Resources", "group": "advanced" },
+    { "id": "templatefile", "label": "templatefile", "group": "advanced" },
+    { "id": "module-composition", "label": "Module Composition", "group": "advanced" },
+    { "id": "blast-radius", "label": "Blast Radius", "group": "advanced" },
+
+    { "id": "opentofu", "label": "OpenTofu", "group": "ecosystem" },
+    { "id": "pulumi", "label": "Pulumi", "group": "ecosystem" },
+    { "id": "cloudformation-cdk", "label": "CloudFormation / CDK", "group": "ecosystem" },
+    { "id": "ai-ml-infra", "label": "AI/ML Infrastructure", "group": "ecosystem" },
+    { "id": "multi-cloud", "label": "Multi-Cloud", "group": "ecosystem" }
+  ],
+  "edges": [
+    { "source": "terraform-iac", "target": "declarative-model" },
+    { "source": "terraform-iac", "target": "hcl-syntax" },
+    { "source": "terraform-iac", "target": "state-file" },
+    { "source": "terraform-iac", "target": "workflow" },
+
+    { "source": "declarative-model", "target": "idempotency" },
+    { "source": "declarative-model", "target": "drift-detection" },
+    { "source": "declarative-model", "target": "immutable-infra" },
+    { "source": "declarative-model", "target": "dependency-graph" },
+
+    { "source": "hcl-syntax", "target": "resources" },
+    { "source": "hcl-syntax", "target": "data-sources" },
+    { "source": "hcl-syntax", "target": "variables-outputs" },
+    { "source": "hcl-syntax", "target": "locals" },
+    { "source": "hcl-syntax", "target": "providers" },
+    { "source": "hcl-syntax", "target": "modules" },
+    { "source": "modules", "target": "module-composition" },
+
+    { "source": "state-file", "target": "remote-backend" },
+    { "source": "state-file", "target": "state-locking" },
+    { "source": "state-file", "target": "state-operations" },
+    { "source": "state-file", "target": "secrets-in-state" },
+    { "source": "remote-backend", "target": "s3-locking" },
+    { "source": "state-locking", "target": "s3-locking" },
+
+    { "source": "workflow", "target": "atlantis" },
+    { "source": "workflow", "target": "github-actions" },
+    { "source": "workflow", "target": "terraform-cloud" },
+    { "source": "workflow", "target": "workspaces" },
+    { "source": "workspaces", "target": "environments-pattern" },
+    { "source": "atlantis", "target": "github-actions" },
+    { "source": "terraform-cloud", "target": "sentinel" },
+
+    { "source": "terraform-iac", "target": "terraform-validate" },
+    { "source": "terraform-validate", "target": "tflint" },
+    { "source": "tflint", "target": "checkov" },
+    { "source": "checkov", "target": "opa-conftest" },
+    { "source": "opa-conftest", "target": "sentinel" },
+    { "source": "checkov", "target": "terratest" },
+
+    { "source": "terraform-iac", "target": "for-each-vs-count" },
+    { "source": "for-each-vs-count", "target": "dynamic-blocks" },
+    { "source": "for-each-vs-count", "target": "conditional-resources" },
+    { "source": "hcl-syntax", "target": "templatefile" },
+    { "source": "state-file", "target": "blast-radius" },
+
+    { "source": "terraform-iac", "target": "opentofu" },
+    { "source": "terraform-iac", "target": "pulumi" },
+    { "source": "terraform-iac", "target": "cloudformation-cdk" },
+    { "source": "terraform-iac", "target": "ai-ml-infra" },
+    { "source": "terraform-iac", "target": "multi-cloud" },
+    { "source": "opentofu", "target": "pulumi" },
+    { "source": "providers", "target": "multi-cloud" }
+  ]
+}

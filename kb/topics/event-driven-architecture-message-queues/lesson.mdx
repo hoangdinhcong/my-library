@@ -1,0 +1,98 @@
+---
+title: "Event-Driven Architecture & Message Queues — Interactive Lesson"
+topic: "event-driven-architecture-message-queues"
+domain: "system-design"
+---
+
+# Event-Driven Architecture & Message Queues
+
+Practice the core patterns, broker trade-offs, and failure handling strategies you need for production systems and system design interviews.
+
+---
+
+## Exercise 1: Resilience of EDA
+
+<Quiz question="Your Notification Service goes down for 5 minutes during peak traffic. What happens to orders in an event-driven system?">
+  <Option>The Order Service fails because it cannot reach Notification Service</Option>
+  <Option correct>Orders continue processing; Notification Service catches up from the broker when it recovers</Option>
+  <Option>All events published during the downtime are lost</Option>
+  <Option>The broker stops accepting new events until all consumers are healthy</Option>
+</Quiz>
+
+---
+
+## Exercise 2: Broker Selection
+
+<Quiz question="You need to rebuild a corrupted read model by replaying events from 3 days ago. Which broker supports this natively?">
+  <Option correct>Apache Kafka — consumers can seek to any offset and replay from that point</Option>
+  <Option>RabbitMQ — messages can be replayed from the queue</Option>
+  <Option>AWS SQS Standard — supports message redelivery</Option>
+  <Option>All of the above support event replay equally</Option>
+</Quiz>
+
+---
+
+## Exercise 3: Kafka Partitions and Consumer Groups
+
+<Quiz question="You have a Kafka topic with 4 partitions and a consumer group with 6 consumers. What is the outcome?">
+  <Option>Each consumer gets roughly equal messages across all partitions</Option>
+  <Option correct>4 consumers each own 1 partition; the remaining 2 consumers sit idle</Option>
+  <Option>The extra consumers cause rebalancing errors and message loss</Option>
+  <Option>Kafka automatically creates 2 more partitions to balance the load</Option>
+</Quiz>
+
+---
+
+## Exercise 4: Idempotency in Payment Processing
+
+<Scenario
+  title="Double-charge prevention"
+  context="Your payment consumer uses at-least-once delivery. A network glitch causes the same payment event to be delivered twice. You need to prevent double-charging the customer. Which approach do you implement?"
+>
+  <Decision>Store processed event IDs in a dedup table with a unique constraint. Before processing, attempt to insert the event ID — if it conflicts, skip the payment.</Decision>
+  <Outcome>Correct. The database unique constraint acts as a distributed lock. The first delivery inserts successfully and the payment is processed. The duplicate triggers a conflict, which your consumer catches and ignores. No double-charge occurs.</Outcome>
+
+  <Decision>Increase the broker replication factor to avoid duplicate delivery.</Decision>
+  <Outcome>Incorrect. Replication factor controls durability (number of broker copies), not delivery semantics. At-least-once delivery can still produce duplicates regardless of replication factor. Idempotency must be handled at the consumer level.</Outcome>
+
+  <Decision>Switch to a FIFO queue to guarantee strict ordering.</Decision>
+  <Outcome>Partially helpful but insufficient. Ordering prevents out-of-sequence processing but does not prevent duplicates. A FIFO guarantee means events arrive in order, but with at-least-once delivery, the same event can still arrive more than once.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 5: Choreography vs. Orchestration
+
+<Quiz question="Your e-commerce saga now spans 6 services. Orders frequently get stuck in partial states (payment charged but inventory not reserved) and the team cannot trace why. What is the right fix?">
+  <Option>Add more event listeners to each service to catch missed events</Option>
+  <Option>Increase message retention on the broker so events are not lost</Option>
+  <Option correct>Switch from choreography to orchestration — a central saga coordinator makes workflow state explicit and manages compensation centrally</Option>
+  <Option>Use event sourcing to replay stuck orders from the beginning</Option>
+</Quiz>
+
+---
+
+## Exercise 6: Error Classification and DLQ Strategy
+
+<Scenario
+  title="Failed message triage"
+  context="Your consumer receives an event and fails to process it. You need to decide whether to retry or route to the Dead Letter Queue immediately."
+>
+  <Decision>The event has a JSON schema validation error — a required field is missing entirely.</Decision>
+  <Outcome>Send directly to DLQ. Schema validation errors are non-transient. No number of retries will fix a malformed message — the producer must be fixed to send valid events. Retrying wastes resources and delays other messages.</Outcome>
+
+  <Decision>The event processing fails because the downstream database is temporarily unavailable.</Decision>
+  <Outcome>Retry with exponential backoff. Database unavailability is transient — the database will recover. Use exponential backoff with jitter (delay = base * 2^attempt + random) to avoid thundering herd when many messages retry simultaneously.</Outcome>
+
+  <Decision>The event triggers a business rule violation — the order total exceeds the customer's credit limit.</Decision>
+  <Outcome>Send directly to DLQ. Business rule violations are not transient. The constraint will still fail on retry. Route to DLQ and trigger a separate workflow to notify the customer or escalate to a human review process.</Outcome>
+</Scenario>
+
+---
+
+## Exercise 7: Teach Back — Event Sourcing vs. Traditional State Storage
+
+<TeachBack
+  concept="Event Sourcing"
+  referenceAnswer="Instead of storing the current state of an entity (e.g., UPDATE account SET balance = 150), event sourcing stores every state change as an immutable event in an append-only log. The current state is computed by replaying all events in order. For example: AccountCreated + MoneyDeposited(200) + MoneyWithdrawn(50) = balance of 150. Key benefits: complete audit trail, temporal queries (what was the state at any past point?), ability to rebuild state from scratch, and easier debugging. Key costs: replay can be slow for aggregates with long histories (solved with periodic snapshots), and queries against current state require maintaining separate read projections."
+/>

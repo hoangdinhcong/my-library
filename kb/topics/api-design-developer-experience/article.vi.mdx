@@ -1,0 +1,352 @@
+---
+title: "API Design and Developer Experience (DX)"
+domain: "programming"
+tags: [api-design, rest, graphql, grpc, developer-experience, openapi, streaming, error-handling, authentication, pagination, versioning, dx]
+created: "2026-03-24"
+updated: "2026-04-12"
+sources:
+  - "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design"
+  - "https://blog.postman.com/rest-api-best-practices/"
+  - "https://www.vinaysahni.com/best-practices-for-a-pragmatic-restful-api"
+  - "https://datatracker.ietf.org/doc/html/rfc9457"
+  - "https://docs.stripe.com/api"
+  - "https://docs.anthropic.com/en/api/overview"
+  - "https://developers.openai.com/api/docs/guides/streaming-responses"
+  - "https://kenneth.io/post/insights-from-building-stripes-developer-platform-and-api-developer-experience-part-1"
+  - "https://apidog.com/blog/why-stripes-api-is-the-gold-standard-design-patterns-that-every-api-builder-should-steal/"
+connections:
+  - "system-design-ai-systems"
+  - "ai-powered-saas-products"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "observability-sre-practices"
+  - "ci-cd-pipelines"
+status: "draft"
+---
+
+## Tổng quan
+
+API design là ngành thiết kế các giao diện lập trình mà developer khác có thể hiểu, tích hợp, và tin tưởng. Nó nằm ở giao điểm giữa kiến trúc phần mềm và thiết kế sản phẩm -- API của bạn là một sản phẩm mà người dùng tình cờ là developer. Một API được thiết kế tốt giảm ticket hỗ trợ, tăng tốc thời gian tích hợp, và tích lũy adoption thông qua truyền miệng từ developer. Một API thiết kế tệ tạo ra ma sát vĩnh viễn: mỗi sự không nhất quán, mỗi lỗi mơ hồ, mỗi edge case không được tài liệu hóa trở thành một loại thuế cho mỗi developer chạm vào nó.
+
+Đối với những người xây dựng nền tảng AI cụ thể, API design mang tầm quan trọng được khuếch đại. API của bạn xử lý streaming phản hồi LLM, tác vụ agent chạy lâu, schema tool/function calling, quản lý trạng thái cuộc hội thoại, và thanh toán theo usage -- các pattern vượt xa CRUD tiêu chuẩn. Một API AI SaaS phải xử lý request mất 50ms (ước tính số token) và request mất 5 phút (thực thi agent workflow) thông qua cùng một giao diện mạch lạc.
+
+<WhyPrompt
+  question="Tại sao API design quan trọng hơn với nền tảng AI so với dịch vụ CRUD thông thường?"
+  answer="AI API xử lý các workload hoàn toàn khác nhau -- một request có thể mất 50ms (đếm token) hoặc 5 phút (agent run), phản hồi được stream dưới dạng token delta, và tool-calling tạo ra các tương tác nhiều lượt. Thiết kế streaming, async, hoặc error pattern kém không chỉ gây bất tiện cho developer -- chúng làm cho ứng dụng production không đáng tin cậy. Sai lầm nhân lên theo hàng nghìn integrator."
+/>
+
+Các API tiêu chuẩn vàng (Stripe, Twilio, GitHub, OpenAI, Anthropic) chia sẻ một đặc điểm chung: họ coi DX như một ngành kỹ thuật hạng nhất. Stripe duy trì hướng dẫn thiết kế API nội bộ 20 trang. OpenAI đã lặp lại format streaming qua nhiều phiên bản. Các công ty này đầu tư vào DX vì họ hiểu phép tính: mỗi giờ tiết kiệm trong onboarding developer nhân lên qua hàng nghìn người tích hợp.
+
+## Khái niệm cốt lõi
+
+### Nguyên tắc ít bất ngờ nhất
+
+Mọi quyết định thiết kế API nên tối ưu cho tính dự đoán được. Khi developer đoán cách API hoạt động dựa trên pattern họ đã thấy trước đó, họ nên đúng. Điều này có nghĩa:
+
+- **Nhất quán hơn thông minh** -- Nếu `GET /users/{id}` trả về một user object, thì `GET /teams/{id}` trả về team object với cùng cấu trúc envelope, cùng format lỗi, cùng kiểu pagination.
+- **Tiết lộ dần dần** -- Trường hợp sử dụng đơn giản nên đơn giản. `POST /v1/charges` của Stripe hoạt động với 3 field; object đầy đủ hỗ trợ 30+.
+- **Backwards compatibility như một ràng buộc** -- Thêm field là an toàn. Xóa field, thay đổi type, hoặc thay đổi ngữ nghĩa phá vỡ niềm tin vĩnh viễn.
+
+### Richardson Maturity Model
+
+Mô hình của Leonard Richardson đánh giá mức độ trưởng thành của REST API trên bốn cấp độ:
+
+| Cấp độ | Tên | Mô tả | Ví dụ |
+|-------|------|-------------|---------|
+| 0 | Swamp of POX | Một endpoint duy nhất, POST mọi thứ | `POST /api` với action trong body |
+| 1 | Resources | Nhiều URI, nhưng chỉ POST | `POST /users`, `POST /orders` |
+| 2 | HTTP Verbs | Resources + HTTP method đúng + status code | `GET /users/123`, `DELETE /orders/456` |
+| 3 | Hypermedia (HATEOAS) | Response chứa link đến action/resource liên quan | Link trong response body đến action tiếp theo |
+
+Hầu hết API production nhắm đến Level 2. Level 3 (HATEOAS) thêm độ phức tạp hiếm khi đáng cho API nền tảng AI nơi sử dụng SDK chiếm ưu thế.
+
+<Quiz question="Hầu hết API production REST nhắm đến cấp độ Richardson nào, và tại sao không phải Level 3?">
+  <Option>Level 1 -- Resource là đủ cho hầu hết trường hợp sử dụng</Option>
+  <Option correct>Level 2 -- HTTP verb + status code đúng; Level 3 (HATEOAS) thêm độ phức tạp hiếm khi đáng giá</Option>
+  <Option>Level 3 -- HATEOAS là bắt buộc cho REST thực sự</Option>
+  <Option>Level 0 -- Sự đơn giản quan trọng hơn tính đúng đắn</Option>
+</Quiz>
+
+### Thiết kế hướng Resource
+
+Thiết kế API xoay quanh resource (danh từ), không phải action (động từ). HTTP method đã cung cấp động từ.
+
+```
+# Good -- resources as nouns
+GET    /v1/conversations                    # List conversations
+POST   /v1/conversations                    # Create conversation
+GET    /v1/conversations/{id}               # Get conversation
+DELETE /v1/conversations/{id}               # Delete conversation
+POST   /v1/conversations/{id}/messages      # Add message to conversation
+
+# Bad -- verbs in URLs
+POST   /v1/createConversation
+POST   /v1/sendMessage
+GET    /v1/getConversationById?id=123
+```
+
+Quy ước đặt tên quan trọng:
+- **Danh từ số nhiều**: `/users`, `/models`, `/deployments` (không phải `/user`)
+- **kebab-case** cho resource nhiều từ: `/api-keys`, `/fine-tuning-jobs`
+- **Nested resources** cho quyền sở hữu rõ ràng: `/organizations/{org_id}/projects/{project_id}/api-keys`
+- **Tối đa 3 level nesting** -- vượt quá đó, dùng query parameter hoặc resource cấp cao nhất với filter
+
+## Cách hoạt động
+
+### Thực hành tốt nhất REST chi tiết
+
+#### Ngữ nghĩa HTTP Method
+
+| Method | Ngữ nghĩa | Idempotent | Safe | Request Body | Status điển hình |
+|--------|-----------|------------|------|-------------|----------------|
+| GET | Đọc resource | Có | Có | Không | 200 |
+| POST | Tạo resource / kích hoạt action | Không | Không | Có | 201 (created), 202 (async) |
+| PUT | Thay thế toàn bộ resource | Có | Không | Có | 200 |
+| PATCH | Cập nhật một phần | Không* | Không | Có | 200 |
+| DELETE | Xóa resource | Có | Không | Không | 204 |
+
+*PATCH có thể được làm idempotent với JSON Merge Patch (RFC 7396) nhưng bản chất không idempotent.
+
+#### Cây quyết định Status Code
+
+<Diagram
+  title="Cây quyết định HTTP Status Code"
+  steps={[
+    "Request nhận được -- có thành công không?",
+    "Thành công: Có tạo ra gì không? -> 201 Created (kèm Location header)",
+    "Thành công: Có response body không? -> 200 OK hoặc 204 No Content",
+    "Lỗi client: Request sai định dạng? -> 400 Bad Request",
+    "Lỗi client: Vấn đề auth? -> 401 Unauthorized hoặc 403 Forbidden",
+    "Lỗi client: Không tìm thấy? -> 404 Not Found",
+    "Lỗi client: Xung đột trạng thái? -> 409 Conflict hoặc 422 Unprocessable Entity",
+    "Lỗi client: Rate limited? -> 429 Too Many Requests (+ Retry-After header)",
+    "Lỗi server -> 500 Internal / 502 Bad Gateway / 503 Overloaded (+ Retry-After)"
+  ]}
+/>
+
+#### Pagination: Cursor vs Offset
+
+**Offset pagination** (`?limit=20&offset=40`):
+- Đơn giản để implement
+- Cho phép nhảy đến trang tùy ý
+- Bị lỗi với dữ liệu thay đổi nhanh (item dịch chuyển giữa các trang)
+- Hiệu suất giảm với offset lớn (`OFFSET 100000` chậm)
+
+**Cursor pagination** (`?limit=20&after=cursor_abc123`):
+- Kết quả ổn định ngay cả khi dữ liệu thay đổi
+- Hiệu suất nhất quán bất kể vị trí
+- Không thể nhảy đến trang tùy ý
+- Được dùng bởi Stripe, GitHub, Slack, tất cả API lớn
+
+```json
+{
+  "object": "list",
+  "data": [
+    {"id": "msg_abc123", "role": "assistant", "content": "..."},
+    {"id": "msg_def456", "role": "user", "content": "..."}
+  ],
+  "has_more": true,
+  "first_id": "msg_abc123",
+  "last_id": "msg_def456"
+}
+```
+
+**Khuyến nghị cho AI API**: Dùng cursor pagination. Dữ liệu của bạn thay đổi thường xuyên (message mới, completion mới), và offset pagination sẽ tạo kết quả không nhất quán.
+
+#### Chiến lược Versioning
+
+| Chiến lược | Ví dụ | Ưu điểm | Nhược điểm |
+|----------|---------|------|------|
+| URL path | `/v1/messages` | Rõ ràng, dễ route, cacheable | URL bị ô nhiễm, khó sunset |
+| Header | `anthropic-version: 2023-06-01` | URL sạch, chi tiết | Ẩn, khó test trên browser |
+| Query param | `?version=2` | Dễ test | Ô nhiễm cache, dễ quên |
+
+**Cách tiếp cận của Anthropic** (versioning theo ngày dùng header) cho phép ship breaking change sau version date mới trong khi client cũ vẫn hoạt động. Kết hợp với URL-based major version (`/v1/`), bạn có hai cấp độ version control.
+
+#### Idempotency Key
+
+Quan trọng cho bất kỳ API nào mà request trùng lặp gây hậu quả thực tế (tính tiền, tạo agent, gửi message):
+
+```bash
+curl -X POST https://api.example.com/v1/payments \
+  -H "Idempotency-Key: idem_8a3f2b1c" \
+  -H "Content-Type: application/json" \
+  -d '{"amount": 2000, "currency": "usd"}'
+```
+
+Hành vi server:
+1. Request đầu tiên: xử lý bình thường, lưu kết quả theo idempotency key (TTL 24-48 giờ)
+2. Request tiếp theo với cùng key: trả kết quả đã lưu mà không xử lý lại
+3. Cùng key nhưng body khác: trả lỗi 422 (sử dụng sai)
+
+### Ngoài REST: So sánh Protocol
+
+<CompareTable
+  items={["REST", "GraphQL", "gRPC", "WebSocket", "SSE"]}
+  dimensions={["Transport", "Format dữ liệu", "Schema", "Streaming", "Hỗ trợ browser", "Caching", "Tốt nhất cho"]}
+  data={[
+    ["HTTP/1.1+", "HTTP/1.1+", "HTTP/2", "TCP", "HTTP/1.1+"],
+    ["JSON", "JSON", "Protobuf", "Bất kỳ", "Text/JSON"],
+    ["OpenAPI (tùy chọn)", "Nội tại", "Protobuf (bắt buộc)", "Không", "Không"],
+    ["Không (dùng SSE/WS)", "Subscription", "Hai chiều", "Hai chiều", "Server đến client"],
+    ["Native", "Native", "Qua grpc-web proxy", "Native", "Native"],
+    ["HTTP caching", "Phức tạp", "Không tiêu chuẩn", "Không", "Không"],
+    ["API công khai, CRUD", "Query linh hoạt, mobile", "Microservice nội bộ", "Hai chiều thời gian thực", "LLM streaming, feed"]
+  ]}
+/>
+
+### Pattern API dành riêng cho AI
+
+#### Streaming phản hồi LLM với SSE
+
+Pattern chủ đạo cho LLM API. Client gửi POST, server phản hồi bằng SSE stream. Các quyết định thiết kế chính:
+- **Event type**: Dùng event có type (`message_start`, `content_block_delta`, `message_stop`) để client xử lý từng giai đoạn.
+- **Báo cáo usage**: Gửi token usage trong event cuối cùng để client theo dõi chi phí.
+- **Lỗi giữa stream**: Gửi error event và đóng kết nối.
+- **Ping/keepalive**: Gửi ping event định kỳ để ngăn proxy timeout.
+
+#### Async Operation cho tác vụ chạy lâu
+
+Agent task, fine-tuning job, và batch processing có thể mất vài phút đến hàng giờ:
+
+```
+1. Client: POST /v1/fine-tuning/jobs -> 202 Accepted
+   Response: {"id": "ftjob_abc", "status": "queued", "created_at": "..."}
+
+2. Client polls: GET /v1/fine-tuning/jobs/ftjob_abc
+   Response: {"id": "ftjob_abc", "status": "running", "progress": 0.45}
+
+3. (Better) Register webhook: POST /v1/webhooks
+   Server gọi webhook của bạn khi hoàn thành
+```
+
+#### Rate Limiting cho AI API
+
+API truyền thống rate-limit theo request mỗi phút. AI API cần rate limiting dựa trên token vì một request có thể tiêu thụ 100 token hoặc 100,000 token. Rate limiting hai chiều: giới hạn cả request VÀ token, báo cáo cả hai trong response header.
+
+### Xử lý lỗi: RFC 9457 Problem Details
+
+RFC 9457 định nghĩa format lỗi tiêu chuẩn. Hãy áp dụng nó:
+
+```json
+{
+  "type": "https://api.example.com/errors/rate-limit-exceeded",
+  "title": "Rate Limit Exceeded",
+  "status": 429,
+  "detail": "You have exceeded the token rate limit of 100,000 tokens per minute. Current usage: 112,340 tokens.",
+  "instance": "/v1/messages",
+  "retry_after": 32,
+  "request_id": "req_abc123",
+  "docs_url": "https://docs.example.com/errors/rate-limiting"
+}
+```
+
+Quy tắc cho lỗi có thể hành động:
+1. **Nói cho họ biết có gì sai** (`code`)
+2. **Nói cho họ biết tại sao** (`message` với chi tiết cụ thể)
+3. **Nói cho họ biết cách sửa** (`docs_url` hoặc gợi ý inline)
+4. **Cho họ handle theo dõi** (`request_id`)
+
+### Developer Experience (DX)
+
+<WhyPrompt
+  question="Tại sao 'thời gian đến request thành công đầu tiên' là metric DX quan trọng nhất?"
+  answer="Nó đo toàn bộ hành trình ma sát: đăng ký, tạo key, đọc docs, tìm ví dụ, chạy nó, và thấy kết quả thực. Mỗi phút ma sát ở đây nhân lên với mọi developer đánh giá API của bạn. Nếu mất 30 phút để có response đầu tiên, hầu hết developer sẽ bỏ trước khi khám phá giá trị thực sự của API."
+/>
+
+Ba tầng tài liệu, mỗi tầng cho trạng thái tinh thần developer khác nhau:
+
+| Tầng | Mục đích | Trạng thái tinh thần | Ví dụ |
+|-------|---------|-------------|---------|
+| **Quickstart** | Làm gì đó hoạt động NGAY | "Tôi muốn thử cái này" | Tutorial 5 phút với curl/SDK |
+| **Guides** | Hiểu khái niệm và workflow | "Tôi muốn xây gì đó" | Hướng dẫn streaming, auth, tool use |
+| **API Reference** | Tra cứu parameter và hành vi chính xác | "Tôi cần chi tiết" | Reference được tạo từ OpenAPI |
+
+**Phát triển hướng tài liệu**: Viết tài liệu API trước khi viết implementation. Nếu tài liệu khó hiểu, thiết kế API sai.
+
+### Quản lý vòng đời API
+
+#### Breaking vs Non-Breaking Change
+
+**Non-breaking** (an toàn để deploy bất kỳ lúc nào):
+- Thêm field optional mới vào response
+- Thêm query parameter optional mới
+- Thêm endpoint mới
+- Thêm enum value mới (nếu client xử lý giá trị không biết)
+
+**Breaking** (yêu cầu version mới):
+- Xóa hoặc đổi tên field
+- Thay đổi field type
+- Thay đổi cấu trúc URL
+- Biến field optional thành bắt buộc
+
+#### Chiến lược Deprecation
+
+Ba giai đoạn: thông báo deprecation (6+ tháng trước với Sunset header) → cảnh báo trong response → trả 410 Gone sau ngày sunset.
+
+## Ứng dụng thực tế
+
+### Học từ những API tốt nhất
+
+**Stripe** dạy chúng ta: ID có prefix (`ch_`, `cus_`, `pi_`), idempotency key cho retry an toàn, test mode tích hợp trong key (`sk_test_`), field metadata trên mọi object.
+
+**OpenAI** dạy chúng ta: streaming với toggle `"stream": true`, tool/function calling như khái niệm API hạng nhất, báo cáo usage trong mọi response.
+
+**Anthropic** dạy chúng ta: versioning dựa trên header theo ngày, SSE event có type, xử lý system message rõ ràng, content block dạng array.
+
+**GitHub** dạy chúng ta: header Link cho pagination, conditional request với ETag, webhook với xác minh HMAC signature, OAuth scope chi tiết.
+
+## Đánh đổi chính
+
+| Quyết định | Lựa chọn A | Lựa chọn B | Khuyến nghị |
+|----------|----------|----------|----------------|
+| Versioning | URL path (`/v1/`) | Header-based | Cả hai: URL cho major, header cho minor |
+| Pagination | Offset | Cursor | Cursor cho AI API (dữ liệu thay đổi) |
+| Streaming | WebSocket | SSE | SSE cho LLM output (đơn giản hơn, đủ dùng) |
+| Auth | API key | OAuth2 | API key cho server SDK, OAuth cho bên thứ ba |
+| Lỗi | Format tùy chỉnh | RFC 9457 | RFC 9457 (tiêu chuẩn, có hỗ trợ tooling) |
+| Schema | OpenAPI | Không | OpenAPI luôn (cho phép code gen, docs, testing) |
+| ID | Auto-increment | UUID/prefix | Prefix random (debuggable, không đoán được) |
+| Kết quả async | Polling | Webhook | Cả hai (polling cho đơn giản, webhook cho production) |
+
+**Khi KHÔNG nên đầu tư vào DX:**
+- API chỉ dùng nội bộ với &lt; 5 consumer -- đầu tư vào test thay vì
+- API prototype/dùng xong bỏ -- YAGNI áp dụng
+- API đằng sau SDK bạn hoàn toàn kiểm soát -- SDK LÀ giao diện
+
+## Đọc thêm
+
+- [Microsoft Azure API Design Best Practices](https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design) -- Hướng dẫn thiết kế REST toàn diện
+- [Stripe API Reference](https://docs.stripe.com/api) -- Tiêu chuẩn vàng cho tài liệu API
+- [Anthropic API Documentation](https://docs.anthropic.com/en/api/overview) -- Ví dụ xuất sắc về thiết kế API dành cho AI
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457.html) -- Format lỗi tiêu chuẩn
+
+## Cheatsheet
+
+**Thiết kế URL:**
+- Danh từ số nhiều: `/users`, `/models`, `/conversations`
+- kebab-case: `/api-keys`, `/fine-tuning-jobs`
+- Tối đa 3 level nesting: `/orgs/{id}/projects/{id}/keys`
+- Không có động từ trong URL -- HTTP method là động từ
+
+**HTTP Method:** GET (đọc), POST (tạo/action), PUT (thay thế), PATCH (cập nhật một phần), DELETE (xóa)
+
+**Status Code:** 200 (ok), 201 (created), 202 (accepted/async), 204 (no content), 400 (bad request), 401 (unauthorized), 403 (forbidden), 404 (not found), 409 (conflict), 422 (validation), 429 (rate limit), 500 (server error), 503 (overloaded)
+
+**Pagination:** Dùng cursor-based cho dữ liệu thay đổi. Trả `has_more` + cursor ID.
+
+**Versioning:** URL path cho major (`/v1/`), header cho minor (`anthropic-version: 2023-06-01`)
+
+**Auth:** API key có prefix (`sk_live_`, `sk_test_`) cho phía server. OAuth2 cho app bên thứ ba.
+
+**Lỗi:** Dùng format RFC 9457. Bao gồm: type, title, status, detail, request_id, docs_url.
+
+**Streaming:** SSE với event có type. Bao gồm usage trong event cuối cùng. Gửi keepalive ping.
+
+**Async:** Trả 202 + job ID. Cung cấp polling endpoint + webhook + SSE stream tùy chọn.
+
+**Idempotency:** Yêu cầu header `Idempotency-Key` trên POST mutation. Lưu kết quả 24-48 giờ.
+
+**Ưu tiên DX:** Thời gian đến request đầu tiên &lt; 5 phút. Curl copy-paste trên homepage. Docs = quickstart + guides + reference.
+
+**Breaking Change:** Thêm field optional = an toàn. Xóa/đổi tên/thay đổi type = breaking. Deprecate với header Sunset, runway 6+ tháng.

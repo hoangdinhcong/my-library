@@ -1,0 +1,82 @@
+{
+  "nodes": [
+    { "id": "synthetic-data-generation", "label": "Synthetic Data Generation", "group": "core" },
+
+    { "id": "self-instruct", "label": "Self-Instruct", "group": "technique" },
+    { "id": "evol-instruct", "label": "Evol-Instruct", "group": "technique" },
+    { "id": "knowledge-distillation", "label": "Knowledge Distillation", "group": "technique" },
+    { "id": "magpie", "label": "Magpie", "group": "technique" },
+    { "id": "persona-hub", "label": "Persona Hub", "group": "technique" },
+    { "id": "multi-agent-prompting", "label": "Multi-Agent Prompting", "group": "technique" },
+    { "id": "self-revision", "label": "Self-Revision", "group": "technique" },
+    { "id": "instruction-reversal", "label": "Instruction Reversal", "group": "technique" },
+
+    { "id": "seed-curation", "label": "Seed Curation", "group": "pipeline" },
+    { "id": "quality-filtering", "label": "Quality Filtering", "group": "pipeline" },
+    { "id": "deduplication", "label": "Deduplication", "group": "pipeline" },
+    { "id": "diversity-balancing", "label": "Diversity Balancing", "group": "pipeline" },
+    { "id": "execution-verification", "label": "Execution Verification", "group": "pipeline" },
+    { "id": "human-spot-checks", "label": "Human Spot-Checks", "group": "pipeline" },
+
+    { "id": "synthetic-eval-data", "label": "Synthetic Eval Data", "group": "evaluation" },
+    { "id": "livebench", "label": "LiveBench", "group": "evaluation" },
+    { "id": "llm-as-judge-bias", "label": "LLM-as-Judge Bias", "group": "evaluation" },
+    { "id": "adversarial-generation", "label": "Adversarial Generation", "group": "evaluation" },
+
+    { "id": "model-collapse", "label": "Model Collapse", "group": "risk" },
+    { "id": "bias-amplification", "label": "Bias Amplification", "group": "risk" },
+    { "id": "homogeneity", "label": "Homogeneity", "group": "risk" },
+    { "id": "legal-tos-risk", "label": "Legal / ToS Risk", "group": "risk" },
+    { "id": "factual-hallucinations", "label": "Factual Hallucinations", "group": "risk" },
+
+    { "id": "phi-4", "label": "Phi-4", "group": "casestudy" },
+    { "id": "cosmopedia", "label": "Cosmopedia", "group": "casestudy" },
+    { "id": "instructlab", "label": "InstructLab", "group": "casestudy" },
+    { "id": "orca", "label": "Orca", "group": "casestudy" }
+  ],
+  "edges": [
+    { "source": "synthetic-data-generation", "target": "self-instruct" },
+    { "source": "synthetic-data-generation", "target": "evol-instruct" },
+    { "source": "synthetic-data-generation", "target": "knowledge-distillation" },
+    { "source": "synthetic-data-generation", "target": "magpie" },
+    { "source": "synthetic-data-generation", "target": "persona-hub" },
+    { "source": "synthetic-data-generation", "target": "multi-agent-prompting" },
+
+    { "source": "self-instruct", "target": "evol-instruct" },
+    { "source": "multi-agent-prompting", "target": "self-revision" },
+    { "source": "knowledge-distillation", "target": "instruction-reversal" },
+    { "source": "persona-hub", "target": "magpie" },
+
+    { "source": "synthetic-data-generation", "target": "seed-curation" },
+    { "source": "synthetic-data-generation", "target": "quality-filtering" },
+    { "source": "seed-curation", "target": "quality-filtering" },
+    { "source": "quality-filtering", "target": "deduplication" },
+    { "source": "deduplication", "target": "diversity-balancing" },
+    { "source": "quality-filtering", "target": "execution-verification" },
+    { "source": "quality-filtering", "target": "human-spot-checks" },
+
+    { "source": "synthetic-data-generation", "target": "synthetic-eval-data" },
+    { "source": "synthetic-eval-data", "target": "livebench" },
+    { "source": "synthetic-eval-data", "target": "llm-as-judge-bias" },
+    { "source": "synthetic-eval-data", "target": "adversarial-generation" },
+
+    { "source": "synthetic-data-generation", "target": "model-collapse" },
+    { "source": "synthetic-data-generation", "target": "legal-tos-risk" },
+    { "source": "synthetic-data-generation", "target": "factual-hallucinations" },
+    { "source": "model-collapse", "target": "bias-amplification" },
+    { "source": "model-collapse", "target": "homogeneity" },
+    { "source": "knowledge-distillation", "target": "legal-tos-risk" },
+
+    { "source": "phi-4", "target": "knowledge-distillation" },
+    { "source": "phi-4", "target": "multi-agent-prompting" },
+    { "source": "phi-4", "target": "self-revision" },
+    { "source": "phi-4", "target": "instruction-reversal" },
+    { "source": "cosmopedia", "target": "knowledge-distillation" },
+    { "source": "instructlab", "target": "self-instruct" },
+    { "source": "orca", "target": "knowledge-distillation" },
+
+    { "source": "diversity-balancing", "target": "homogeneity" },
+    { "source": "execution-verification", "target": "factual-hallucinations" },
+    { "source": "persona-hub", "target": "homogeneity" }
+  ]
+}

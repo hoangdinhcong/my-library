@@ -1,0 +1,209 @@
+---
+title: "CI/CD Pipelines & Tự động hóa DevOps"
+domain: "devops"
+tags: [ci-cd, devops, github-actions, gitlab-ci, deployment-strategies, devsecops, mlops, monorepo, dora-metrics]
+created: "2026-03-20"
+updated: "2026-04-12"
+sources:
+  - "https://docs.github.com/en/actions"
+  - "https://docs.gitlab.com/ee/ci/"
+  - "https://dora.dev/guides/dora-metrics/"
+  - "https://slsa.dev/"
+  - "https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html"
+  - "https://dvc.org/doc/use-cases/ci-cd-for-machine-learning"
+connections:
+  - "docker-containerization"
+  - "terraform-infrastructure-as-code"
+  - "mlops-model-deployment-pipelines"
+  - "observability-sre-practices"
+  - "gitops-argocd-flux"
+status: "draft"
+---
+
+## Tổng quan
+
+CI/CD (Continuous Integration / Continuous Delivery / Continuous Deployment) là xương sống của tốc độ phát triển phần mềm hiện đại. Nó tự động hóa con đường từ code commit đến production, thay thế các bản build thủ công, test ad-hoc, và các bản release "big bang" rủi ro bằng một pipeline lặp lại được, quan sát được và kiểm toán được. Đối với AI engineer ship cả ứng dụng web lẫn ML model, một hệ thống CI/CD được thiết kế tốt là sự khác biệt giữa triển khai tự tin nhiều lần trong ngày và sợ hãi mỗi lần release.
+
+Ngành này đã trưởng thành đáng kể kể từ thời đại "build server" của Jenkins. Pipeline hiện đại là khai báo (YAML-defined), container hóa (mỗi bước chạy trong môi trường cách ly), tích hợp bảo mật (shift-left scanning), và có thể quan sát (DORA metric). Hệ sinh thái đã hội tụ quanh GitHub Actions và GitLab CI là các giải pháp hosted thống trị, với ArgoCD và Flux cho triển khai kiểu GitOps lên Kubernetes.
+
+## Khái niệm cốt lõi
+
+<WhyPrompt
+  question="Trước khi bắt đầu: tại sao 'build một lần, triển khai mọi nơi' lại quan trọng hơn là rebuild cho mỗi môi trường?"
+  answer="Nếu bạn rebuild cho staging rồi lại rebuild cho production, bạn không thể đảm bảo rằng hai artifact là giống hệt nhau — các biến môi trường build, phiên bản dependency, thậm chí ngẫu nhiên có thể thay đổi kết quả. Artifact bất biến loại bỏ sự trôi dạt giữa các môi trường."
+/>
+
+### CI vs CD vs CD -- Ba thực hành riêng biệt
+
+**Continuous Integration (CI)** là thực hành merge công việc của developer vào mainline chung thường xuyên -- ít nhất mỗi ngày. Mỗi lần merge kích hoạt một bản build và bộ test tự động. Mục tiêu là phát hiện lỗi sớm: nếu code của bạn phá vỡ thứ gì đó, bạn biết trong vài phút, không phải vài ngày.
+
+**Continuous Delivery (CD)** mở rộng CI bằng cách đảm bảo mainline luôn ở trạng thái có thể triển khai. Mọi commit vượt qua CI *có thể* được release lên production. Việc triển khai thực tế yêu cầu một cổng phê duyệt thủ công. Điều này phù hợp cho môi trường có quy định hoặc đội đang xây dựng niềm tin vào pipeline.
+
+**Continuous Deployment (CD)** loại bỏ hoàn toàn cổng thủ công. Mọi commit vượt qua tất cả các stage pipeline được tự động triển khai lên production. Các đội thực hành continuous deployment thường triển khai hàng chục hoặc hàng trăm lần mỗi ngày.
+
+```
+CI only:          commit → build → test → "chạy trên build server"
+CD (delivery):    commit → build → test → staging → [cổng thủ công] → production
+CD (deployment):  commit → build → test → staging → production (tự động)
+```
+
+### Giải phẫu Pipeline
+
+Một pipeline là một đồ thị có hướng không chu trình (DAG) gồm các **stage**, mỗi stage chứa một hoặc nhiều **job**, mỗi job chứa các **step** tuần tự.
+
+Các thành phần cơ bản:
+- **Trigger**: Cái gì khởi động pipeline (push, PR, schedule, API call, tag)
+- **Runner/Executor**: Môi trường tính toán (GitHub-hosted, self-hosted, Kubernetes pod)
+- **Stage**: Nhóm logic chạy tuần tự (build phải hoàn thành trước test)
+- **Job**: Đơn vị công việc trong một stage; các job cùng stage có thể chạy song song
+- **Artifact**: Đầu ra từ job này được job khác sử dụng (binary, image, test report)
+- **Matrix**: Chiến lược fan-out để chạy cùng job trên nhiều cấu hình
+
+### Immutable Artifact Promotion
+
+Nguyên tắc quan trọng: **build một lần, triển khai mọi nơi**. Ứng dụng được compile/đóng gói chính xác một lần, tạo ra một artifact bất biến (thường là container image với SHA digest). Chính xác artifact này được đẩy lên qua các môi trường -- chỉ có cấu hình thay đổi giữa các môi trường.
+
+## Cách hoạt động
+
+### GitHub Actions chuyên sâu
+
+GitHub Actions là nền tảng CI/CD thống trị. Workflow là file YAML trong `.github/workflows/`. Các pattern quan trọng:
+
+- Luôn pin action vào commit SHA trong production (không dùng `@v4`)
+- Dùng `concurrency` để hủy các lần chạy PR đã lỗi thời
+- Dùng `permissions` ở mức workflow cho quyền tối thiểu
+- Dùng `environment` cho cổng triển khai với người duyệt bắt buộc
+
+### Chiến lược Deployment
+
+<CompareTable
+  items={["Rolling Update", "Blue-Green", "Canary"]}
+  dimensions={["Downtime", "Tốc độ rollback", "Chi phí hạ tầng", "Phù hợp nhất"]}
+  data={[
+    ["Không downtime", "Không downtime (chuyển tức thì)", "Không downtime"],
+    ["Chậm (phải đảo ngược rollout)", "Tức thì (lật traffic về)", "Tức thì (định tuyến về phiên bản ổn định)"],
+    ["Không tốn thêm", "Gấp đôi trong quá trình deploy", "Chi phí nhỏ cho canary pod"],
+    ["K8s mặc định, thay đổi ít rủi ro", "App stateless, cần rollback tức thì", "API lưu lượng cao, migration data, cập nhật ML model"]
+  ]}
+/>
+
+**Blue-Green**: Hai môi trường giống hệt nhau (blue = hiện tại, green = mới). Triển khai lên green, chạy smoke test, chuyển traffic. Rollback tức thì bằng cách chuyển traffic về blue.
+
+**Canary**: Định tuyến 1-10% traffic đến phiên bản mới. Giám sát metric. Tăng dần nếu lành mạnh. Có thể tự động hóa với Argo Rollouts + Prometheus.
+
+**Feature Flag** (bổ trợ): Tách rời deployment khỏi release. Triển khai code với tính năng tắt, bật cho người dùng cụ thể qua dịch vụ flag (LaunchDarkly, Unleash, Flipt).
+
+### Kim tự tháp Testing
+
+<Diagram
+  title="Thứ tự giai đoạn Pipeline"
+  steps={[
+    "Lint & Phân tích tĩnh (nhanh nhất — vài giây)",
+    "Unit Test (song song, mục tiêu dưới 2 phút)",
+    "Build & Đóng gói (tạo artifact bất biến)",
+    "Integration Test (DB, API contract)",
+    "Quét bảo mật (SAST, SCA, container)",
+    "Deploy lên Staging",
+    "E2E / Smoke Test (chỉ hành trình quan trọng)",
+    "Deploy lên Production (cổng thủ công hoặc tự động)"
+  ]}
+/>
+
+## Ứng dụng thực tế
+
+### Bảo mật trong CI/CD (DevSecOps)
+
+| Loại quét | Phát hiện gì | Khi nào chạy | Công cụ |
+|-----------|--------------|-------------|---------|
+| **SAST** | Lỗ hổng code (SQLi, XSS) | Mỗi commit/PR | Semgrep, CodeQL, SonarQube |
+| **SCA** | Dependency có lỗ hổng | Mỗi commit/PR | Dependabot, Snyk, Trivy |
+| **Secret** | Credential bị lộ | Pre-commit + CI | GitLeaks, TruffleHog |
+| **Container** | Lỗ hổng image | Sau build | Trivy, Grype |
+| **DAST** | Lỗ hổng runtime | Trên staging | OWASP ZAP |
+| **SBOM** | Danh mục phần mềm | Mỗi release | Syft, CycloneDX |
+
+**SLSA Framework** có bốn cấp độ toàn vẹn build từ 1 (tài liệu hóa) đến 4 (build hermetic, hai người review). Dùng Sigstore Cosign để ký container image.
+
+**Nguyên tắc quan trọng**: Chạy quét bảo mật song song với test. Dùng chế độ "informational" ban đầu rồi dần dần thực thi. Pipeline chặn mọi PR vì lỗ hổng mức thấp sẽ bị phá vỡ.
+
+### ML/AI CI/CD
+
+ML pipeline mở rộng CI/CD truyền thống với các mối lo về data và model:
+
+```
+Code CI:  commit → lint → test → build → deploy
+ML CI/CD: commit → lint → test → validate-data → train → evaluate → register → deploy
+```
+
+- **DVC**: Version dataset và model cùng code trong Git
+- **MLflow**: Theo dõi experiment, model registry, model serving
+- **CML**: Post metric training và biểu đồ như comment PR
+
+### Chiến lược Monorepo
+
+Thách thức cốt lõi: tránh chạy mọi pipeline cho mọi thay đổi.
+
+- **Path filtering**: Đơn giản nhưng dễ vỡ
+- **Nx affected**: Nhận biết dependency graph, chạy chỉ các project bị ảnh hưởng
+- **Turborepo filter**: Tối ưu hóa build cho monorepo JS/TS
+
+**Affected detection quan trọng hơn caching**: Chạy 4 package thay vì 45 package thắng mọi trick caching.
+
+## Key Trade-offs
+
+### DORA Metrics
+
+<Quiz question="Đội bạn deploy mỗi tuần, lead time là 3 ngày, MTTR là 4 giờ. Bạn đang ở band hiệu suất DORA nào?">
+  <Option>Elite — các metric này đều đạt ngưỡng elite</Option>
+  <Option>High — tần suất deploy cao, các metric khác chấp nhận được</Option>
+  <Option correct>Medium — deploy hàng tuần và lead time 3 ngày rơi vào band medium</Option>
+  <Option>Low — MTTR 4 giờ loại bạn khỏi high hoặc elite</Option>
+</Quiz>
+
+| Metric | Elite | High | Medium | Low |
+|--------|-------|------|--------|-----|
+| **Deploy Frequency** | Nhiều lần/ngày | Hàng tuần-tháng | Hàng tháng-nửa năm | &lt; 1/6 tháng |
+| **Lead Time** | &lt; 1 giờ | 1 ngày - 1 tuần | 1-6 tháng | &gt; 6 tháng |
+| **Change Failure Rate** | 0-15% | 16-30% | 16-30% | &gt; 30% |
+| **MTTR** | &lt; 1 giờ | &lt; 1 ngày | 1 ngày - 1 tuần | &gt; 6 tháng |
+
+### Anti-Pattern thường gặp
+
+1. **Snowflake pipeline**: Mỗi repo có pipeline thủ công riêng — dùng reusable workflow
+2. **Secret sprawl**: Secret nhân bản không có rotation — dùng secrets manager
+3. **Không có artifact promotion**: Rebuild cho mỗi môi trường tạo ra drift
+4. **Bỏ qua flaky test**: Disable test thay vì sửa làm mất niềm tin vào pipeline
+5. **Mega-pipeline**: Pipeline 45 phút chặn mọi thứ — song song hóa và cache
+
+## Đọc thêm
+
+- [GitHub Actions Documentation](https://docs.github.com/en/actions)
+- [DORA Metrics Guide](https://dora.dev/guides/dora-metrics/)
+- [SLSA Framework](https://slsa.dev/)
+- [Accelerate (sách)](https://itrevolution.com/product/accelerate/) -- nghiên cứu đằng sau DORA metrics
+
+## Cheatsheet
+
+**CI vs CD vs CD:**
+- CI = merge thường xuyên + build/test tự động
+- CD (delivery) = luôn có thể deploy + cổng thủ công
+- CD (deployment) = auto-deploy mọi commit qua
+
+**Thứ tự quét bảo mật:**
+`secret (pre-commit) → SAST + SCA (PR) → container scan (sau build) → DAST (staging) → SBOM (release)`
+
+**DORA elite targets:**
+- Deploy frequency: nhiều lần/ngày
+- Lead time: &lt; 1 giờ
+- Change failure rate: &lt; 15%
+- MTTR: &lt; 1 giờ
+
+**Tối ưu hóa monorepo:**
+- `nx affected -t test` hoặc `turbo run test --filter='...[main]'`
+- Affected detection &gt; caching về tác động
+- Remote caching = chia sẻ build output trong team
+
+**ML pipeline bổ sung:**
+- Data validation (schema + drift) trước khi train
+- Model performance gates (threshold, regression test)
+- DVC cho data/model versioning, MLflow cho experiment tracking

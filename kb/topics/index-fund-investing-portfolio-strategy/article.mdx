@@ -1,0 +1,505 @@
+---
+title: "Index Fund Investing & Portfolio Strategy"
+domain: "personal-finance"
+tags: [investing, index-funds, DCA, passive-investing, wealth-building, FIRE, tax-advantaged-accounts]
+created: "2026-03-20"
+updated: "2026-03-20"
+revision: "expanded — added EMH, survivorship bias, Rule of 72, FIRE movement, HSA, DCA simulator context"
+sources:
+  - "https://www.bogleheads.org/wiki/Three-fund_portfolio"
+  - "https://www.spglobal.com/spdji/en/spiva/article/spiva-us/"
+  - "https://investor.vanguard.com/investor-resources-education/news/lump-sum-investing-versus-cost-averaging-which-is-better"
+  - "https://www.irs.gov/newsroom/401k-limit-increases-to-24500-for-2026-ira-limit-increases-to-7500"
+  - "https://www.cnbc.com/2026/02/25/active-managers-vs-index-funds.html"
+  - "https://tradethatswing.com/average-historical-stock-market-returns-for-sp-500-5-year-up-to-150-year-averages/"
+  - "https://earlyretirementnow.com/safe-withdrawal-rate-series/"
+  - "https://www.bogleheads.org/wiki/Survivorship_bias"
+  - "https://www.cnbc.com/2025/05/02/hsa-limits-2026.html"
+  - "https://www.fool.com/retirement/2025/12/10/is-4-a-safe-withdrawal-rate-in-2026-heres/"
+connections:
+  - "stoicism-mental-models"
+  - "personal-budgeting-cash-flow"
+  - "negotiation-salary-strategy"
+  - "financial-independence-wealth-building"
+  - "stock-options-equity-compensation-strategy"
+  - "real-estate-investing-rental-strategy"
+  - "tax-optimization-strategies-engineers"
+  - "dollar-cost-averaging-market-timing"
+  - "compound-interest-wealth-psychology"
+status: "draft"
+---
+
+## Overview
+
+Index fund investing is the strategy of buying funds that track a broad market index (like the S&P 500 or the total stock market) rather than picking individual stocks or paying a fund manager to do it for you. The idea, pioneered by John C. Bogle when he launched the first index mutual fund in 1976 (Vanguard's First Index Investment Trust), was simple and radical: if most professional stock pickers fail to beat the market after fees, why not just own the entire market at the lowest possible cost?
+
+The data has proven Bogle right beyond anyone's expectations. According to the SPIVA U.S. Scorecard, 94.1% of all domestic actively managed funds underperformed their benchmark index over the 20-year period ending 2024. Even over shorter horizons, only 38% of active funds beat their passive peers in 2025 (Morningstar). As of 2025, passive funds hold over half of all U.S. mutual fund and ETF assets -- a historic tipping point.
+
+For a tech professional building long-term wealth, index fund investing is arguably the single highest-ROI financial skill to learn. It requires minimal time (a few hours per year of rebalancing), minimal expertise (no stock analysis needed), and historically delivers better returns than most professional money managers. The rest of this note covers exactly how to build and maintain an index fund portfolio.
+
+<WhyPrompt
+  question="If passive index funds consistently outperform 94% of active managers, why do active funds still attract trillions in assets?"
+  answer="Behavioral finance: investors are overconfident in their ability to pick winning managers. Marketing budgets of active funds far exceed passive funds. Many investors have access only to actively managed 401(k) options. Past outperformers attract capital before they revert to the mean. And some investors genuinely enjoy the process of picking stocks -- entertainment value has a price."
+/>
+
+## Core Concepts
+
+### Why Index Funds Win: The Theoretical Foundation
+
+**Efficient Market Hypothesis (EMH)** — Eugene Fama's theory (1970) states that asset prices reflect all available information, making it impossible to consistently "beat the market" through stock picking or market timing. EMH comes in three forms:
+
+- **Weak form**: Prices reflect all past trading data (technical analysis cannot work)
+- **Semi-strong form**: Prices reflect all publicly available information (fundamental analysis cannot work either)
+- **Strong form**: Prices reflect all information, including insider knowledge
+
+You do not need to believe markets are perfectly efficient to be an index investor. You only need to believe that markets are efficient *enough* that the cost of trying to find mispricings (research time, higher fees, trading costs) exceeds the expected benefit. The SPIVA data confirms this empirically: 94% of active managers fail over 20 years.
+
+**Survivorship Bias** — The active fund industry's track record looks *better* than it actually is because of survivorship bias. When a fund performs terribly for several years, the fund company quietly merges it into another fund or closes it entirely. Its poor performance record disappears. According to Bogleheads research, survivorship bias inflates apparent active fund performance by 0.17% per year for one-year samples, increasing to over 1% per year for samples longer than 15 years. When SPIVA reports that 94% of active funds underperform, that already accounts for survivorship bias -- the raw number is even worse.
+
+### Compound Interest: The Engine of Wealth
+
+Compound interest means your returns generate their own returns. The formula:
+
+```
+Future Value = P * (1 + r)^n
+
+Where:
+  P = principal (starting amount)
+  r = annual return rate
+  n = number of years
+```
+
+**Real numbers:** $10,000 invested at 10% nominal return (S&P 500 historical average):
+- After 10 years: $25,937
+- After 20 years: $67,275
+- After 30 years: $174,494
+
+With $500/month additional contributions at 10%:
+- After 10 years: $128,005
+- After 20 years: $445,399
+- After 30 years: $1,232,467
+
+The key insight: time in the market matters far more than timing the market. Starting 10 years earlier with $500/month is worth more than doubling your contribution later.
+
+### The Rule of 72
+
+A quick mental math shortcut: divide 72 by your annual return rate to estimate how many years it takes to double your money.
+
+```
+Years to double = 72 / annual return rate
+
+Examples:
+  At 6%:  72 / 6  = 12 years to double
+  At 7%:  72 / 7  = 10.3 years to double
+  At 10%: 72 / 10 = 7.2 years to double
+  At 12%: 72 / 12 = 6 years to double
+```
+
+This works in reverse too: at 3% inflation, your purchasing power halves every 24 years (72 / 3). This is why holding cash long-term is a guaranteed loss.
+
+### Dollar-Cost Averaging (DCA)
+
+DCA means investing a fixed dollar amount at regular intervals (e.g., $500 every month), regardless of market price. When prices are high, you buy fewer shares; when prices are low, you buy more. This naturally results in a lower average cost per share over time.
+
+**Vanguard's research** (1976-2022) found that lump-sum investing beats DCA about 68% of the time, producing 2.2% higher returns on average over a one-year period. However, DCA wins psychologically -- it removes the paralyzing question of "is now a good time to invest?" The answer becomes: "I invest on the 1st of every month, period."
+
+**Practical verdict:** If you have a lump sum (inheritance, bonus), invest it immediately. For regular income, set up automatic monthly investments -- that is DCA by default and the best approach for salaried workers.
+
+### Expense Ratios: The Silent Wealth Killer
+
+The expense ratio is the annual fee a fund charges, expressed as a percentage of assets. It is deducted automatically from the fund's returns.
+
+| Fund Type | Typical Expense Ratio |
+|---|---|
+| Vanguard VTI (Total US Stock) | 0.03% |
+| Fidelity FZROX (Zero Total Market) | 0.00% |
+| Average active mutual fund | 0.57% |
+| Average active ETF | 0.42% |
+
+**The math of fee drag over 30 years** (starting with $100,000, 7% return before fees):
+
+| Expense Ratio | After 30 Years | Lost to Fees |
+|---|---|---|
+| 0.03% (VTI) | $755,914 | $5,597 |
+| 0.20% (moderate) | $718,869 | $42,642 |
+| 0.50% (active ETF) | $661,437 | $100,074 |
+| 1.00% (advisor + fund) | $574,349 | $187,162 |
+
+A 1% expense ratio costs you roughly $187,000 on a $100,000 investment over 30 years -- that is 25% of your potential wealth destroyed by fees. This is why Bogle said: "In investing, you get what you don't pay for."
+
+### Tracking Error
+
+Tracking error measures how closely an index fund follows its benchmark. A fund tracking the S&P 500 should deliver returns nearly identical to the S&P 500. Small tracking errors come from:
+- Fund expenses (the expense ratio)
+- Cash drag (funds hold small cash buffers for redemptions)
+- Sampling (some funds hold a representative subset, not every stock)
+- Securities lending income (can actually reduce tracking error)
+
+For major index funds (VTI, VOO, SPY), tracking error is negligible -- typically under 0.05% per year.
+
+### Total Stock Market vs. S&P 500
+
+| | S&P 500 (VOO) | Total Stock Market (VTI) |
+|---|---|---|
+| Stocks held | ~500 large-cap | ~3,600 (large + mid + small) |
+| Market coverage | ~80% of US market | ~100% of US market |
+| Expense ratio | 0.03% | 0.03% |
+| Historical return | Nearly identical | Slightly higher (small-cap premium) |
+| Concentration risk | Higher (top-heavy) | Slightly lower |
+
+**Practical verdict:** They are so similar it barely matters. VTI gives slightly broader diversification. If your 401(k) only offers an S&P 500 fund, that is perfectly fine.
+
+<CompareTable
+  items={["S&P 500 (VOO)", "Total Market (VTI)"]}
+  dimensions={["Stocks held", "Market coverage", "Expense ratio", "Small-cap exposure", "Concentration risk"]}
+  data={[
+    ["~500 large-cap", "~3,600 (all caps)"],
+    ["~80% of US market", "~100% of US market"],
+    ["0.03%", "0.03%"],
+    ["None", "Yes (small-cap premium)"],
+    ["Higher (top-heavy)", "Slightly lower"]
+  ]}
+/>
+
+## How It Works
+
+### Index Construction Methods
+
+**Market-cap weighted** (most common): Each stock's weight equals its market capitalization divided by total index market cap. Apple at $3T in a $50T index = 6% weight. This is how the S&P 500 and Total Stock Market Index work. Advantage: self-rebalancing, low turnover, tax efficient. Disadvantage: concentrates in the largest companies.
+
+**Equal-weighted**: Every stock gets the same weight (1/500 = 0.2% each in an equal-weight S&P 500). Requires frequent rebalancing, higher turnover and fees. Gives more weight to smaller companies.
+
+**Factor-based** (smart beta): Weights stocks by specific factors -- value, momentum, quality, low volatility, size. Examples: Vanguard Value ETF (VTV), iShares MSCI USA Momentum Factor ETF (MTUM). Higher fees, mixed evidence of long-term outperformance after costs.
+
+**Recommendation for most investors:** Stick with market-cap weighted total market funds. They are the cheapest, most tax-efficient, and require zero judgment calls.
+
+### ETFs vs. Mutual Funds
+
+| Feature | ETF | Mutual Fund |
+|---|---|---|
+| Trading | Real-time, like stocks | End of day NAV |
+| Minimum investment | Price of 1 share (~$200-400) | Often $1-3,000 (Vanguard: $3,000) |
+| Expense ratio | Usually lowest | Slightly higher (but Fidelity has zero-fee funds) |
+| Tax efficiency | Superior (creation/redemption mechanism) | Good for index funds |
+| Fractional shares | Broker-dependent | Always (invest exact dollar amounts) |
+| Auto-invest | Some brokers | Easy |
+
+**Practical verdict:** If you are starting with small amounts ($100/month), use ETFs with fractional shares (Fidelity, Schwab) or Fidelity's zero-fee mutual funds (FZROX, FZILX, FXNAX). If you prefer set-and-forget auto-investing, mutual funds are slightly easier.
+
+### Tax Efficiency
+
+Index funds are inherently tax-efficient because:
+1. **Low turnover**: An index fund only trades when the index changes composition (~5% turnover/year vs. 50-100% for active funds)
+2. **Fewer capital gains distributions**: Less trading = fewer taxable events
+3. **ETF structure**: The in-kind creation/redemption mechanism allows ETFs to shed low-cost-basis shares without triggering capital gains
+
+**Tax-loss harvesting**: When a fund drops in value, sell it and immediately buy a similar (but not "substantially identical") fund to realize a tax loss while maintaining market exposure. Example: sell VTI at a loss, buy ITOT (iShares Total US Market). This offsets capital gains or up to $3,000/year of ordinary income.
+
+### Dividend Reinvestment (DRIP)
+
+Most index funds pay dividends quarterly. Always reinvest dividends rather than taking cash -- this is free compounding. All major brokers offer automatic DRIP. Current dividend yields:
+- VTI: ~1.3%
+- VXUS: ~3.0%
+- BND: ~4.3%
+
+## Portfolio Strategy
+
+### The Three-Fund Portfolio
+
+The Bogleheads three-fund portfolio is the gold standard of simplicity:
+
+1. **US Total Stock Market** -- VTI (ETF) or VTSAX (mutual fund)
+2. **International Total Stock Market** -- VXUS (ETF) or VTIAX (mutual fund)
+3. **US Total Bond Market** -- BND (ETF) or VBTLX (mutual fund)
+
+That is it. Three funds. Total global diversification. Expense ratio of ~0.05% blended.
+
+<Diagram
+  title="Building the Three-Fund Portfolio"
+  steps={[
+    "Step 1: Emergency fund (3-6 months in HYSA) — do this first",
+    "Step 2: Capture employer 401(k) match — free money, always take it",
+    "Step 3: Max HSA if eligible — triple tax advantage",
+    "Step 4: Roth IRA — start with VTI only ($7,500/year)",
+    "Step 5: Add VXUS when portfolio reaches $1,000+ (80/20 US/Intl split)",
+    "Step 6: Add BND when nearing retirement or for risk reduction",
+    "Step 7: Max 401(k) — invest the same three-fund mix inside the plan"
+  ]}
+/>
+
+### Asset Allocation by Age and Risk Tolerance
+
+The classic rule of thumb: hold your age in bonds (30 years old = 30% bonds). Modern guidance is more aggressive since people live longer:
+
+| Age | Aggressive | Moderate | Conservative |
+|---|---|---|---|
+| 25-35 | 90/10/0 (US/Intl/Bond) | 70/20/10 | 50/20/30 |
+| 35-45 | 80/10/10 | 60/20/20 | 40/20/40 |
+| 45-55 | 70/10/20 | 50/20/30 | 30/20/50 |
+| 55-65 | 60/10/30 | 40/20/40 | 25/15/60 |
+
+**For a tech professional in their 20s-30s:** A reasonable starting allocation is 60% US stocks / 20% international stocks / 20% bonds, or even 80/20/0 (no bonds) if you have high risk tolerance and a long time horizon (20+ years).
+
+### International Diversification
+
+The US represents about 60% of global stock market capitalization. Arguments for international exposure:
+- **Diversification**: US and international markets do not move in lockstep
+- **Valuation**: International stocks are often cheaper (lower P/E ratios)
+- **Reversion**: US has outperformed for the last 15 years; historically, leadership rotates
+
+**How much international?** Vanguard recommends 40% of equity in international. Bogleheads commonly use 20-40%. A reasonable range for most investors is 20-30% of equity allocation.
+
+**Note:** Bogle himself was skeptical of international investing, arguing US multinationals already give you global exposure. The data supports some international allocation but the exact percentage matters less than having a plan and sticking to it.
+
+### Rebalancing
+
+Over time, your allocation drifts as different assets grow at different rates. Rebalancing means selling winners and buying laggards to return to your target allocation.
+
+**Methods:**
+1. **Calendar rebalancing**: Check once or twice per year, rebalance if needed
+2. **Threshold rebalancing**: Rebalance when any asset class drifts more than 5% from target (e.g., if US stocks target is 60% and it hits 66%)
+3. **Cash flow rebalancing**: Direct new contributions to the underweight asset class (avoids selling and triggering taxes)
+
+**Best practice:** Use cash flow rebalancing as your primary method, with an annual check for larger rebalances. In tax-advantaged accounts (401k, IRA), rebalancing has no tax cost -- do it there first.
+
+### Glide Path
+
+A glide path is the gradual shift from stocks to bonds as you approach retirement. Target-date funds (e.g., Vanguard Target Retirement 2060) do this automatically. If you prefer DIY:
+
+- Start with your target allocation (e.g., 80/20 stocks/bonds at age 30)
+- Every 5 years, shift 5-10% from stocks to bonds
+- By retirement (age 65), target roughly 40-50% stocks / 50-60% bonds
+- Keep some stocks in retirement -- you may live 30+ more years
+
+## Practical Applications
+
+### How to Start with $100/Month
+
+1. **Emergency fund first**: 3-6 months of expenses in a high-yield savings account (currently ~4-5% APY). Do this BEFORE investing.
+2. **Open a brokerage account**: Fidelity, Schwab, or Vanguard (all free, all excellent)
+3. **Start with one fund**: VTI or FZROX (zero-fee total US market). Do not overcomplicate it.
+4. **Set up auto-invest**: $100/month on the 1st (or your payday)
+5. **Add international when you reach $1,000**: Split 80% US / 20% international
+6. **Add bonds when you reach $5,000**: Move to the full three-fund portfolio
+7. **Increase contributions**: Every raise, increase by at least half the raise amount
+
+### Broker Comparison (2026)
+
+| Feature | Vanguard | Fidelity | Schwab |
+|---|---|---|---|
+| Minimum to open | $0 | $0 | $0 |
+| Commission (ETFs) | $0 | $0 | $0 |
+| Fractional shares | ETFs only | Yes | Yes |
+| Zero-fee index funds | No | Yes (FZROX, FZILX) | No |
+| Best mutual fund minimums | $3,000 (Admiral) | $0 | $0 |
+| Interface quality | Dated | Best | Good |
+| Unique advantage | Investor-owned structure | Zero-fee funds, best UI | Banking + investing combo |
+
+**Recommendation:** Fidelity for beginners (best interface, zero-fee funds, no minimums). Vanguard for philosophically aligned investors (the original, investor-owned). Schwab if you want banking and investing in one place.
+
+### Tax-Advantaged Accounts (2026 Limits)
+
+**Investment priority order** (the "waterfall"):
+
+1. **401(k) up to employer match** -- Free money. If employer matches 50% up to 6%, contribute at least 6%.
+2. **HSA** ($4,400 individual / $8,750 family in 2026, +$1,000 catch-up if 55+) -- The only *triple* tax-advantaged account. See below.
+3. **Roth IRA** ($7,500/year, or $8,600 if 50+) -- Tax-free growth and withdrawals in retirement. Income limit: $153,000-$168,000 for singles.
+4. **Max out 401(k)** ($24,500/year, or $32,500 if 50+, or $35,750 if 60-63) -- Pre-tax contributions reduce your current taxable income.
+5. **Taxable brokerage** -- No limits, but you pay capital gains tax on profits.
+
+### The HSA: The Best Tax-Advantaged Account Nobody Maximizes
+
+A Health Savings Account (HSA) is the only account in the US tax code with a **triple tax advantage**:
+
+1. **Tax-deductible contributions** -- Reduces your taxable income (like a Traditional IRA)
+2. **Tax-free growth** -- No taxes on dividends, interest, or capital gains while in the account (like a Roth IRA)
+3. **Tax-free withdrawals** -- When used for qualified medical expenses, withdrawals are completely tax-free
+
+**Eligibility**: You must be enrolled in a High-Deductible Health Plan (HDHP). In 2026, HDHP minimum deductibles are $1,700 (self-only) or $3,400 (family), with out-of-pocket maximums of $8,500 / $17,000.
+
+**The stealth retirement account strategy**: Pay current medical expenses out-of-pocket, keep receipts, and let HSA investments compound for decades. After age 65, HSA withdrawals for non-medical expenses are taxed like a Traditional IRA (no penalty). For medical expenses at any age, withdrawals remain tax-free. This makes the HSA essentially a super-powered IRA.
+
+**Where to invest your HSA**: Many HSA providers offer investment options. Fidelity's HSA is popular because it offers the same investment options as a regular brokerage account (including VTI, VXUS, BND) with no additional fees.
+
+**Traditional vs. Roth decision:** If you expect your tax rate to be higher in retirement (likely for young tech professionals with growing salaries), Roth is better. If you are in peak earning years now, Traditional may save more. When in doubt, split between both.
+
+### The Emergency Fund Rule
+
+Before investing anything, build an emergency fund:
+- **Minimum**: 3 months of essential expenses
+- **Target**: 6 months of total expenses
+- **Where**: High-yield savings account (Ally, Marcus, SoFi -- currently 4-5% APY)
+- **Why**: Without this buffer, a job loss or emergency forces you to sell investments at potentially the worst time
+
+## FIRE Movement: Financial Independence, Retire Early
+
+The FIRE movement applies index fund investing to its logical conclusion: if you save and invest aggressively enough, you can achieve financial independence -- the point where your investment income covers your living expenses permanently.
+
+### The 4% Rule (Safe Withdrawal Rate)
+
+The "4% rule" comes from the 1998 Trinity Study: if you withdraw 4% of your portfolio in your first year of retirement, then adjust for inflation each subsequent year, your portfolio historically survived for at least 30 years in 95%+ of scenarios.
+
+**Updated research for 2026:**
+- Morningstar's 2025 update suggests **3.9%** as the safe starting rate for 2026 retirees
+- Bill Bengen (the original researcher) now says **4.7%** may be safe with small-cap value exposure
+- For early retirees with 50-60 year horizons, Big ERN's research at Early Retirement Now suggests **3.25%** is safer
+
+**FIRE number formula:**
+
+```
+FIRE Number = Annual Expenses / Withdrawal Rate
+
+Examples (at 4% withdrawal):
+  $40,000/year expenses -> $1,000,000 needed
+  $60,000/year expenses -> $1,500,000 needed
+  $80,000/year expenses -> $2,000,000 needed
+  $100,000/year expenses -> $2,500,000 needed
+```
+
+### FIRE Variants
+
+| Variant | Description | Target Spending | Portfolio Need (4%) |
+|---|---|---|---|
+| **Lean FIRE** | Minimalist lifestyle, aggressive cost-cutting | $25-40K/year | $625K-$1M |
+| **Regular FIRE** | Comfortable middle-class lifestyle | $40-80K/year | $1M-$2M |
+| **Fat FIRE** | Maintain high standard of living | $100K+/year | $2.5M+ |
+| **Coast FIRE** | Enough invested that compound growth reaches goal by traditional retirement age -- stop saving, just cover expenses | Varies | Varies by age |
+| **Barista FIRE** | Savings cover most expenses; work part-time to fill the gap and get benefits (health insurance) | Gap: $10-20K/year | Lower than full FIRE |
+
+### Coast FIRE: Especially Relevant for Tech Professionals
+
+Coast FIRE is the milestone where your existing investments, growing at ~7% real return, will compound to your full FIRE number by your target retirement age -- without adding another dollar. After reaching Coast FIRE, every dollar you earn only needs to cover current expenses. This is a powerful psychological milestone.
+
+**Coast FIRE example**: A 30-year-old with $250,000 invested, targeting $1.5M by age 60, needs their money to grow ~6x in 30 years. At 7% real return, $250K grows to ~$1.9M in 30 years. They have already reached Coast FIRE -- they could stop saving entirely and still retire comfortably at 60.
+
+### The Savings Rate: The Most Important Variable
+
+Your savings rate (percentage of income invested) determines how quickly you reach financial independence far more than investment returns or income level.
+
+| Savings Rate | Years to Financial Independence (assuming 5% real return, starting from $0) |
+|---|---|
+| 10% | 51 years |
+| 20% | 37 years |
+| 30% | 28 years |
+| 40% | 22 years |
+| 50% | 17 years |
+| 60% | 12.5 years |
+| 70% | 8.5 years |
+
+A tech professional earning $150K who saves 40% (~$60K/year) and invests in index funds can reach financial independence in roughly 22 years, potentially by age 45-47 if they start at 23-25.
+
+## Key Trade-offs
+
+### Active vs. Passive Investing
+
+| Factor | Passive (Index) | Active |
+|---|---|---|
+| 20-year win rate | 94% beat active | 6% beat index |
+| Average expense ratio | 0.03-0.10% | 0.42-0.57% |
+| Manager risk | None | Star manager leaves |
+| Tax efficiency | High | Low (high turnover) |
+| Effort required | Near zero | Research-intensive |
+| Emotional stress | Buy and hold | Constant second-guessing |
+
+**Verdict:** Passive wins for 95%+ of investors. The few active funds that outperform are nearly impossible to identify in advance.
+
+### Lump Sum vs. Dollar-Cost Averaging
+
+- Lump sum wins ~68% of the time (Vanguard research)
+- DCA's advantage is behavioral: it prevents the all-too-common pattern of "I'll wait for a dip" that leads to never investing
+- If you have $50,000 sitting in cash and cannot stomach investing it all at once, a 3-6 month DCA schedule is a reasonable compromise
+
+### Domestic vs. International
+
+- US has outperformed international for the past 15 years
+- But the previous 15 years (2000-2015), international outperformed
+- Historical pattern: leadership rotates in roughly 10-15 year cycles
+- Having 20-30% international is insurance against US underperformance
+
+### Bonds in a Low/Rising Rate Environment
+
+- When interest rates rise, existing bond prices fall
+- Bond funds had negative returns in 2022 (-13% for BND) when rates spiked
+- Despite this, bonds still serve a crucial role: they reduce portfolio volatility and provide rebalancing opportunities
+- For young investors with 20+ year horizons, holding 0-20% bonds is reasonable
+- As you approach retirement, bonds become essential for capital preservation
+
+### When Index Funds Do NOT Work Well
+
+- **Single-country emerging markets**: Indexes can be poorly constructed and illiquid
+- **Very short time horizons** (&lt;3 years): Stock market volatility too high; use bonds or savings
+- **Income needs**: If you need cash flow now, dividend-focused strategies may complement indexing
+- **Tax-loss harvesting opportunities**: Sometimes individual stocks offer more harvesting flexibility
+
+## Behavioral Pitfalls
+
+### Panic Selling
+
+The S&P 500 has experienced a decline of 10%+ roughly once every 1-2 years and a decline of 20%+ roughly once every 6-7 years. Every single time, it has recovered and gone on to new highs. Selling during a crash locks in losses permanently.
+
+**Historical recoveries:**
+- 2008-2009 crash (-56%): Recovered by March 2013 (4 years)
+- 2020 COVID crash (-34%): Recovered by August 2020 (5 months)
+- 2022 bear market (-25%): Recovered by January 2024 (2 years)
+
+**Rule:** If you cannot stomach a 50% drop without selling, you have too much in stocks. Reduce your stock allocation until the worst-case scenario feels survivable.
+
+### Performance Chasing
+
+Buying last year's top-performing fund or sector is one of the most common and costly mistakes. Performance chasing is so reliably destructive that Morningstar found the average investor earns 1-2% less per year than the funds they invest in, because they buy high (after good performance) and sell low (after bad performance).
+
+### Market Timing Illusion
+
+Missing just the 10 best days in the stock market over a 20-year period cuts your returns roughly in half. The best days often occur right after the worst days -- during exactly the periods when people have sold in panic. Time in the market beats timing the market, every time.
+
+**Study (JP Morgan, 2005-2024):**
+- Fully invested: 10.4% annualized return
+- Missed 10 best days: 5.9%
+- Missed 20 best days: 3.3%
+- Missed 30 best days: 1.3%
+
+<Quiz question="A colleague says they sold all their stocks in March 2020 during the COVID crash to 'wait for the bottom.' They re-entered in June 2020. What was the most likely outcome?">
+  <Option>They successfully avoided losses and bought back cheaper</Option>
+  <Option correct>They locked in losses and likely missed most of the recovery — the market rebounded to new highs by August 2020</Option>
+  <Option>They made the right call since markets continued falling through June</Option>
+  <Option>This is a valid strategy if you have more than $100,000 to invest</Option>
+</Quiz>
+
+## Further Reading
+
+- [Bogleheads Wiki: Three-Fund Portfolio](https://www.bogleheads.org/wiki/Three-fund_portfolio) -- The definitive community resource
+- [SPIVA U.S. Scorecard](https://www.spglobal.com/spdji/en/spiva/article/spiva-us/) -- Active vs. passive performance data, updated semi-annually
+- [Vanguard: Lump Sum vs. DCA](https://investor.vanguard.com/investor-resources-education/news/lump-sum-investing-versus-cost-averaging-which-is-better) -- Original research paper
+- [IRS: 2026 Retirement Contribution Limits](https://www.irs.gov/newsroom/401k-limit-increases-to-24500-for-2026-ira-limit-increases-to-7500) -- Official limits
+- [Early Retirement Now: Safe Withdrawal Rate Series](https://earlyretirementnow.com/safe-withdrawal-rate-series/) -- The most rigorous FIRE withdrawal analysis (60+ year horizons)
+- [Bogleheads Wiki: Survivorship Bias](https://www.bogleheads.org/wiki/Survivorship_bias) -- Why active fund data overstates performance
+- [HSA Limits for 2026 (CNBC)](https://www.cnbc.com/2025/05/02/hsa-limits-2026.html) -- Updated HSA contribution limits and eligibility changes
+- *The Little Book of Common Sense Investing* by John C. Bogle -- The foundational text
+- *A Simple Path to Wealth* by JL Collins -- Practical, accessible guide (strongly FIRE-aligned)
+- *The Psychology of Money* by Morgan Housel -- Why behavior matters more than knowledge
+- *Your Money or Your Life* by Vicki Robin -- The original FIRE philosophy book
+
+## Cheatsheet
+
+- **The math**: S&P 500 historical return ~10% nominal, ~7% inflation-adjusted per year
+- **The rule**: 94% of active funds underperform their index over 20 years
+- **Why (EMH)**: Markets price in available information; beating them costs more than it returns
+- **Survivorship bias**: Failed funds are merged/closed, making active management look better than it is
+- **The formula**: FV = P * (1 + r)^n; $500/month at 10% for 30 years = $1.23M
+- **Rule of 72**: Years to double = 72 / return rate. At 10%: ~7.2 years. At 7%: ~10.3 years
+- **Fee impact**: 1% expense ratio costs ~25% of wealth over 30 years
+- **Three-fund portfolio**: VTI + VXUS + BND (or Fidelity: FZROX + FZILX + FXNAX)
+- **Allocation rule**: 100 minus your age = stock percentage (modern: 110 or 120 minus age)
+- **International**: 20-30% of equity allocation
+- **Investment order**: 401k match -> HSA ($4,400/$8,750) -> Roth IRA ($7,500) -> Max 401k ($24,500) -> Taxable
+- **HSA triple tax**: Tax-deductible in, tax-free growth, tax-free out (for medical). Best account in the tax code.
+- **Rebalancing**: Once per year, or when 5%+ drift from target
+- **DCA vs. lump sum**: Lump sum wins 68% of the time, but DCA is fine for regular income
+- **Emergency fund**: 3-6 months expenses in HYSA before investing
+- **FIRE number**: Annual expenses / 0.04 (at 4% withdrawal rate). $60K/year = $1.5M needed
+- **Safe withdrawal rate**: 3.9% (Morningstar 2026); 3.25% for 50+ year horizons
+- **Coast FIRE**: Once invested enough that compound growth alone reaches your number by retirement age
+- **Savings rate**: Most powerful FIRE variable. 50% savings rate = ~17 years to FI
+- **Never do**: Panic sell, chase performance, time the market, pay 1%+ in fees
+- **Best days study**: Missing 10 best days over 20 years cuts returns roughly in half
+- **Recovery**: Every crash in history has been followed by recovery and new highs

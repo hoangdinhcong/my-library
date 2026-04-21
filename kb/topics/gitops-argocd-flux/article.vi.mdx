@@ -1,0 +1,332 @@
+---
+title: "GitOps với ArgoCD & Flux — Continuous Delivery cho Kubernetes"
+domain: "devops"
+tags: [gitops, argocd, flux, kubernetes, continuous-delivery, deployment, reconciliation, declarative, helm, kustomize]
+created: "2026-04-02"
+updated: "2026-04-12"
+sources:
+  - "https://argo-cd.readthedocs.io/en/stable/"
+  - "https://fluxcd.io/flux/"
+  - "https://opengitops.dev/"
+connections:
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "terraform-infrastructure-as-code"
+  - "docker-containerization"
+  - "observability-sre-practices"
+  - "platform-engineering-internal-developer-platforms"
+status: "draft"
+---
+
+## Tổng quan
+
+GitOps là mô hình vận hành áp dụng các best practice của DevOps cho phát triển ứng dụng — quản lý phiên bản, cộng tác, tuân thủ, CI/CD — vào tự động hóa hạ tầng và triển khai. Ý tưởng cốt lõi rất đơn giản: **Git là nguồn sự thật duy nhất cho trạng thái hệ thống mong muốn.** Một GitOps operator chạy bên trong cluster liên tục so sánh trạng thái thực tế với những gì được khai báo trong Git và đồng bộ mọi sai lệch. Nếu bạn đã biết Terraform (hạ tầng khai báo) và CI/CD pipeline (delivery tự động), GitOps là bước tiếp theo tự nhiên — nó khép kín vòng lặp bằng cách biến việc triển khai thành khai báo và tự phục hồi thay vì mệnh lệnh ("chạy pipeline này để deploy").
+
+ArgoCD và Flux là hai dự án CNCF-graduated thống trị hệ sinh thái GitOps. ArgoCD cung cấp giao diện web phong phú, RBAC, và quản lý multi-cluster — hãy coi nó là lựa chọn "đầy đủ tính năng" dễ demo và onboard team. Flux theo hướng khác: là tập hợp các Kubernetes controller dạng module (GitOps Toolkit) được kết hợp qua CRD, không có UI nhưng linh hoạt tối đa và mở rộng theo kiểu Kubernetes-native. Tính đến 2026, hơn 64% doanh nghiệp báo cáo GitOps là cơ chế delivery chính, với ArgoCD chiếm thị phần lớn hơn nhờ trải nghiệm developer, trong khi Flux thống trị trong edge computing và platform engineering.
+
+Đối với kỹ sư phần mềm đã vận hành Kubernetes cluster và CI/CD pipeline, áp dụng GitOps nghĩa là chuyển trigger triển khai từ "CI push vào cluster" sang "Git merge kích hoạt cluster reconciliation." Điều này loại bỏ credential sprawl (CI không cần quyền truy cập cluster nữa), cung cấp audit trail tự động (mọi deployment là một Git commit), và cho phép rollback tức thì (revert commit). Đường cong học tập hợp lý — bạn đang kết nối các khái niệm đã biết theo pattern mới.
+
+<WhyPrompt
+  question="Tại sao GitOps loại bỏ credential sprawl của CI, và điều đó quan trọng như thế nào về bảo mật?"
+  answer="Trong CI/CD push-based, mỗi pipeline triển khai cần kubeconfig hoặc service account token có quyền ghi vào cluster. Credential đó phải được lưu dưới dạng CI secret, xoay vòng thường xuyên, và là mục tiêu giá trị cao nếu bị lộ. Trong GitOps, in-cluster agent đã có quyền truy cập cluster theo định nghĩa — nó chạy bên trong cluster. CI pipeline chỉ cần quyền ghi vào Git repository, đây là secret có đặc quyền thấp hơn nhiều. Nếu CI bị xâm phạm, kẻ tấn công có thể push vào Git — nhưng thay đổi đó đi qua quy trình review PR bình thường trước khi agent hành động."
+/>
+
+## Khái niệm cốt lõi
+
+### Bốn nguyên tắc GitOps (OpenGitOps)
+
+1. **Khai báo (Declarative)** — Toàn bộ trạng thái mong muốn của hệ thống được biểu diễn khai báo (Kubernetes manifest, Helm chart, Kustomize overlay).
+2. **Có phiên bản và bất biến (Versioned and Immutable)** — Trạng thái mong muốn được lưu trong Git, cung cấp audit trail đầy đủ và khả năng rollback về bất kỳ trạng thái trước đó.
+3. **Tự động kéo (Pulled Automatically)** — Agent phần mềm (ArgoCD/Flux) tự động kéo trạng thái mong muốn từ Git, thay vì bị push bởi hệ thống CI bên ngoài.
+4. **Đồng bộ liên tục (Continuously Reconciled)** — Agent liên tục quan sát trạng thái thực tế và cố gắng khớp với trạng thái mong muốn, tự phục hồi sai lệch.
+
+### Triển khai Pull vs Push
+
+<CompareTable
+  items={["Push (CI/CD truyền thống)", "Pull (GitOps)"]}
+  dimensions={["Trigger", "Credential", "Phát hiện drift", "Rollback", "Audit trail"]}
+  data={[
+    ["CI pipeline chạy kubectl apply", "Agent trong cluster theo dõi/poll Git"],
+    ["CI cần credential cluster", "Chỉ agent trong cluster cần quyền truy cập Git"],
+    ["Không — những gì đã apply có thể sai lệch", "Liên tục — agent reconcile mỗi N giây"],
+    ["Chạy lại pipeline cũ hoặc thủ công", "git revert + auto-sync"],
+    ["CI log (có thể hết hạn)", "Git history (vĩnh viễn)"]
+  ]}
+/>
+
+### Trạng thái mong muốn vs Trạng thái thực tế
+
+GitOps controller liên tục thực hiện **diff** giữa:
+- **Trạng thái mong muốn**: Manifest lưu trong Git repository
+- **Trạng thái thực tế**: Những gì thực sự đang chạy trong Kubernetes cluster
+
+Khi chúng khác nhau, hệ thống ở trạng thái **OutOfSync**. Controller có thể auto-sync (apply trạng thái mong muốn) hoặc cảnh báo và đợi phê duyệt thủ công, tùy thuộc vào sync policy.
+
+### Vòng lặp Reconciliation
+
+<Diagram
+  title="Vòng lặp GitOps Reconciliation"
+  steps={[
+    "Git Repo lưu trạng thái mong muốn (YAML/Helm/Kustomize)",
+    "GitOps Controller poll Git hoặc nhận webhook",
+    "Controller diff trạng thái mong muốn vs thực tế của Kubernetes",
+    "Nếu OutOfSync: apply manifest vào cluster",
+    "Nếu Synced: đợi khoảng thời gian poll tiếp theo",
+    "Nếu Degraded: cảnh báo + retry với backoff"
+  ]}
+/>
+
+Chu kỳ reconciliation có thể cấu hình (mặc định: 3 phút cho ArgoCD, 1 phút cho Flux Kustomization). Webhook có thể kích hoạt reconciliation ngay lập tức khi Git push.
+
+<Quiz question="Ưu điểm bảo mật chính của GitOps pull-based so với CI/CD push-based là gì?">
+  <Option>Git repo được mã hóa mặc định</Option>
+  <Option correct>CI pipeline không còn cần credential cluster — chỉ in-cluster agent cần</Option>
+  <Option>Kubernetes RBAC được cấu hình tự động</Option>
+  <Option>Deployment nhanh hơn vì bỏ qua CI</Option>
+</Quiz>
+
+## Cách hoạt động
+
+### Kiến trúc ArgoCD
+
+ArgoCD chạy dưới dạng tập pod trong namespace `argocd`:
+
+| Thành phần | Vai trò |
+|-----------|------|
+| **API Server** | Gateway gRPC/REST cho UI, CLI, và tích hợp CI/CD. Xử lý auth, RBAC, SSO |
+| **Repo Server** | Clone Git repo, chạy tạo manifest (Helm template, Kustomize build, YAML thuần) |
+| **Application Controller** | Vòng lặp reconciliation cốt lõi — so sánh trạng thái mong muốn vs thực tế, kích hoạt sync |
+| **Redis** | Cache layer cho trạng thái repo và manifest ứng dụng (không persistent — có thể rebuild) |
+| **Dex** (tùy chọn) | SSO/OIDC provider cho xác thực UI |
+| **ApplicationSet Controller** | Tạo ArgoCD Application từ template (cho multi-cluster/multi-tenant) |
+
+Lựa chọn thiết kế quan trọng: ArgoCD lưu toàn bộ cấu hình dưới dạng Kubernetes CRD (`Application`, `AppProject`, `ApplicationSet`), không trong database. Điều này nghĩa là bản thân ArgoCD cũng có thể quản lý bằng GitOps.
+
+**Cài đặt:**
+
+```bash
+# Tạo namespace và cài đặt
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+# Cài CLI (macOS)
+brew install argocd
+
+# Lấy mật khẩu admin ban đầu
+argocd admin initial-password -n argocd
+
+# Đăng nhập
+argocd login localhost:8080
+
+# Port-forward để truy cập UI
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+```
+
+**Application resource (khai báo):**
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: my-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/myorg/k8s-manifests.git
+    targetRevision: main
+    path: apps/my-app/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: my-app
+  syncPolicy:
+    automated:
+      prune: true        # Xóa resource đã bị loại khỏi Git
+      selfHeal: true     # Hoàn tác thay đổi thủ công trong cluster
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+```
+
+### Kiến trúc Flux
+
+Flux được xây dựng từ các controller có thể kết hợp (GitOps Toolkit):
+
+| Controller | CRD | Vai trò |
+|-----------|------|------|
+| **Source Controller** | `GitRepository`, `OCIRepository`, `HelmRepository`, `Bucket` | Lấy và tạo artifact từ Git repo, OCI registry, Helm repo, S3 bucket |
+| **Kustomize Controller** | `Kustomization` | Apply Kustomize overlay hoặc YAML thuần từ source artifact |
+| **Helm Controller** | `HelmRelease` | Quản lý vòng đời Helm chart (install, upgrade, test, rollback) |
+| **Notification Controller** | `Alert`, `Provider`, `Receiver` | Gửi cảnh báo (Slack, Teams, PagerDuty) và nhận webhook |
+| **Image Automation** | `ImageRepository`, `ImagePolicy`, `ImageUpdateAutomation` | Quét container registry, cập nhật Git với image tag mới |
+
+<WhyPrompt
+  question="Tại sao Flux dùng các controller riêng biệt giao tiếp qua artifact trên đĩa thay vì gọi API trực tiếp?"
+  answer="Đây là triết lý Unix áp dụng cho Kubernetes operator: các công cụ nhỏ tập trung làm tốt một việc và kết hợp gọn gàng. Mỗi controller (Source, Kustomize, Helm) có thể nâng cấp, thay thế, hoặc bỏ qua độc lập. Chúng giao tiếp qua artifact store chung thay vì ghép chặt. Nếu Helm controller crash, Source và Kustomize controller vẫn tiếp tục hoạt động. Bạn cũng có thể mở rộng hệ thống bằng cách viết controller riêng tiêu thụ Source artifact mà không cần sửa Flux."
+/>
+
+**Bootstrap (GitHub):**
+
+```bash
+# Cài CLI
+brew install fluxcd/tap/flux
+
+# Kiểm tra điều kiện tiên quyết
+flux check --pre
+
+# Bootstrap — cài Flux VÀ commit manifest của chính nó vào Git
+flux bootstrap github \
+  --owner=myorg \
+  --repository=fleet-infra \
+  --branch=main \
+  --path=clusters/production \
+  --personal
+
+# Kiểm tra trạng thái
+flux get all
+```
+
+### Mẫu cấu trúc Repository
+
+**Mẫu 1: Monorepo (team nhỏ, &lt; 5 service)** — Tất cả manifest trong một repo, đơn giản nhưng khó scale.
+
+**Mẫu 2: Multi-repo (tổ chức lớn, team tự chủ)** — Mỗi team có repo riêng, phân quyền rõ ràng.
+
+**Mẫu 3: App repo + Config repo (khuyến nghị cho người mới bắt đầu)** — Tách code ứng dụng và manifest triển khai. CI build và push image. GitOps controller triển khai từ config repo.
+
+### Quản lý Secret trong GitOps
+
+Bạn không thể lưu Kubernetes Secret dạng plain text trong Git. Ba cách tiếp cận chính:
+
+| Cách tiếp cận | Công cụ | Phù hợp cho |
+|----------|------|----------|
+| **Mã hóa trong Git** | Sealed Secrets | Setup đơn giản, single cluster |
+| **Mã hóa trong Git** | SOPS + age/KMS | Flux hỗ trợ native, multi-cloud |
+| **Tham chiếu bên ngoài** | External Secrets Operator | Enterprise, kho secret hiện có |
+
+## Ứng dụng thực tế
+
+### Kịch bản 1: Chuyển từ CI-Push sang GitOps
+
+Nếu bạn hiện có GitHub Actions workflow chạy `kubectl apply` ở cuối:
+
+1. **Tách biệt mối quan tâm**: Chuyển Kubernetes manifest sang config repo riêng
+2. **Cài ArgoCD** trên cluster và tạo Application trỏ đến config repo
+3. **Sửa CI**: Thay vì `kubectl apply`, CI cập nhật image tag trong config repo
+4. **Bật auto-sync**: ArgoCD phát hiện thay đổi tag và triển khai
+5. **Xóa cluster credential khỏi CI** — không còn cần thiết
+
+### Kịch bản 2: Phát hiện drift và tự phục hồi
+
+Một thành viên team chạy `kubectl scale deployment my-app --replicas=5` trực tiếp trên production (bỏ qua Git):
+
+- **Không có GitOps**: Thay đổi tồn tại im lặng. Không ai biết số replica khai báo không khớp thực tế.
+- **Có GitOps (selfHeal=true)**: Controller phát hiện drift và revert về số replica khai báo trong Git.
+
+<Quiz question="Một kỹ sư chạy kubectl scale deployment api --replicas=10 trên cluster được quản lý bởi ArgoCD với selfHeal: true. Điều gì xảy ra?">
+  <Option>Thay đổi tồn tại vĩnh viễn</Option>
+  <Option>ArgoCD hiển thị cảnh báo nhưng không hành động</Option>
+  <Option correct>ArgoCD phát hiện drift và revert replicas về giá trị khai báo trong Git</Option>
+  <Option>Kubernetes từ chối lệnh vì ArgoCD đang quản lý resource</Option>
+</Quiz>
+
+### Kịch bản 3: Rollback
+
+Cấu hình lỗi được triển khai. Với GitOps:
+
+```bash
+# Tìm commit tốt cuối cùng
+git log --oneline
+
+# Revert
+git revert HEAD
+git push
+
+# ArgoCD/Flux phát hiện thay đổi và rollback tự động
+# Tổng thời gian rollback: vài giây
+```
+
+## Đánh đổi quan trọng
+
+### Ưu điểm GitOps
+- **Audit trail** — Mọi deployment là Git commit với tác giả, timestamp, và diff
+- **Rollback** — `git revert` là cơ chế rollback phổ quát
+- **Phát hiện drift** — Thay đổi thủ công trái phép bị phát hiện và tùy chọn hoàn tác
+- **Giảm bề mặt tấn công** — CI pipeline không cần cluster credential nữa
+- **Khôi phục thảm họa** — Cài lại GitOps controller, trỏ vào Git, cluster tự xây dựng lại
+
+### Thách thức GitOps
+- **Đường cong học tập** — Team cần hiểu mô hình reconciliation
+- **Quản lý secret** — Cần công cụ bổ sung (Sealed Secrets, SOPS, ESO)
+- **Debug** — Khi sync thất bại, troubleshoot qua controller log
+- **Nhất quán cuối cùng** — Có độ trễ giữa Git push và trạng thái cluster
+
+### Ma trận quyết định ArgoCD vs Flux
+
+<CompareTable
+  items={["ArgoCD", "Flux"]}
+  dimensions={["Kinh nghiệm team", "Yêu cầu UI", "Multi-cluster", "Quản lý Helm", "Mã hóa secret", "Tài nguyên tiêu thụ"]}
+  data={[
+    ["Hỗn hợp (dev + ops)", "Thành thạo Kubernetes"],
+    ["Cần cho demo/quan sát", "CLI/CRD là đủ"],
+    ["Multi-cluster tích hợp", "Hub-spoke qua CRD"],
+    ["Tốt (qua Application)", "Xuất sắc (HelmRelease native)"],
+    ["Dựa trên plugin", "Hỗ trợ SOPS native"],
+    ["Nặng hơn (~500MB RAM)", "Nhẹ hơn (~200MB RAM)"]
+  ]}
+/>
+
+### GitOps vs Terraform: Bổ sung, không cạnh tranh
+
+- **Terraform** quản lý lớp hạ tầng: VPC, EKS/GKE cluster, database, DNS
+- **GitOps** quản lý lớp workload: Deployment, Service, ConfigMap, Ingress
+
+Luồng điển hình: Terraform cung cấp cluster → GitOps controller được bootstrap → tất cả workload được quản lý qua Git.
+
+## Đọc thêm
+
+- [OpenGitOps Principles](https://opengitops.dev/) — Đặc tả chính thức
+- [ArgoCD Docs](https://argo-cd.readthedocs.io/en/stable/) — Tài liệu chính thức
+- [Flux Docs](https://fluxcd.io/flux/) — Tài liệu chính thức
+- [Flux vs Argo CD - Spacelift](https://spacelift.io/blog/flux-vs-argo-cd)
+
+## Cheatsheet
+
+**Nguyên tắc GitOps**: Khai báo, Có phiên bản, Tự động kéo, Đồng bộ liên tục
+
+**ArgoCD tham khảo nhanh:**
+```bash
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+argocd login localhost:8080
+argocd app create my-app --repo <url> --path <path> --dest-server https://kubernetes.default.svc --dest-namespace <ns>
+argocd app sync my-app
+argocd app get my-app
+argocd app diff my-app
+argocd app history my-app
+argocd app rollback my-app <history-id>
+```
+
+**Flux tham khảo nhanh:**
+```bash
+flux bootstrap github --owner=<org> --repository=<repo> --path=clusters/<cluster>
+flux create source git <name> --url=<url> --branch=main --interval=1m
+flux create kustomization <name> --source=<git-source> --path=<path> --prune=true
+flux get all
+flux reconcile kustomization <name>
+flux suspend kustomization <name>
+flux resume kustomization <name>
+flux logs --all-namespaces
+```
+
+**Chọn nhanh chiến lược Secret:**
+- Nhỏ/single cluster → Sealed Secrets
+- Flux + multi-cloud → SOPS với age key
+- Enterprise có Vault/AWS SM → External Secrets Operator
+
+**Mô hình tư duy:** GitOps = "Terraform cho Kubernetes workload" — Git là nguồn sự thật, controller là bộ reconcile, drift được phát hiện và sửa tự động.

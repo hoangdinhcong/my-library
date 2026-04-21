@@ -1,0 +1,430 @@
+---
+title: "Trợ Lý Lập Trình AI — Copilot, Cursor, Claude Code & Cuộc Cách Mạng IDE"
+domain: "ai-engineering"
+tags: [ai-coding-assistants, copilot, cursor, claude-code, windsurf, aider, developer-productivity, agentic-coding]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://dev.to/alexcloudstar/claude-code-vs-cursor-vs-github-copilot-the-2026-ai-coding-tool-showdown-53n4"
+  - "https://www.nxcode.io/resources/news/cursor-vs-claude-code-vs-github-copilot-2026-ultimate-comparison"
+  - "https://github.blog/ai-and-ml/github-copilot/agent-mode-101-all-about-github-copilots-powerful-mode/"
+  - "https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent"
+  - "https://www.amplifilabs.com/post/windsurf-ai-coding-assistant-what-it-is-how-it-works-and-why-developers-are-switching"
+  - "https://lushbinary.com/blog/ai-coding-agents-comparison-cursor-windsurf-claude-copilot-kiro-2026/"
+  - "https://www.nxcode.io/resources/news/ai-coding-tools-pricing-comparison-2026"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "llm-evaluation-testing-strategies"
+status: "draft"
+---
+
+## Tổng Quan
+
+Các trợ lý lập trình AI đã tiến hóa từ những công cụ tự động hoàn thiện đơn giản thành các tác nhân tự chủ có khả năng đọc toàn bộ codebase, lý luận về kiến trúc, chạy kiểm thử và tạo pull request. Thị trường năm 2026 được định hình bởi ba mô hình khác biệt: **inline completion** (nguồn gốc của GitHub Copilot), **AI-native editors** (Cursor, Windsurf), và **công cụ tác nhân dựa trên terminal** (Claude Code, Aider). Hiểu rõ sự khác biệt kiến trúc giữa các phương pháp này là điều thiết yếu để lựa chọn công cụ phù hợp -- hoặc kết hợp các công cụ -- cho từng nhiệm vụ phát triển khác nhau.
+
+Bức tranh cạnh tranh đã trở nên gay gắt hơn bao giờ hết. Công ty mẹ của Cursor, Anysphere, đã huy động được 2,3 tỷ USD vào tháng 11 năm 2025 với mức định giá 29,3 tỷ USD. GitHub Copilot ra mắt chính thức chế độ tác nhân trên VS Code và JetBrains. Claude Code ra mắt vào tháng 5 năm 2025 và đầu năm 2026 đạt tỷ lệ "yêu thích nhất" 46% trong số các lập trình viên (Cursor 19%, Copilot 9%). Trong khi đó, các giải pháp mã nguồn mở như Aider chứng minh rằng quy trình làm việc theo mô hình model-agnostic và git-native vẫn có vị trí vĩnh viễn trong hệ sinh thái.
+
+Những lập trình viên năng suất nhất năm 2026 không chọn một công cụ duy nhất. Các khảo sát cho thấy lập trình viên có kinh nghiệm sử dụng trung bình 2,3 công cụ AI lập trình, thường kết hợp một AI-native editor cho lập trình hàng ngày với một terminal agent cho các tác vụ phức tạp, đa tệp. Điều quan trọng là hiểu mô hình nào vượt trội ở loại vấn đề nào.
+
+<Quiz question="Theo khảo sát lập trình viên năm 2026, điều gì mô tả cách các lập trình viên có kinh nghiệm thường sử dụng công cụ lập trình AI?">
+  <Option>Họ cam kết với một công cụ tốt nhất để tối đa hóa sự quen thuộc</Option>
+  <Option>Họ luân phiên giữa các công cụ hàng tuần dựa trên giai đoạn dự án</Option>
+  <Option correct>Họ kết hợp trung bình 2,3 công cụ, ghép một editor dùng hàng ngày với một terminal agent cho các tác vụ phức tạp</Option>
+  <Option>Họ chỉ dùng terminal-based agents vì tính tự chủ cao của chúng</Option>
+</Quiz>
+
+## Khái Niệm Cốt Lõi
+
+### Ba Mô Hình Chính
+
+**1. Inline Completion + Chat (GitHub Copilot)**
+Mô hình đầu tiên. Một LLM chạy ẩn, dự đoán các token tiếp theo khi bạn gõ. Copilot xây dựng thêm chat (hỏi đáp trên sidebar), agent mode (thực thi tác vụ nhiều bước), và một coding agent dựa trên đám mây (giao issue cho AI) trên nền tảng này. Ràng buộc chính: nó tồn tại *bên trong* editor hiện có của bạn như một plugin, nghĩa là nó phải hoạt động trong giới hạn của Extension API của IDE.
+
+**2. AI-Native Editor (Cursor, Windsurf)**
+Thay vì ghép AI vào một editor có sẵn, các công cụ này fork VS Code và xây dựng lại editor xoay quanh AI. Điều này cho phép tích hợp sâu hơn: autocomplete Supermaven của Cursor đạt tỷ lệ chấp nhận 72% (dẫn đầu ngành), chế độ Composer phối hợp các chỉnh sửa đa tệp trong một visual diff, và AI có thể truy cập trực tiếp cây tệp, terminal và debugger như những công cụ hạng nhất. Cascade engine của Windsurf cũng lập chỉ mục toàn bộ dự án và duy trì hiểu biết codebase lâu dài.
+
+**3. Terminal-Based Agentic (Claude Code, Aider)**
+Không cần editor. Các công cụ này hoạt động trong terminal, coi codebase của bạn là một không gian làm việc mà chúng có thể tự do điều hướng. Claude Code đọc tệp, chạy lệnh, tạo nhánh, thực thi kiểm thử và commit thay đổi một cách tự chủ. Aider áp dụng phương pháp git-first, trong đó mỗi chỉnh sửa AI trở thành một commit có thể xem lại. Mô hình này đánh đổi phản hồi trực quan để có tối đa tính tự chủ và khả năng xử lý các thao tác quy mô lớn, đa tệp.
+
+<CompareTable
+  items={["Inline Completion (Copilot)", "AI-Native Editor (Cursor / Windsurf)", "Terminal Agentic (Claude Code / Aider)"]}
+  dimensions={["Môi trường chạy", "Độ sâu tích hợp", "Mức độ tự chủ", "Phản hồi trực quan", "Chất lượng autocomplete", "Phù hợp nhất cho"]}
+  data={[
+    ["Plugin bên trong IDE hiện có", "Fork VS Code được xây dựng lại quanh AI", "Terminal độc lập — không cần editor"],
+    ["Bị giới hạn bởi Extension API", "Truy cập hạng nhất vào cây tệp, terminal, debugger", "Không bị giới hạn — toàn quyền truy cập shell và filesystem"],
+    ["Trung bình — có agent mode nhưng thận trọng", "Cao — multi-file Composer, tối đa 8 agent song song", "Tối đa — vòng lặp không giới hạn, chạy vài phút"],
+    ["Ghost text, gợi ý inline, sidebar chat", "Visual diff, Composer diff panel, chỉnh sửa inline", "Chỉ text output — không có inline diff hay GUI"],
+    ["Tốt (tỷ lệ chấp nhận thấp hơn)", "Dẫn đầu ngành (72% chấp nhận qua Supermaven)", "Không có — không có chức năng autocomplete"],
+    ["Nhóm doanh nghiệp, người dùng JetBrains, quy trình GitHub-native", "Tốc độ lập trình hàng ngày, làm việc frontend/UI, lặp lại trực quan", "Tái cấu trúc quy mô lớn, lý luận kiến trúc, CI/CD pipeline"]
+  ]}
+/>
+
+### Kiến Trúc Agentic
+
+Tất cả các công cụ lớn hiện nay đều cung cấp một dạng "agent mode" -- một vòng điều phối mà AI:
+1. Nhận mô tả tác vụ
+2. Lập kế hoạch một chuỗi các bước
+3. Thực thi từng bước (đọc tệp, chỉnh sửa code, chạy lệnh)
+4. Quan sát đầu ra
+5. Lặp lại cho đến khi tác vụ thành công hoặc đạt điều kiện dừng
+
+<Diagram
+  title="Vòng Agentic — Cách Các Tác Nhân Lập Trình AI Thực Thi Tác Vụ"
+  steps={[
+    "Tác vụ: Người dùng mô tả mục tiêu bằng ngôn ngữ tự nhiên",
+    "Lập kế hoạch: Tác nhân chia tác vụ thành một chuỗi các bước",
+    "Thực thi: Tác nhân gọi công cụ — đọc tệp, chỉnh sửa code, chạy lệnh",
+    "Quan sát: Tác nhân đọc kết quả công cụ và kiểm tra lỗi",
+    "Lặp lại: Lập kế hoạch lại nếu cần, lặp Thực thi → Quan sát cho đến khi xong",
+    "Hoàn thành: Tác vụ thành công hoặc tác nhân thông báo điều kiện dừng cho người dùng"
+  ]}
+/>
+
+Độ sâu của vòng lặp này khác nhau đáng kể:
+
+- **Claude Code**: Vòng agentic không bị ràng buộc. Có thể chạy vài phút, chạm đến hàng chục tệp, thực thi bộ kiểm thử và tự sửa lỗi. Được hỗ trợ bởi Opus 4.6 với cửa sổ ngữ cảnh 1M token có thể nạp toàn bộ repository.
+- **Cursor Agent**: Agent đa tệp với tối đa 8 agent song song cho tái cấu trúc phức tạp. Bị ràng buộc hơn Claude Code nhưng nhanh hơn cho các tác vụ có giới hạn rõ ràng.
+- **Copilot Agent Mode**: Có trên VS Code và JetBrains. System prompt backend bao gồm cấu trúc workspace, ngữ cảnh máy và mô tả công cụ. Lặp lại cho đến trạng thái cuối nhưng thận trọng hơn về tính tự chủ.
+- **Copilot Coding Agent**: Một tác nhân riêng biệt, dựa trên đám mây chạy trong môi trường GitHub Actions. Bạn giao một GitHub issue cho nó; nó tạo nhánh, viết code, chạy kiểm thử và mở PR một cách bất đồng bộ.
+- **Aider**: Architect mode để lập kế hoạch, ask mode để đặt câu hỏi, và edit mode tự động commit mỗi thay đổi. Chạy linter và kiểm thử trên code được tạo ra và tự sửa các vấn đề phát hiện được.
+
+### Cửa Sổ Ngữ Cảnh và Hiểu Biết Codebase
+
+Nút thắt cổ chai cơ bản của các trợ lý lập trình AI là lượng codebase mà mô hình có thể "nhìn thấy" cùng một lúc:
+
+- **Claude Code (Opus 4.6)**: Ngữ cảnh 1M token. Có thể nạp toàn bộ repository có kích thước trung bình trong một prompt duy nhất. Đây là lợi thế xác định của nó cho lý luận kiến trúc phức tạp.
+- **Cursor**: Sử dụng thu thập ngữ cảnh thông minh -- @-mentions cho các tệp, thư mục và symbols. Chế độ Composer tự động chọn các tệp liên quan. Giới hạn ngữ cảnh phụ thuộc vào mô hình (thường 128K-200K token).
+- **Copilot**: Lập chỉ mục workspace xây dựng hiểu biết ngữ nghĩa cục bộ. Agent mode bổ sung prompt với cấu trúc workspace tóm tắt. Ngữ cảnh bị ràng buộc hơn Cursor hay Claude Code.
+- **Windsurf/Cascade**: Lập chỉ mục toàn bộ dự án và duy trì hiểu biết codebase lâu dài qua các phiên.
+- **Aider**: Tính năng repository mapping tạo ra một biểu diễn nén của codebase. Model-agnostic, vì vậy giới hạn ngữ cảnh phụ thuộc vào LLM bạn kết nối.
+
+<WhyPrompt
+  question="Tại sao kích thước cửa sổ ngữ cảnh lại quan trọng đến vậy với các trợ lý lập trình AI -- hơn cả với chat đa năng?"
+  answer="Code có sự phụ thuộc lẫn nhau sâu sắc. Một lỗi trong một service handler có thể truy ngược lại một kiểu được định nghĩa trong một tiện ích dùng chung, vốn phụ thuộc vào một config được nạp khi khởi động. Cửa sổ ngữ cảnh nhỏ buộc tác nhân phải làm việc với góc nhìn không đầy đủ -- nó thấy triệu chứng nhưng không thấy nguyên nhân, hoặc nó sửa một tệp mà không nhận ra tệp thứ hai phải thay đổi đồng bộ. Ngữ cảnh lớn (đặc biệt 1M token của Claude Code) cho phép mô hình giữ toàn bộ biểu đồ phụ thuộc trong tầm nhìn, lý luận về các mối quan tâm xuyên suốt, và thực hiện các thay đổi nhất quán trên hàng chục tệp trong một lần -- điều không thể thực hiện được với cách prompt từng tệp riêng lẻ."
+/>
+
+## Cách Hoạt Động
+
+### Kiến Trúc GitHub Copilot
+
+```
+Người dùng gõ code trong IDE
+       |
+       v
+[Extension thu thập ngữ cảnh] --> nội dung tệp, vị trí con trỏ, các tab đang mở
+       |
+       v
+[GitHub backend] --> bổ sung với workspace index, system prompt
+       |
+       v
+[LLM inference] --> GPT-4o, Claude Opus, Gemini (lựa chọn mô hình)
+       |
+       v
+[Gợi ý inline] hiển thị dạng ghost text
+       |
+[Chat / Agent Mode] --> vòng điều phối với quyền truy cập công cụ
+```
+
+Kiến trúc Copilot Agent Mode:
+- System prompt bao gồm: truy vấn người dùng + cấu trúc workspace tóm tắt + ngữ cảnh máy + mô tả công cụ
+- Công cụ có sẵn: đọc/ghi tệp, thực thi terminal, tìm kiếm, tải web
+- Tác nhân lặp: lập kế hoạch -> thực thi công cụ -> quan sát đầu ra -> lập kế hoạch lại -> cho đến khi xong
+- Copilot Coding Agent (đám mây): chạy trong môi trường GitHub Actions tạm thời, mở PR bất đồng bộ
+
+### Kiến Trúc Cursor
+
+```
+[VS Code Fork] --> UI được xây dựng lại với tương tác AI-first
+       |
+       v
+[Supermaven Engine] --> chỉnh sửa suy đoán, tỷ lệ chấp nhận 72%
+       |
+       v
+[Tab Completion] --> dự đoán nhận biết ngữ cảnh, đa dòng
+       |
+       v
+[Composer Mode] --> tạo và áp dụng diff đa tệp
+       |
+       v
+[Agent Mode] --> thực thi tác vụ tự chủ với quyền truy cập công cụ
+  - Tối đa 8 agent song song
+  - Điều hướng tệp, lệnh terminal, cài đặt dependency
+  - Phát hiện lỗi và vòng tự sửa lỗi
+```
+
+Điểm khác biệt chính:
+- **Supermaven autocomplete**: Engine hoàn thiện nhanh nhất; dự đoán chỉnh sửa đa dòng, không chỉ các token tiếp theo
+- **Cmd+K inline editing**: Chọn code, mô tả thay đổi bằng ngôn ngữ tự nhiên, áp dụng diff
+- **Composer**: Chọn nhiều tệp, mô tả các thay đổi phối hợp, xem lại visual diff
+- **@-mentions**: Tham chiếu các tệp, thư mục, docs hoặc URL web cụ thể làm ngữ cảnh
+- **Rules for AI**: Tệp `.cursorrules` cấp độ dự án tùy chỉnh hành vi AI theo từng repo
+
+### Kiến Trúc Claude Code
+
+```
+[Terminal CLI] --> đầu vào ngôn ngữ tự nhiên
+       |
+       v
+[Quét codebase] --> đọc tệp, lịch sử git, cấu trúc thư mục
+       |
+       v
+[Opus 4.6 / 1M ngữ cảnh] --> lý luận toàn bộ codebase
+       |
+       v
+[Vòng lặp sử dụng công cụ]:
+  - Đọc/ghi tệp
+  - Thực thi lệnh shell
+  - Chạy kiểm thử
+  - Thao tác Git (branch, commit, push)
+  - Tìm kiếm web
+       |
+       v
+[Lặp lại tự chủ] --> chạy cho đến khi tác vụ hoàn thành hoặc người dùng can thiệp
+```
+
+Điểm khác biệt chính:
+- **Ngữ cảnh 1M token**: Toàn bộ codebase nằm gọn trong một prompt
+- **Quy ước CLAUDE.md**: Hướng dẫn cấp độ dự án duy trì qua các phiên
+- **Extended thinking**: Lý luận chuỗi suy nghĩ hiển thị cho người dùng
+- **Không phụ thuộc GUI**: Hoạt động qua SSH, trong CI pipeline, môi trường headless
+- **Tích hợp MCP**: Model Context Protocol để kết nối với công cụ và nguồn dữ liệu bên ngoài
+
+### Kiến Trúc Windsurf / Cascade
+
+```
+[VS Code Fork] --> editor AI-native (trước đây là Codeium)
+       |
+       v
+[Cascade Engine] --> lập chỉ mục toàn bộ dự án khi mở
+       |
+       v
+[Hiểu Biết Lâu Dài] --> duy trì mô hình codebase qua các phiên
+       |
+       v
+[Flows và Writes]:
+  - Flows = chuỗi hành động do AI gợi ý
+  - Có thể đọc tệp, chỉnh sửa code, chạy terminal, cài đặt dependency
+  - "Supercomplete" cho autocomplete nhận biết ngữ cảnh
+```
+
+### Kiến Trúc Aider
+
+```
+[Terminal CLI] --> giao diện model-agnostic
+       |
+       v
+[Repository Map] --> biểu diễn nén codebase
+       |
+       v
+[LLM API call] --> bất kỳ nhà cung cấp nào (OpenAI, Anthropic, local, v.v.)
+       |
+       v
+[Edit format] --> unified diff hoặc chỉnh sửa toàn bộ tệp
+       |
+       v
+[Tích hợp Git]:
+  - Mỗi chỉnh sửa AI = commit tự động với thông điệp mô tả
+  - Hook linter/test runner bắt lỗi
+  - Vòng tự sửa lỗi cho các vấn đề được phát hiện
+```
+
+Điểm khác biệt chính:
+- **Mã nguồn mở và miễn phí**: Chỉ trả tiền cho API token (~$30-60/tháng thông thường)
+- **Model-agnostic**: Hoạt động với 75+ nhà cung cấp LLM
+- **Git-native**: Mỗi thay đổi là một commit có thể xem lại
+- **Architect mode**: Bước lập kế hoạch riêng biệt trước khi tạo code
+- **Nhập liệu bằng giọng nói**: Nói ý định lập trình của bạn
+
+## Ứng Dụng Thực Tế
+
+### Khi Nào Dùng Công Cụ Nào
+
+| Tình huống | Công cụ tốt nhất | Lý do |
+|----------|-----------|-----|
+| Lập trình hàng ngày, viết hàm mới | Cursor | Autocomplete nhanh nhất, inline editing, visual diff |
+| Tái cấu trúc quy mô lớn (50+ tệp) | Claude Code | 1M ngữ cảnh, vòng agentic không giới hạn |
+| Nhóm doanh nghiệp có yêu cầu tuân thủ | Copilot | Tích hợp GitHub/Azure, cấp phép doanh nghiệp |
+| Nhóm dùng JetBrains hoặc đa IDE | Copilot | Hỗ trợ IDE rộng nhất (VS Code, JetBrains, Neovim, Xcode) |
+| Làm việc frontend/UI | Cursor hoặc Windsurf | Phản hồi trực quan thiết yếu cho lặp lại UI |
+| Xây dựng dự án mới từ đầu | Claude Code | Lý luận kiến trúc, tạo toàn bộ dự án |
+| Tự động hóa code review | Copilot Coding Agent | Tích hợp GitHub PR workflow gốc |
+| Đóng góp mã nguồn mở, tiết kiệm chi phí | Aider | Công cụ miễn phí, chỉ trả API, linh hoạt mô hình |
+| Tích hợp CI/CD pipeline | Claude Code hoặc Aider | Terminal-native, hoạt động headless |
+| Câu hỏi nhanh về code | Bất kỳ chat mode nào | Tất cả công cụ đều có giao diện chat có năng lực |
+
+### Chiến Lược Prompt Theo Từng Công Cụ
+
+**Cursor**:
+- Dùng @-mentions phóng khoáng: `@file.ts @utils/ @docs.md` để cho ngữ cảnh chính xác
+- Viết `.cursorrules` cho quy ước dự án (style, pattern, pattern cần tránh)
+- Dùng Composer cho thay đổi đa tệp; Cmd+K cho chỉnh sửa inline một tệp
+- Trong Agent mode, nêu rõ tiêu chí chấp nhận: "chạy kiểm thử và sửa cho đến khi xanh"
+
+**Claude Code**:
+- Viết `CLAUDE.md` đầy đủ với cấu trúc dự án, quy ước và ràng buộc
+- Dùng extended thinking cho các quyết định kiến trúc phức tạp
+- Với tái cấu trúc lớn: mô tả trạng thái cuối, không phải từng bước riêng lẻ
+- Dùng `/compact` để đặt lại ngữ cảnh khi nó bị phình to
+- Dùng `--allowedTools` để hạn chế các thao tác nguy hiểm trong các repo nhạy cảm
+
+**Copilot**:
+- Dùng tham chiếu `#file`, `#selection`, `#codebase` trong chat
+- Agent mode: mô tả đầy đủ tác vụ ngay từ đầu, bao gồm yêu cầu kiểm thử
+- Copilot Coding Agent: viết mô tả issue chi tiết -- nó đọc nội dung issue làm prompt
+- Bật workspace indexing để thu thập ngữ cảnh tốt hơn
+
+**Aider**:
+- Thêm tệp vào ngữ cảnh chat một cách rõ ràng với `/add`
+- Dùng chế độ `/architect` cho các thay đổi phức tạp -- lập kế hoạch trước, thực thi sau
+- Đặt `--auto-commits` cho tích hợp git đầy đủ
+- Kết hợp với các mô hình mạnh: Claude Opus cho lý luận phức tạp, GPT-4o cho tốc độ
+
+### Quy Trình Nhiều Công Cụ (Khuyến Nghị)
+
+Quy trình tối ưu năm 2026 kết hợp các công cụ:
+
+1. **Cursor** làm daily driver -- autocomplete nhanh, chỉnh sửa inline, visual diff
+2. **Claude Code** cho các tác vụ phức tạp -- tái cấu trúc, debug các vấn đề khó, quyết định kiến trúc
+3. **Copilot Coding Agent** cho các tác vụ thông thường -- giao GitHub issue, nhận PR tự động
+4. **Aider** cho các quy trình cụ thể -- đóng góp mã nguồn mở, thử nghiệm mô hình
+
+Chi phí thông thường: Cursor Pro ($20/tháng) + Claude Pro ($17/tháng) = $37/tháng cho phủ sóng toàn diện.
+
+## Đánh Đổi Chính
+
+<Quiz question="Một nhóm đang di chuyển một monolith 200.000 dòng: họ cần tách một data model dùng chung trong 80+ tệp, chạy bộ kiểm thử đầy đủ sau mỗi thay đổi, và commit từng increment an toàn. Công cụ nào phù hợp nhất cho tác vụ này?">
+  <Option>GitHub Copilot — hỗ trợ IDE rộng giúp cả nhóm đồng bộ</Option>
+  <Option>Cursor — Composer mode có thể phối hợp multi-file diff một cách trực quan</Option>
+  <Option correct>Claude Code — ngữ cảnh 1M token, vòng agentic không giới hạn và thao tác git cho phép xử lý tái cấu trúc đa tệp quy mô lớn từ đầu đến cuối</Option>
+  <Option>Aider — commit git-native giúp các thay đổi incremental an toàn và có thể xem lại</Option>
+</Quiz>
+
+### GitHub Copilot
+**Điểm mạnh**:
+- Tích hợp hệ sinh thái tốt nhất (GitHub, Azure, VS Code, JetBrains)
+- Giá cả phải chăng nhất ở $10/tháng
+- Đảm bảo tuân thủ doanh nghiệp và quyền riêng tư dữ liệu
+- Hỗ trợ IDE rộng nhất
+- Coding Agent để tạo PR bất đồng bộ
+
+**Điểm yếu**:
+- Các mô hình nền tảng thua kém trên các benchmark SWE-bench
+- Agent mode bị ràng buộc hơn đối thủ
+- Tỷ lệ chấp nhận autocomplete thấp hơn Supermaven của Cursor
+- Chỉnh sửa đa tệp ít trưởng thành hơn Cursor Composer
+
+### Cursor
+**Điểm mạnh**:
+- Trải nghiệm lập trình hàng ngày nhanh nhất (tỷ lệ chấp nhận autocomplete 72%)
+- Visual diff review tốt nhất cho thay đổi đa tệp (Composer)
+- Tối đa 8 agent song song
+- Hệ thống ngữ cảnh phong phú (@-mentions, .cursorrules)
+- Giá cả cố định có thể đoán trước
+
+**Điểm yếu**:
+- VS Code fork nghĩa là bạn phải rời IDE; người dùng JetBrains bị loại
+- Sử dụng nặng có thể cạn kiệt giới hạn request premium nhanh chóng
+- Agent mode ít tự chủ hơn Claude Code cho các tác vụ rất lớn
+- Mã nguồn đóng; lo ngại về vendor lock-in
+
+### Claude Code
+**Điểm mạnh**:
+- Chất lượng đầu ra thô cao nhất (Opus 4.6 dẫn đầu SWE-bench ở 74,4%)
+- Ngữ cảnh 1M token -- toàn bộ codebase trong một prompt duy nhất
+- Vòng agentic không giới hạn cho các thao tác đa tệp phức tạp
+- Terminal-native: hoạt động headless, trong CI, qua SSH
+- CLAUDE.md + MCP cho cấu hình dự án phong phú
+
+**Điểm yếu**:
+- Không có GUI -- không có visual diff, không có inline completion
+- Giá theo mức sử dụng có thể tăng đột biến ($100-300/tháng khi dùng nặng)
+- Chậm hơn Cursor cho các chỉnh sửa đơn giản cấp độ tệp
+- Đường cong học tập cho quy trình làm việc trên terminal
+- Không có chức năng autocomplete
+
+### Windsurf
+**Điểm mạnh**:
+- Cascade engine cung cấp hiểu biết codebase sâu và lâu dài
+- Giá cạnh tranh ở $15/tháng
+- Tuyên bố 94% code do AI viết trong quy trình làm việc thông thường
+- UX gọn gàng với "Flows" cho các thao tác nhiều bước có hướng dẫn
+
+**Điểm yếu**:
+- Cộng đồng và hệ sinh thái nhỏ hơn Copilot hay Cursor
+- Mô hình giá thay đổi từ credits sang quotas (tháng 3 năm 2026) -- gây nhầm lẫn
+- Ít được kiểm chứng ở quy mô doanh nghiệp
+- Được OpenAI mua lại (tháng 2 năm 2025) -- định hướng tương lai không chắc chắn
+
+### Aider
+**Điểm mạnh**:
+- Miễn phí và mã nguồn mở
+- Model-agnostic (75+ nhà cung cấp)
+- Quy trình git-native (mỗi chỉnh sửa là một commit)
+- Toàn quyền kiểm soát chi phí (chỉ API token, ~$30-60/tháng)
+- Tuyệt vời cho các đóng góp mã nguồn mở
+
+**Điểm yếu**:
+- Không có autocomplete hay gợi ý inline
+- Chỉ terminal -- không có chỉnh sửa trực quan
+- Ngữ cảnh nhỏ hơn Claude Code (phụ thuộc vào mô hình được chọn)
+- Yêu cầu quản lý ngữ cảnh thủ công nhiều hơn
+- UX ít bóng bẩy hơn các công cụ thương mại
+
+<CompareTable
+  items={["GitHub Copilot", "Cursor", "Claude Code", "Windsurf", "Aider"]}
+  dimensions={["Giá tháng (Pro)", "Autocomplete", "Tính tự chủ tác nhân", "Cửa sổ ngữ cảnh", "Yêu cầu IDE", "Mã nguồn mở"]}
+  data={[
+    ["$10/tháng", "$20/tháng", "$17/tháng (Pro) / API theo mức dùng", "$15/tháng", "Miễn phí (API token ~$30-60/tháng)"],
+    ["Có (tỷ lệ chấp nhận trung bình)", "Có — Supermaven, tỷ lệ chấp nhận 72%", "Không", "Có — Supercomplete", "Không"],
+    ["Trung bình — agent mode thận trọng", "Cao — tối đa 8 agent song song", "Tối đa — vòng lặp không giới hạn", "Cao — Flows nhiều bước", "Cao — architect + edit modes"],
+    ["128K (phụ thuộc mô hình)", "128K–200K (phụ thuộc mô hình)", "1M token (Opus 4.6)", "Lập chỉ mục toàn dự án", "Model-agnostic"],
+    ["VS Code, JetBrains, Neovim, Xcode", "Ứng dụng Cursor (VS Code fork)", "Terminal — không cần IDE", "Ứng dụng Windsurf (VS Code fork)", "Terminal — không cần IDE"],
+    ["Không", "Không", "Không", "Không", "Có"]
+  ]}
+/>
+
+## Đọc Thêm
+
+- [Agent Mode 101 -- GitHub Blog](https://github.blog/ai-and-ml/github-copilot/agent-mode-101-all-about-github-copilots-powerful-mode/) -- Phân tích chuyên sâu chính thức về kiến trúc agentic của Copilot
+- [About Copilot Coding Agent -- GitHub Docs](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent) -- Cách tác nhân đám mây bất đồng bộ hoạt động
+- [Cursor Documentation](https://docs.cursor.com/) -- Tài liệu chính thức về các tính năng và cấu hình của Cursor
+- [Claude Code Documentation](https://docs.anthropic.com/en/docs/claude-code) -- Cài đặt, CLAUDE.md, tích hợp MCP
+- [Aider GitHub Repository](https://github.com/Aider-AI/aider) -- Mã nguồn, tài liệu, benchmark
+- [Windsurf / Codeium Documentation](https://docs.windsurf.com/) -- Cascade engine và hướng dẫn tính năng
+- [SWE-bench Leaderboard](https://www.swebench.com/) -- Benchmark chuẩn hóa cho các tác nhân lập trình AI
+
+## Cheatsheet
+
+**Ba Mô Hình**:
+- Inline completion + chat: Copilot (plugin trong IDE của bạn)
+- AI-native editor: Cursor, Windsurf (fork VS Code được xây dựng lại quanh AI)
+- Terminal agentic: Claude Code, Aider (không cần editor, tối đa tự chủ)
+
+**Ma Trận Quyết Định Nhanh**:
+- Tốc độ lập trình hàng ngày -> Cursor
+- Tái cấu trúc phức tạp -> Claude Code
+- Doanh nghiệp/tuân thủ -> Copilot
+- Tiết kiệm chi phí -> Aider (miễn phí + chi phí API)
+- Hiểu biết codebase lâu dài -> Windsurf
+
+**Giá Cả (Tháng 4 năm 2026)**:
+- Copilot: $10/tháng (Pro), $39/tháng (Business)
+- Windsurf: $15/tháng (Pro)
+- Claude Code: $17/tháng (Pro), $100/tháng (Max), hoặc API theo mức sử dụng
+- Cursor: $20/tháng (Pro), $60/tháng (Pro+), $200/tháng (Ultra)
+- Aider: Miễn phí (trả API token ~$30-60/tháng)
+
+**Các Benchmark Chính**:
+- SWE-bench: Opus 4.6 dẫn đầu ở 74,4%
+- Tỷ lệ chấp nhận autocomplete: Cursor Supermaven ở 72%
+- Mức độ hài lòng của lập trình viên: Claude Code 46%, Cursor 19%, Copilot 9%
+
+**Mẹo Prompt**:
+- Cursor: dùng @-mentions, viết .cursorrules, Composer cho đa tệp
+- Claude Code: viết CLAUDE.md, mô tả trạng thái cuối không phải các bước, dùng /compact
+- Copilot: dùng tham chiếu #file, bật workspace indexing, nội dung issue chi tiết
+- Aider: thêm tệp rõ ràng với /add, /architect để lập kế hoạch, --auto-commits
+
+**Stack Tối Ưu**: Cursor (hàng ngày) + Claude Code (phức tạp) = ~$37/tháng

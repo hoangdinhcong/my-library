@@ -1,0 +1,80 @@
+{
+  "nodes": [
+    { "id": "po-mindset", "label": "PO Mindset", "group": "root" },
+
+    { "id": "value-orientation", "label": "Value Orientation", "group": "pillar" },
+    { "id": "decision-under-uncertainty", "label": "Decision-Making Under Uncertainty", "group": "pillar" },
+    { "id": "influence-without-authority", "label": "Influence Without Authority", "group": "pillar" },
+
+    { "id": "rice", "label": "RICE", "group": "framework" },
+    { "id": "wsjf", "label": "WSJF", "group": "framework" },
+    { "id": "moscow", "label": "MoSCoW", "group": "framework" },
+    { "id": "kano-model", "label": "Kano Model", "group": "framework" },
+    { "id": "ice", "label": "ICE", "group": "framework" },
+    { "id": "ost", "label": "OST", "group": "framework" },
+    { "id": "okrs", "label": "OKRs", "group": "framework" },
+
+    { "id": "product-minded-engineering", "label": "Product-Minded Engineering", "group": "practice" },
+    { "id": "stakeholder-mapping", "label": "Stakeholder Mapping", "group": "practice" },
+    { "id": "daci", "label": "DACI", "group": "practice" },
+    { "id": "saying-no-effectively", "label": "Saying No Effectively", "group": "practice" },
+    { "id": "continuous-discovery", "label": "Continuous Discovery", "group": "practice" },
+    { "id": "impact-mapping", "label": "Impact Mapping", "group": "practice" },
+    { "id": "vertical-slicing", "label": "Vertical Slicing", "group": "practice" },
+
+    { "id": "outcomes-over-outputs", "label": "Outcomes Over Outputs", "group": "mental-model" },
+    { "id": "one-two-way-door", "label": "One-Way vs Two-Way Door", "group": "mental-model" },
+    { "id": "fall-in-love-problem", "label": "Fall in Love with the Problem", "group": "mental-model" },
+    { "id": "maximize-work-not-done", "label": "Maximize Work Not Done", "group": "mental-model" },
+    { "id": "ship-to-learn", "label": "Ship to Learn, Not to Launch", "group": "mental-model" },
+    { "id": "eisenhower-matrix", "label": "Eisenhower Matrix", "group": "decision-tool" },
+
+    { "id": "feature-factory", "label": "Feature Factory", "group": "anti-pattern" },
+    { "id": "backlog-hoarder", "label": "Backlog Hoarder", "group": "anti-pattern" },
+    { "id": "stakeholder-puppet", "label": "Stakeholder Puppet", "group": "anti-pattern" },
+    { "id": "specification-machine", "label": "Specification Machine", "group": "anti-pattern" }
+  ],
+  "edges": [
+    { "source": "po-mindset", "target": "value-orientation" },
+    { "source": "po-mindset", "target": "decision-under-uncertainty" },
+    { "source": "po-mindset", "target": "influence-without-authority" },
+
+    { "source": "value-orientation", "target": "outcomes-over-outputs" },
+    { "source": "value-orientation", "target": "rice" },
+    { "source": "value-orientation", "target": "wsjf" },
+    { "source": "value-orientation", "target": "kano-model" },
+    { "source": "value-orientation", "target": "ost" },
+    { "source": "value-orientation", "target": "okrs" },
+
+    { "source": "decision-under-uncertainty", "target": "one-two-way-door" },
+    { "source": "decision-under-uncertainty", "target": "eisenhower-matrix" },
+    { "source": "decision-under-uncertainty", "target": "rice" },
+    { "source": "decision-under-uncertainty", "target": "wsjf" },
+    { "source": "decision-under-uncertainty", "target": "moscow" },
+    { "source": "decision-under-uncertainty", "target": "ice" },
+    { "source": "decision-under-uncertainty", "target": "daci" },
+
+    { "source": "influence-without-authority", "target": "stakeholder-mapping" },
+    { "source": "influence-without-authority", "target": "daci" },
+    { "source": "influence-without-authority", "target": "saying-no-effectively" },
+    { "source": "influence-without-authority", "target": "impact-mapping" },
+
+    { "source": "ost", "target": "continuous-discovery" },
+    { "source": "ost", "target": "fall-in-love-problem" },
+    { "source": "okrs", "target": "outcomes-over-outputs" },
+    { "source": "okrs", "target": "impact-mapping" },
+    { "source": "wsjf", "target": "vertical-slicing" },
+
+    { "source": "product-minded-engineering", "target": "outcomes-over-outputs" },
+    { "source": "product-minded-engineering", "target": "ship-to-learn" },
+    { "source": "vertical-slicing", "target": "maximize-work-not-done" },
+
+    { "source": "outcomes-over-outputs", "target": "feature-factory" },
+    { "source": "maximize-work-not-done", "target": "ship-to-learn" },
+
+    { "source": "feature-factory", "target": "outcomes-over-outputs" },
+    { "source": "stakeholder-puppet", "target": "stakeholder-mapping" },
+    { "source": "specification-machine", "target": "product-minded-engineering" },
+    { "source": "backlog-hoarder", "target": "moscow" }
+  ]
+}

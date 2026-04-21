@@ -1,0 +1,265 @@
+---
+title: "Service Mesh — Istio, Linkerd & Mạng Lưới Hiện Đại"
+domain: "devops"
+tags: [service-mesh, istio, linkerd, kubernetes-networking, microservices, mtls, observability, envoy, sidecar-proxy, zero-trust]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://istio.io/latest/docs/ops/deployment/architecture/"
+  - "https://istio.io/latest/docs/ambient/overview/"
+  - "https://linkerd.io/2.10/reference/architecture/"
+  - "https://linkerd.io/2.19/features/automatic-mtls/"
+  - "https://www.redhat.com/en/topics/microservices/what-is-a-service-mesh"
+  - "https://zylos.ai/research/2026-01-31-service-mesh-microservices"
+  - "https://reintech.io/blog/kubernetes-service-mesh-comparison-2026-istio-linkerd-cilium"
+  - "https://cloudnativenow.com/contributed-content/why-service-mesh-is-poised-for-a-dramatic-comeback-in-2026/"
+connections:
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ci-cd-pipelines"
+  - "observability-sre-practices"
+  - "gitops-argocd-flux"
+  - "terraform-infrastructure-as-code"
+status: "draft"
+---
+
+## Tổng Quan
+
+Service mesh là một tầng hạ tầng chuyên dụng xử lý giao tiếp giữa các service trong kiến trúc microservices. Thay vì nhúng logic mạng (retry, timeout, mTLS, tracing) vào từng ứng dụng, service mesh tách các mối quan tâm xuyên suốt này ra một hệ thống proxy nằm cạnh các service của bạn. Đối với kỹ sư cấp cao đã vận hành workload trên Kubernetes, service mesh trả lời một câu hỏi thực tế: làm sao để có bảo mật, khả năng quan sát và kiểm soát traffic nhất quán trên hàng chục hoặc hàng trăm service mà không cần chỉnh sửa mã ứng dụng?
+
+Hai triển khai mã nguồn mở phổ biến nhất là **Istio** (được hỗ trợ bởi Google, IBM và hệ sinh thái CNCF) và **Linkerd** (được tạo bởi Buoyant, dự án CNCF graduated). Chúng chia sẻ cùng kiến trúc cơ bản — data plane proxy cộng với control plane — nhưng khác biệt đáng kể về công nghệ proxy, phạm vi cấu hình và triết lý vận hành. Một đối thủ thứ ba, **Cilium**, sử dụng eBPF thay vì sidecar proxy nhưng nằm ngoài phạm vi chính ở đây.
+
+Tính đến năm 2026, khoảng 60% các tổ chức cloud-native sử dụng service mesh trong production, với tốc độ tăng trưởng khoảng 50% mỗi năm. Bối cảnh đang chuyển đổi mạnh mẽ sang kiến trúc không sidecar, với chế độ Ambient Mesh của Istio là thay đổi kiến trúc lớn nhất trong lĩnh vực này kể từ khi Linkerd giới thiệu micro-proxy viết bằng Rust.
+
+<WhyPrompt
+  question="Tại sao việc nhúng retry và timeout trực tiếp vào từng microservice lại trở thành vấn đề khi hệ thống mở rộng?"
+  answer="Khi 50 service mỗi service triển khai retry theo cách khác nhau, bạn có hành vi không nhất quán, lỗi trùng lặp và không có nơi tập trung để điều chỉnh chính sách. Service mesh tách logic này ra ngoài để một thay đổi cấu hình áp dụng nhất quán cho tất cả."
+/>
+
+## Khái Niệm Cốt Lõi
+
+### Data Plane và Control Plane
+
+Mọi service mesh đều chia thành hai tầng:
+
+- **Data plane**: Các proxy chặn và xử lý toàn bộ traffic mạng cho các service của bạn. Trong mô hình truyền thống, mỗi pod có một sidecar proxy container. Toàn bộ traffic vào và ra đều đi qua proxy này, nơi thực thi các chính sách, thu thập telemetry và xử lý mTLS.
+
+- **Control plane**: Bộ não quản lý cấu hình và điều phối tất cả data plane proxy. Nó phân phối các quy tắc định tuyến, chính sách bảo mật và chứng chỉ. Control plane là nơi bạn định nghĩa ý định ("chuyển 10% traffic sang v2", "yêu cầu mTLS giữa service A và B") và data plane thực thi.
+
+<Diagram
+  title="Kiến Trúc Hai Tầng của Service Mesh"
+  steps={[
+    "Control Plane (istiod / Linkerd CP) — định nghĩa ý định: chính sách, chứng chỉ, quy tắc định tuyến",
+    "Đẩy cấu hình qua xDS / gRPC — phân phối đến tất cả data-plane proxy",
+    "Data Plane — sidecar proxy chặn mọi traffic vào/ra của pod",
+    "Proxy thực thi mTLS, thu thập chỉ số vàng, áp dụng quy tắc định tuyến theo từng request",
+    "Code ứng dụng không cần thay đổi — proxy là hạ tầng trong suốt"
+  ]}
+/>
+
+### Mô Hình Sidecar Proxy
+
+Mô hình triển khai cổ điển tiêm một proxy container vào mỗi pod cạnh application container. Proxy chặn traffic thông qua các quy tắc iptables được cấu hình bởi init container. Ứng dụng của bạn nghĩ rằng nó đang nói chuyện trực tiếp với các service khác, nhưng mọi request đều đi qua proxy trước.
+
+**Các proxy chính:**
+- **Envoy** (C++) — Được dùng bởi Istio. Đầy đủ tính năng, cấu hình linh hoạt, hỗ trợ giao thức L4/L7, mở rộng qua Wasm plugin. Tài nguyên: 40-100+ MB RAM mỗi sidecar.
+- **Linkerd2-proxy** (Rust) — Được dùng bởi Linkerd. Micro-proxy chuyên dụng, thiết kế cho đúng một mục đích. Tài nguyên tối thiểu: 10-20 MB RAM mỗi sidecar, CPU rất thấp.
+
+<Quiz question="Cơ chế nào giúp sidecar proxy chặn toàn bộ traffic của application container một cách trong suốt, không cần thay đổi code?">
+  <Option>Ứng dụng phải gọi proxy API một cách tường minh cho mỗi request</Option>
+  <Option correct>Các quy tắc iptables cài đặt bởi init container chuyển hướng tất cả traffic qua proxy</Option>
+  <Option>Chỉ có traffic ra ngoài bị chặn; traffic vào đi thẳng đến ứng dụng</Option>
+  <Option>DNS được sửa đổi để tên service phân giải thành IP của proxy</Option>
+</Quiz>
+
+### Mutual TLS (mTLS)
+
+mTLS nghĩa là cả hai bên của kết nối xác thực lẫn nhau bằng chứng chỉ X.509, không chỉ phía server. Trong service mesh:
+
+1. Control plane vận hành một Certificate Authority (CA)
+2. Mỗi proxy nhận chứng chỉ ngắn hạn gắn với danh tính Kubernetes ServiceAccount
+3. Chứng chỉ được tự động xoay vòng (24 giờ một lần trong Linkerd, có thể cấu hình trong Istio)
+4. Toàn bộ traffic giữa các service được mã hóa và xác thực mà không cần thay đổi code
+
+Điều này tạo ra một **mạng zero-trust** nơi mọi cuộc gọi đều được xác minh bằng mật mã, ngay cả bên trong cluster. Không còn "chúng ta tin tưởng mạng nội bộ."
+
+### Quản Lý Traffic
+
+Service mesh cho bạn kiểm soát chi tiết cách traffic luân chuyển:
+
+- **Định tuyến request**: Định tuyến theo header, path, phần trăm (canary deployment)
+- **Cân bằng tải**: Round-robin, least connections, consistent hashing, locality-aware
+- **Retry & timeout**: Cấu hình theo từng route, với circuit breaking
+- **Tiêm lỗi**: Đưa vào độ trễ hoặc lỗi để chaos testing
+- **Giới hạn tốc độ**: Throttling theo service hoặc endpoint
+- **Nhân bản traffic**: Shadow traffic đến phiên bản mới mà không ảnh hưởng người dùng
+
+### Khả Năng Quan Sát
+
+Không cần thay đổi code, service mesh cho bạn:
+
+- **Các chỉ số vàng**: Độ trễ (p50/p99), thông lượng (RPS), tỷ lệ lỗi, mức bão hòa — cho mọi cạnh service-to-service
+- **Distributed tracing**: Tương quan request xuyên suốt các service (cần truyền trace header, đây là thay đổi code duy nhất cần thiết)
+- **Access log**: Log có cấu trúc cho mọi request
+- **Topology service**: Bản đồ trực tiếp các service giao tiếp với nhau
+
+## Cách Hoạt Động
+
+### Kiến Trúc Istio
+
+Control plane của Istio là một binary đơn nhất gọi là **istiod** kết hợp:
+- **Pilot**: Chuyển đổi các quy tắc định tuyến cấp cao thành cấu hình Envoy, đẩy đến sidecar qua xDS API
+- **Citadel**: Quản lý chứng chỉ và danh tính, đóng vai trò CA
+- **Galley**: Xác thực và phân phối cấu hình
+
+Data plane sử dụng sidecar **Envoy** được tiêm qua mutating admission webhook. Khi bạn gán label `istio-injection=enabled` cho namespace, mọi pod mới tự động nhận sidecar Envoy.
+
+```yaml
+# Ví dụ Istio VirtualService - canary routing
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: my-service
+spec:
+  hosts:
+  - my-service
+  http:
+  - route:
+    - destination:
+        host: my-service
+        subset: v1
+      weight: 90
+    - destination:
+        host: my-service
+        subset: v2
+      weight: 10
+```
+
+**Các resource cấu hình**: VirtualService, DestinationRule, Gateway, ServiceEntry, EnvoyFilter, AuthorizationPolicy, PeerAuthentication, Sidecar, WasmPlugin, Telemetry, và nhiều hơn nữa. Đây vừa là điểm mạnh vừa là điểm yếu của Istio — mạnh mẽ nhưng phức tạp.
+
+### Istio Ambient Mesh (Chế Độ Không Sidecar)
+
+Bước tiến lớn nhất trong lĩnh vực service mesh. Chế độ Ambient loại bỏ hoàn toàn sidecar và chia data plane thành hai tầng:
+
+1. **ztunnel** (Zero Trust Tunnel): Một L4 proxy nhẹ viết bằng Rust, triển khai dạng DaemonSet (một trên mỗi node). Xử lý mTLS, L4 authorization và telemetry cơ bản. Sử dụng giao thức tunnel HBONE (dựa trên HTTP CONNECT). Bộ nhớ: vài MB mỗi node thay vì 40-100 MB mỗi pod với sidecar.
+
+2. **Waypoint proxy**: Proxy L7 dựa trên Envoy, tùy chọn, triển khai theo namespace hoặc service-account. Chỉ cần khi bạn yêu cầu HTTP routing, L7 authorization, hoặc quản lý traffic nâng cao. Chúng chạy như deployment độc lập, không tiêm vào pod.
+
+**Tác động**: Giảm hơn 90% bộ nhớ và hơn 50% CPU so với chế độ sidecar. Pod ứng dụng hoàn toàn không bị ảnh hưởng — không tiêm sidecar, không tranh chấp tài nguyên, không ràng buộc vòng đời proxy.
+
+```yaml
+# Kích hoạt chế độ ambient cho namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: my-app
+  labels:
+    istio.io/dataplane-mode: ambient
+```
+
+<WhyPrompt
+  question="Tại sao Istio Ambient giảm được hơn 90% bộ nhớ so với chế độ sidecar?"
+  answer="Chế độ sidecar chạy một Envoy đầy đủ (40-100 MB) bên trong mỗi pod. Ambient thay thế điều này bằng một ztunnel dùng chung cho mỗi node (vài MB tổng cộng) cho tầng L4, và waypoint proxy tùy chọn dùng chung cho L7. Tài nguyên dùng chung ở cấp node thay thế việc nhân bản cho từng pod."
+/>
+
+### Kiến Trúc Linkerd
+
+Control plane của Linkerd chạy trong namespace `linkerd` với các thành phần:
+- **destination**: Service discovery + thông tin endpoint cho proxy
+- **identity**: TLS CA — cấp chứng chỉ cho proxy
+- **proxy-injector**: Mutating webhook tiêm sidecar linkerd2-proxy
+
+Data plane sử dụng **linkerd2-proxy**, một micro-proxy viết bằng Rust. Được tiêm qua `linkerd inject` hoặc tiêm tự động.
+
+```bash
+# Tiêm Linkerd proxy vào deployment
+kubectl get deploy my-app -o yaml | linkerd inject - | kubectl apply -f -
+
+# Hoặc annotate namespace để tiêm tự động
+kubectl annotate namespace my-app linkerd.io/inject=enabled
+```
+
+Linkerd theo triết lý "convention over configuration" — mTLS bật mặc định không cần cấu hình, các chỉ số vàng được thu thập tự động, và có ít CRD hơn nhiều để học.
+
+## Ứng Dụng Thực Tế
+
+### Khi Nào Service Mesh Mang Lại Giá Trị
+
+- **Hơn 10 microservice** giao tiếp qua mạng
+- **Yêu cầu tuân thủ** bắt buộc mã hóa trong truyền tải và kiểm toán
+- **Môi trường nhiều team** nơi bạn cần chính sách nhất quán mà không cần tin tưởng mọi team tự triển khai
+- **Canary/progressive delivery** ở tầng mạng (không chỉ ở tầng deployment)
+- **Bảo mật zero-trust** theo yêu cầu của tổ chức
+
+### Mô Hình Triển Khai Thực Tế
+
+Lộ trình áp dụng điển hình cho team Kubernetes-native:
+
+1. **Bắt đầu với mTLS**: Cài Linkerd hoặc Istio ambient để mã hóa tự động. Chi phí vận hành tối thiểu, lợi ích bảo mật ngay lập tức.
+2. **Thêm khả năng quan sát**: Sử dụng metric sẵn có của mesh để xây dựng bản đồ phụ thuộc service và xác định điểm nghẽn độ trễ.
+3. **Áp dụng chính sách traffic**: Bắt đầu với retry và timeout. Tiến đến canary routing.
+4. **Bật chính sách authorization**: Định nghĩa service nào được phép giao tiếp với service nào (L4/L7 RBAC).
+5. **Tích hợp với CI/CD**: Sử dụng mesh cho progressive delivery — chuyển phần trăm traffic sang phiên bản mới, giám sát tỷ lệ lỗi, tự động rollback.
+
+## Đánh Giá Ưu Nhược Điểm
+
+<CompareTable
+  items={["Linkerd (sidecar)", "Istio (sidecar)", "Istio (Ambient)"]}
+  dimensions={["RAM proxy mỗi pod", "RAM control plane", "Độ trễ thêm p99", "CRD cấu hình", "Không sidecar", "Mở rộng Wasm", "Multi-cluster"]}
+  data={[
+    ["10-20 MB", "40-100+ MB", "0 (cấp node)"],
+    ["200-300 MB", "1-2 GB", "1-2 GB"],
+    ["~1-2 ms", "~2-5 ms", "~1 ms (chỉ L4)"],
+    ["~5", "~15+", "~15+"],
+    ["Không", "Không", "Có (ztunnel + waypoint)"],
+    ["Không (theo thiết kế)", "Có (EnvoyFilter, WasmPlugin)", "Có (EnvoyFilter, WasmPlugin)"],
+    ["Cần thêm thành phần", "Tích hợp sẵn", "Tích hợp sẵn"]
+  ]}
+/>
+
+### Khi Nào Chọn Cái Nào
+
+- **Chọn Linkerd** nếu: Bạn muốn con đường nhanh nhất đến mTLS + khả năng quan sát, có team platform cỡ nhỏ-trung, ưu tiên sự đơn giản vận hành hơn là đầy đủ tính năng, và đang chạy ít hơn khoảng 100 service.
+
+- **Chọn Istio (Ambient)** nếu: Bạn cần quản lý traffic L7 nâng cao, khả năng mở rộng Wasm, liên kết multi-cluster, hoặc muốn tối thiểu hóa overhead tài nguyên trên mỗi pod ở quy mô lớn. Team bạn có thể đầu tư học mô hình cấu hình.
+
+- **Bỏ qua mesh hoàn toàn** nếu: Bạn có ít hơn 10 service, team nhỏ, và có thể xử lý mTLS/khả năng quan sát ở tầng ứng dụng. Chi phí vận hành có thể vượt quá lợi ích.
+
+## Tài Liệu Tham Khảo
+
+- [Istio Architecture](https://istio.io/latest/docs/ops/deployment/architecture/) — Tài liệu kiến trúc chính thức
+- [Istio Ambient Mesh Overview](https://istio.io/latest/docs/ambient/overview/) — Kiến trúc không sidecar chi tiết
+- [Linkerd Architecture](https://linkerd.io/2.10/reference/architecture/) — Thiết kế control plane và data plane
+- [Linkerd vs Istio](https://www.buoyant.io/linkerd-vs-istio) — So sánh của Buoyant (có thiên vị nhưng chi tiết)
+- [Service Mesh Comparison 2026](https://reintech.io/blog/kubernetes-service-mesh-comparison-2026-istio-linkerd-cilium) — Istio vs Linkerd vs Cilium
+- [CNCF Service Mesh Landscape](https://landscape.cncf.io/guide#orchestration-management--service-mesh) — Bản đồ toàn bộ hệ sinh thái
+
+## Cheatsheet
+
+**Kiến trúc:**
+- Service mesh = data plane (proxy) + control plane (quản lý)
+- Mô hình sidecar: proxy container mỗi pod, chặn traffic qua iptables
+- Mô hình ambient (Istio): ztunnel (L4 mỗi node) + waypoint proxy (L7 mỗi namespace)
+
+**Tham chiếu nhanh Istio:**
+- `istioctl install --set profile=ambient` — Cài đặt chế độ ambient
+- `kubectl label ns my-app istio.io/dataplane-mode=ambient` — Bật ambient cho namespace
+- `istioctl analyze` — Kiểm tra cấu hình
+- CRD chính: VirtualService, DestinationRule, Gateway, AuthorizationPolicy, PeerAuthentication
+
+**Tham chiếu nhanh Linkerd:**
+- `linkerd install | kubectl apply -f -` — Cài đặt control plane
+- `linkerd inject deploy.yaml | kubectl apply -f -` — Tiêm sidecar
+- `linkerd viz dashboard` — Mở dashboard quan sát
+- `linkerd check` — Kiểm tra sức khỏe cài đặt
+
+**mTLS:**
+- Cả hai mesh: tự động cấp, xoay vòng chứng chỉ, và danh tính gắn với ServiceAccount
+- Linkerd: xoay vòng chứng chỉ 24 giờ, bật mặc định
+- Istio: cấu hình qua PeerAuthentication (STRICT/PERMISSIVE/DISABLE)
+
+**Khi nào dùng mesh:**
+- Hơn 10 service, yêu cầu tuân thủ, nhiều team, cần zero-trust
+- Bỏ qua nếu: dưới 10 service, team nhỏ, nhu cầu mạng đơn giản
+
+**Xu hướng 2026:** Kiến trúc không sidecar (Istio Ambient) — giảm 90% bộ nhớ, tách vòng đời proxy khỏi vòng đời ứng dụng

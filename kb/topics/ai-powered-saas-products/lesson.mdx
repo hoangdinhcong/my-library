@@ -1,0 +1,128 @@
+---
+title: "Building AI-Powered SaaS Products - Exercises"
+topic: "ai-powered-saas-products"
+domain: "product-management"
+---
+
+## Exercise 1: Why Flat-Rate Pricing Fails for AI SaaS
+
+<Quiz question="Why can't AI SaaS products sustain a flat-rate monthly subscription without usage limits?">
+  <Option>LLM APIs are too unreliable for predictable cost planning</Option>
+  <Option>Users don't want subscriptions — they prefer pay-as-you-go</Option>
+  <Option correct>5% of power users consume 80% of API costs, making flat pricing unsustainable</Option>
+  <Option>Regulations in most markets require usage-based billing</Option>
+</Quiz>
+
+**Key insight:** The fat-tailed usage distribution is the core problem. Casual users subsidize power users up to a point, but at scale the math breaks. Cursor learned this and switched to credits in 2025. Any flat-rate AI plan must be defended by usage caps, or it becomes a guaranteed loss on heavy users.
+
+---
+
+## Exercise 2: The Risk of Aggressive Model Routing
+
+<Quiz question="What is the biggest risk of routing 80%+ of queries to cheap small models to cut costs?">
+  <Option>Higher infrastructure costs from running the routing classifier</Option>
+  <Option correct>Quality degradation when the classifier misroutes complex queries to cheap models</Option>
+  <Option>LLM providers detect multi-model usage and impose penalties</Option>
+  <Option>Users can tell which model answered their query and complain</Option>
+</Quiz>
+
+**Key insight:** Routing saves money only when classification is accurate. If a nuanced reasoning task gets sent to a cheap model, the output degrades visibly. Trust erodes faster than any cost saving accumulates. Robust quality monitoring and fallback mechanisms are non-negotiable when routing aggressively.
+
+---
+
+## Exercise 3: Thin Wrappers and Commoditization Risk
+
+<Quiz question="Jasper AI's ARR dropped from $120M to $55M. What was the primary cause?">
+  <Option>They raised prices too aggressively after achieving product-market fit</Option>
+  <Option correct>ChatGPT commoditized their thin wrapper by providing direct access to the same models for free</Option>
+  <Option>Their AI quality degraded as GPT-3 aged and they failed to upgrade</Option>
+  <Option>They failed to raise a Series B and had to cut marketing spend</Option>
+</Quiz>
+
+**Key insight:** Jasper was essentially a prompt layer and UI on top of GPT-3/4. When OpenAI launched ChatGPT with a free tier, Jasper's moat evaporated overnight. Thin wrappers around foundation models are fragile businesses — differentiation must come from proprietary data, workflows, integrations, or vertical depth, not prompt engineering alone.
+
+---
+
+## Exercise 4: Unit Economics Math Under Pressure
+
+<Quiz question="A user on your $49/month plan uses Claude Opus for 100 queries/day with 3,000 input tokens and 2,000 output tokens per query. Opus costs $15/$75 per 1M tokens. What is the monthly outcome?">
+  <Option>About 60% gross margin — healthy and sustainable</Option>
+  <Option>About 30% margin — needs optimization but viable</Option>
+  <Option correct>Deeply negative — you lose over $500 per user per month</Option>
+  <Option>About 10% margin — barely viable at scale with volume discounts</Option>
+</Quiz>
+
+**Key insight:** The math: 100 queries/day x 30 days = 3,000 queries. Cost per query = (3,000 x $15/1M) + (2,000 x $75/1M) = $0.045 + $0.15 = $0.195. Monthly cost = 3,000 x $0.195 = $585. On a $49 plan that is -$536 per user, or -1,094% margin. Always run this calculation before shipping a pricing tier — model choice and usage limits determine viability.
+
+---
+
+## Exercise 5: Pricing Model Alignment
+
+<Quiz question="Which pricing model best aligns revenue with actual costs for an AI SaaS product?">
+  <Option>Flat-rate per seat with unlimited AI usage</Option>
+  <Option>Annual contract with an unlimited usage clause</Option>
+  <Option correct>Hybrid: base subscription plus usage-based overage for heavy usage</Option>
+  <Option>Free with advertising revenue covering LLM costs</Option>
+</Quiz>
+
+**Key insight:** Hybrid pricing gives customers predictability (the base) while protecting your margins (the overage). 65% of AI SaaS companies use this model. The base covers fixed costs and creates a billing relationship; the overage ensures heavy users pay proportionally to the costs they generate. Pure usage-based pricing scares buyers with unpredictable bills — hybrid solves both sides.
+
+---
+
+## Exercise 6: Gross Margin Targets at Series A
+
+<Quiz question="What gross margin range should a Series A AI SaaS company target to remain fundable?">
+  <Option>80%+ — same standard investors apply to traditional SaaS</Option>
+  <Option correct>55-65% with a demonstrated path to 70%+ through cost optimization</Option>
+  <Option>30-40% — AI infrastructure is expensive and investors accept lower margins</Option>
+  <Option>Gross margin is not evaluated at Series A; growth rate is all that matters</Option>
+</Quiz>
+
+**Key insight:** Traditional SaaS margins (80%+) are unrealistic for AI products because every query has real LLM cost. But 30-40% is too thin to attract institutional capital. The 55-65% range is the current benchmark, with investors expecting a clear improvement roadmap via caching, model routing, fine-tuning, and eventual proprietary model training as scale allows.
+
+---
+
+## Exercise 7: Outcome-Based Pricing in Practice
+
+<Quiz question="Intercom Fin charges $0.99 per successfully resolved support ticket. What pricing model does this represent?">
+  <Option>Usage-based (consumption) — charging per API call or query</Option>
+  <Option correct>Outcome-based pricing — charging only when the AI delivers a successful result</Option>
+  <Option>Credit system — prepaid bundles that expire monthly</Option>
+  <Option>Hybrid seat plus usage — a per-agent fee with volume overage</Option>
+</Quiz>
+
+**Key insight:** Outcome-based pricing is the strongest form of value alignment: the customer pays only when the AI actually works. This is distinct from usage-based (you pay per query regardless of result). The model requires extremely confident AI quality measurement — you need to reliably detect "resolved" vs "escalated." When it works, it commands premium pricing and drives the highest willingness to pay because customers feel zero risk.
+
+---
+
+## Exercise 8: Architecture Decision — Data Sensitivity vs. Model Access
+
+<Scenario
+  title="Choosing the right AI architecture for a healthcare SaaS"
+  context="You are the PM for a clinical documentation SaaS. Your product uses AI to summarize patient notes and suggest ICD-10 codes. A potential enterprise client (a 500-bed hospital) is excited about the product but their security team has flagged that patient data cannot leave their network. Your current architecture calls OpenAI and Anthropic APIs directly. You have 2 ML engineers on staff."
+>
+  <Decision option="Refuse and explain that all modern LLMs require cloud API calls">
+    <Outcome type="negative">
+      You lose the deal. The hospital's compliance requirement is legitimate — HIPAA Business Associate Agreements with cloud LLM providers have gaps, and many hospital systems have explicit policies against sending PHI to third-party AI APIs. Refusing without alternatives signals you haven't thought about enterprise requirements.
+    </Outcome>
+  </Decision>
+  <Decision option="Deploy a self-hosted open-source model (e.g., Llama 3 70B) in their VPC using your 2 ML engineers">
+    <Outcome type="positive">
+      This is the right architectural path for highly sensitive healthcare data. Self-hosted models inside the client's VPC keep PHI on-premises, satisfy HIPAA requirements, and often qualify for BAA exemptions since data never leaves their infrastructure. Your 2 ML engineers can manage deployment and fine-tuning on clinical data. Tradeoff: higher setup cost and you lose access to frontier model improvements — but for regulated industries this is often the only viable path.
+    </Outcome>
+  </Decision>
+  <Decision option="Use Azure OpenAI or AWS Bedrock with a HIPAA BAA and explain the shared responsibility model">
+    <Outcome type="partial">
+      Partially correct. Azure OpenAI and AWS Bedrock both offer HIPAA BAAs, which is better than direct OpenAI APIs. This is a viable middle path for clients who accept managed cloud infrastructure but need formal compliance agreements. However, some hospital security policies still prohibit any PHI leaving their own data center — so confirm their specific policy before proposing this. It may not satisfy the hospital in this scenario.
+    </Outcome>
+  </Decision>
+</Scenario>
+
+---
+
+## Exercise 9: Feynman Check — Unit Economics
+
+<TeachBack
+  concept="Unit economics for AI SaaS products"
+  referenceAnswer="Unit economics for AI SaaS measures the profit or loss per user per month. Unlike traditional SaaS where marginal cost per user is near zero, AI SaaS has real per-query costs (LLM API fees). The key formula is: Revenue per user minus COGS per user equals profit per user. COGS = (monthly queries x cost per query x (1 - cache hit rate)) + infrastructure cost. Gross margin = (revenue - COGS) / revenue. Target 55-65% for Series A viability. Caching, model routing, and usage caps are the primary levers to improve margins. Pricing must reflect actual usage patterns — specifically the fat-tailed distribution where a small % of users consume most of the cost."
+/>
