@@ -1,88 +1,21 @@
-import { Home, BookOpen, Brain, Network, Settings, Flame } from 'lucide-react';
+import { Home, BookOpen, Brain, Network } from 'lucide-react';
+import { ProfileMenu } from './ProfileMenu';
 
 interface SidebarProps {
   currentPath: string;
+  dueCount?: number;
 }
 
-const NAV_MAIN = [
-  { href: '/', icon: Home, label: 'Home', badge: null },
-  { href: '/topics', icon: BookOpen, label: 'Topics', badge: '68' },
-  { href: '/review', icon: Brain, label: 'Review', badge: '42' },
-  { href: '/graph', icon: Network, label: 'Graph', badge: null },
-];
+const NAV_ITEMS = [
+  { href: '/', icon: Home, label: 'Home' },
+  { href: '/topics', icon: BookOpen, label: 'Topics' },
+  { href: '/review', icon: Brain, label: 'Review' },
+  { href: '/graph', icon: Network, label: 'Graph' },
+] as const;
 
-const NAV_SYSTEM = [
-  { href: '/settings', icon: Settings, label: 'Settings', badge: null },
-];
-
-export function Sidebar({ currentPath }: SidebarProps) {
+export function Sidebar({ currentPath, dueCount = 0 }: SidebarProps) {
   const isActive = (href: string) =>
     href === '/' ? currentPath === '/' : currentPath.startsWith(href);
-
-  const renderNavItem = (href: string, Icon: typeof Home, label: string, badge: string | null) => {
-    const active = isActive(href);
-    return (
-      <a
-        key={href}
-        href={href}
-        className="relative flex items-center gap-[10px] rounded-md"
-        style={{
-          padding: '10px 12px',
-          fontSize: '14px',
-          fontWeight: active ? 500 : 400,
-          color: active ? 'var(--text-accent)' : 'var(--text-secondary)',
-          background: active ? 'var(--glow-warm)' : 'transparent',
-          transition: 'var(--transition)',
-        }}
-        onMouseEnter={e => {
-          if (!active) {
-            (e.currentTarget as HTMLAnchorElement).style.background = 'var(--bg-hover)';
-            (e.currentTarget as HTMLAnchorElement).style.color = 'var(--text-primary)';
-          }
-        }}
-        onMouseLeave={e => {
-          if (!active) {
-            (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
-            (e.currentTarget as HTMLAnchorElement).style.color = 'var(--text-secondary)';
-          }
-        }}
-      >
-        {active && (
-          <span
-            className="absolute left-0 top-1/2 -translate-y-1/2 rounded-r"
-            style={{ width: '3px', height: '20px', background: 'var(--text-accent)' }}
-          />
-        )}
-        <span
-          style={{
-            width: '20px',
-            textAlign: 'center',
-            opacity: active ? 1 : 0.7,
-            flexShrink: 0,
-          }}
-        >
-          <Icon size={16} />
-        </span>
-        <span style={{ flex: 1 }}>{label}</span>
-        {badge && (
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 600,
-              background: 'var(--bg-active)',
-              color: 'var(--text-accent)',
-              padding: '2px 7px',
-              borderRadius: '999px',
-              minWidth: '22px',
-              textAlign: 'center',
-            }}
-          >
-            {badge}
-          </span>
-        )}
-      </a>
-    );
-  };
 
   return (
     <nav
@@ -111,72 +44,95 @@ export function Sidebar({ currentPath }: SidebarProps) {
             fontFamily: 'var(--font-display)',
             fontSize: '18px',
             fontWeight: 700,
-            boxShadow: '0 0 20px rgba(232, 196, 104, 0.2)',
             borderRadius: '6px',
           }}
         >
           A
         </span>
-        <div>
-          <div
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: '22px',
-              fontWeight: 600,
-              color: 'var(--text-primary)',
-              letterSpacing: '-0.02em',
-              lineHeight: 1.1,
-            }}
-          >
-            Athenaeum
-          </div>
-          <div
-            style={{
-              fontSize: '11px',
-              color: 'var(--text-tertiary)',
-              fontWeight: 400,
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              marginTop: '-2px',
-            }}
-          >
-            Knowledge Portal
-          </div>
+        <div
+          style={{
+            fontFamily: 'var(--font-display)',
+            fontSize: '22px',
+            fontWeight: 600,
+            color: 'var(--text-primary)',
+            letterSpacing: '-0.02em',
+            lineHeight: 1.1,
+          }}
+        >
+          Athenaeum
         </div>
       </a>
 
-      {/* Navigate section */}
+      {/* Nav items (no section labels, no badges, no Settings) */}
       <div className="flex flex-col gap-0.5 flex-1">
-        <span
-          style={{
-            fontSize: '10px',
-            fontWeight: 600,
-            letterSpacing: '0.12em',
-            textTransform: 'uppercase',
-            color: 'var(--text-tertiary)',
-            padding: '16px 12px 6px',
-          }}
-        >
-          Navigate
-        </span>
-        {NAV_MAIN.map(n => renderNavItem(n.href, n.icon, n.label, n.badge))}
-
-        <span
-          style={{
-            fontSize: '10px',
-            fontWeight: 600,
-            letterSpacing: '0.12em',
-            textTransform: 'uppercase',
-            color: 'var(--text-tertiary)',
-            padding: '16px 12px 6px',
-          }}
-        >
-          System
-        </span>
-        {NAV_SYSTEM.map(n => renderNavItem(n.href, n.icon, n.label, n.badge))}
+        {NAV_ITEMS.map(({ href, icon: Icon, label }) => {
+          const active = isActive(href);
+          const showDueDot = href === '/review' && dueCount > 0;
+          return (
+            <a
+              key={href}
+              href={href}
+              aria-current={active ? 'page' : undefined}
+              className="relative flex items-center gap-[10px] rounded-md"
+              style={{
+                padding: '10px 12px',
+                fontSize: '14px',
+                fontWeight: active ? 500 : 400,
+                color: active ? 'var(--text-accent)' : 'var(--text-secondary)',
+                background: active ? 'var(--glow-warm)' : 'transparent',
+                transition: 'var(--transition)',
+              }}
+              onMouseEnter={e => {
+                if (!active) {
+                  (e.currentTarget as HTMLAnchorElement).style.background = 'var(--bg-hover)';
+                  (e.currentTarget as HTMLAnchorElement).style.color = 'var(--text-primary)';
+                }
+              }}
+              onMouseLeave={e => {
+                if (!active) {
+                  (e.currentTarget as HTMLAnchorElement).style.background = 'transparent';
+                  (e.currentTarget as HTMLAnchorElement).style.color = 'var(--text-secondary)';
+                }
+              }}
+            >
+              {active && (
+                <span
+                  className="absolute left-0 top-1/2 -translate-y-1/2 rounded-r"
+                  style={{ width: '3px', height: '20px', background: 'var(--text-accent)' }}
+                />
+              )}
+              <span
+                style={{
+                  width: '20px',
+                  textAlign: 'center',
+                  opacity: active ? 1 : 0.7,
+                  flexShrink: 0,
+                  position: 'relative',
+                }}
+              >
+                <Icon size={16} />
+                {showDueDot && (
+                  <span
+                    aria-hidden
+                    style={{
+                      position: 'absolute',
+                      top: '-2px',
+                      right: '-2px',
+                      width: '6px',
+                      height: '6px',
+                      borderRadius: '50%',
+                      background: 'var(--text-accent)',
+                    }}
+                  />
+                )}
+              </span>
+              <span style={{ flex: 1 }}>{label}</span>
+            </a>
+          );
+        })}
       </div>
 
-      {/* User footer */}
+      {/* User footer — ProfileMenu trigger */}
       <div
         style={{
           marginTop: 'auto',
@@ -188,26 +144,9 @@ export function Sidebar({ currentPath }: SidebarProps) {
           padding: '16px 8px 0',
         }}
       >
-        <span
-          className="flex items-center justify-center rounded-full shrink-0"
-          style={{
-            width: '32px',
-            height: '32px',
-            background: 'linear-gradient(135deg, #6ecfb0, #c4a0f5)',
-            fontSize: '13px',
-            fontWeight: 600,
-            color: '#0c0e14',
-          }}
-        >
-          CH
-        </span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-primary)' }}>
-            Cong Hoang
-          </div>
-          <div style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Flame size={14} /> 12-day streak</span>
-          </div>
+        <ProfileMenu initials="CH" name="Cong Hoang" />
+        <div style={{ flex: 1, fontSize: '13px', fontWeight: 500, color: 'var(--text-primary)' }}>
+          Cong Hoang
         </div>
       </div>
     </nav>

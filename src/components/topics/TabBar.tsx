@@ -17,7 +17,6 @@ export function TabBar({ slug, currentTab, availableTabs = {} }: TabBarProps) {
     { key: 'lesson', label: 'Lesson', href: `/topics/${slug}/lesson`, available: !!availableTabs.lesson },
     { key: 'flashcards', label: 'Flashcards', href: `/topics/${slug}/flashcards`, available: !!availableTabs.flashcards },
     { key: 'mindmap', label: 'Mindmap', href: `/topics/${slug}/mindmap`, available: !!availableTabs.mindmap },
-    { key: 'story', label: 'Story', href: `/topics/${slug}/story`, available: !!availableTabs.story },
   ];
 
   return (

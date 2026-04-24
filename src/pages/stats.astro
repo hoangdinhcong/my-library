@@ -1,0 +1,21 @@
+---
+export const prerender = false;
+
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { AppShell } from '@/components/layout/AppShell';
+import { StatsContent } from '@/components/dashboard/StatsContent';
+import { getCollection } from 'astro:content';
+
+const allTopics = await getCollection('topics');
+const topicCount = allTopics.length;
+---
+<BaseLayout title="Stats">
+  <AppShell currentPath="/stats" client:load>
+    <div class="mx-auto" style="max-width: 1100px; padding: 40px 40px;">
+      <h1 style="font-family: var(--font-display); font-size: 32px; font-weight: 400; color: var(--text-primary); margin-bottom: 24px;">
+        Study activity
+      </h1>
+      <StatsContent topicCount={topicCount} client:load />
+    </div>
+  </AppShell>
+</BaseLayout>

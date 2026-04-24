@@ -11,6 +11,7 @@ interface TopicCardProps {
   mastery: number;
   dueCards: number;
   excerpt?: string;
+  hasVi?: boolean;
 }
 
 // Material availability — mock data, real data comes from file existence checks
@@ -21,14 +22,24 @@ const MATERIAL_ICONS = [
   { key: 'mindmap', icon: <MapIcon size={14} />, label: 'Mindmap' },
 ];
 
-export function TopicCard({ slug, title, domain, tags, status, mastery, dueCards, excerpt }: TopicCardProps) {
+function slugHash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h = (h ^ s.charCodeAt(i)) >>> 0;
+    h = (h * 16777619) >>> 0;
+  }
+  return h;
+}
+
+export function TopicCard({ slug, title, domain, tags, status, mastery, dueCards, excerpt, hasVi }: TopicCardProps) {
   const masteryColor = getMasteryColor(mastery);
-  // Mock availability — Note is always available, others vary
+  // Deterministic mock availability — avoids SSR/client hydration mismatch
+  const h = slugHash(slug);
   const availability: Record<string, boolean> = {
     note: true,
-    lesson: Math.random() > 0.5,
-    flashcards: Math.random() > 0.3,
-    mindmap: Math.random() > 0.6,
+    lesson: ((h >> 4) & 1) === 1,
+    flashcards: ((h >> 6) & 3) !== 0,
+    mindmap: ((h >> 8) & 3) === 0,
   };
 
   return (
@@ -55,7 +66,7 @@ export function TopicCard({ slug, title, domain, tags, status, mastery, dueCards
         el.style.boxShadow = 'none';
       }}
     >
-      {/* Domain tag row — no mastery ring */}
+      {/* Domain tag row */}
       <div
         style={{
           display: 'flex',
@@ -65,6 +76,41 @@ export function TopicCard({ slug, title, domain, tags, status, mastery, dueCards
         }}
       >
         <DomainBadge domain={domain} />
+        <span
+          style={{
+            marginLeft: 'auto',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '3px',
+            fontSize: '10px',
+            fontWeight: 600,
+            letterSpacing: '0.05em',
+            color: 'var(--text-tertiary)',
+          }}
+        >
+          <span
+            style={{
+              padding: '2px 6px',
+              border: '1px solid var(--border)',
+              borderRadius: '4px',
+              background: 'var(--bg-active)',
+            }}
+          >
+            EN
+          </span>
+          {hasVi && (
+            <span
+              style={{
+                padding: '2px 6px',
+                border: '1px solid var(--border)',
+                borderRadius: '4px',
+                background: 'var(--bg-active)',
+              }}
+            >
+              VI
+            </span>
+          )}
+        </span>
       </div>
 
       {/* Title */}

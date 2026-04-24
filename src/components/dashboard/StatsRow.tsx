@@ -70,27 +70,14 @@ export function StatsRow({ topicCount, dueCount, streak, connectionsCount }: Sta
           onMouseEnter={e => {
             const el = e.currentTarget as HTMLDivElement;
             el.style.borderColor = 'var(--border-warm)';
-            el.style.boxShadow = 'var(--shadow-glow)';
             el.style.transform = 'translateY(-2px)';
           }}
           onMouseLeave={e => {
             const el = e.currentTarget as HTMLDivElement;
             el.style.borderColor = 'var(--border)';
-            el.style.boxShadow = 'none';
             el.style.transform = 'translateY(0)';
           }}
         >
-          <span
-            className="pointer-events-none absolute"
-            style={{
-              top: '-30px',
-              right: '-30px',
-              width: '80px',
-              height: '80px',
-              borderRadius: '50%',
-              background: 'var(--glow-warm)',
-            }}
-          />
           <span className="mb-3 block" style={{ fontSize: '20px' }}>
             <Icon size={20} style={{ color }} />
           </span>

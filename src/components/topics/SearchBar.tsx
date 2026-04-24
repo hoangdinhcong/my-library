@@ -20,12 +20,10 @@ export function SearchBar({ value, onChange }: SearchBarProps) {
         transition: 'var(--transition)',
       }}
       onFocus={e => {
-        (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--border-glow)';
-        (e.currentTarget as HTMLDivElement).style.boxShadow = '0 0 20px var(--glow-warm)';
+        (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--border-warm)';
       }}
       onBlur={e => {
         (e.currentTarget as HTMLDivElement).style.borderColor = 'var(--border)';
-        (e.currentTarget as HTMLDivElement).style.boxShadow = 'none';
       }}
     >
       <Search size={14} style={{ color: 'var(--text-tertiary)', flexShrink: 0 }} />

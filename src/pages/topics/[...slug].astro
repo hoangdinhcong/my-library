@@ -3,8 +3,8 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { BottomNav } from '@/components/layout/BottomNav';
-import { TopicSidebar } from '@/components/layout/TopicSidebar';
 import { TOCSidebar } from '@/components/layout/TOCSidebar';
+import { ContinueExploring } from '@/components/topics/ContinueExploring';
 import { DomainBadge } from '@/components/shared/DomainBadge';
 import { Quiz } from '@/components/mdx/Quiz';
 import { Option } from '@/components/mdx/Option';
@@ -20,6 +20,8 @@ import { FlashcardRecall, FlashcardMC, FlashcardTF, FlashcardFillBlank, Flashcar
 import { TeachBack } from '@/components/mdx/TeachBack';
 import { ConceptMap } from '@/components/mdx/ConceptMap';
 import { TabBar } from '@/components/topics/TabBar';
+import { LanguageChips } from '@/components/topics/LanguageChips';
+import { CommandPalette } from '@/components/layout/CommandPalette';
 import { getCollection, render } from 'astro:content';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -112,9 +114,11 @@ const { Content, headings } = await render(topic);
 
 // Render Vietnamese content only on article tab
 let ContentVi: any = null;
+let headingsVi: any[] = [];
 if (topicVi && tab === 'article') {
   const rendered = await render(topicVi);
   ContentVi = rendered.Content;
+  headingsVi = rendered.headings;
 }
 
 let LessonContent: any = null;
@@ -144,7 +148,6 @@ const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario
     <div class="flex min-w-0 flex-1 flex-col">
       <MobileHeader currentPath={currentPath} client:load />
       <div class="flex flex-1 lg:pl-[260px]">
-        <TopicSidebar topics={topicMetas} currentSlug={topicSlug} client:load />
         <main class="flex-1 pb-16 lg:pb-0" style="min-width: 0;">
           <div class="flex">
             <div class="flex-1 min-w-0">
@@ -165,33 +168,15 @@ const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario
                     {topic.data.title}
                   </h1>
                   <!-- Meta row -->
-                  <div style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 20px;">
-                    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary);">
-                      <span style={`width: 8px; height: 8px; border-radius: 50%; background: var(--text-accent); display: inline-block;`}></span>
-                      <DomainBadge domain={topic.data.domain} client:load />
-                    </span>
-                    {topic.data.created && (
-                      <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary);">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
-                        {topic.data.created}
-                      </span>
-                    )}
-                    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary);">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-                      Flashcards
-                    </span>
-                    <span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-mastery-proficient);">
-                      45% mastery
-                    </span>
+                  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;">
+                    <DomainBadge domain={topic.data.domain} client:load />
+                    <span style="color: var(--text-tertiary);">·</span>
+                    <span style="font-size: 13px; color: var(--color-mastery-proficient);">45% mastery</span>
                     {hasVietnamese && (
-                      <button
-                        id="lang-toggle"
-                        type="button"
-                        style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; font-size: 12px; font-weight: 500; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; transition: all 0.15s; color: var(--text-secondary);"
-                      >
-                        <span id="lang-flag">EN</span>
-                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
-                      </button>
+                      <>
+                        <span style="color: var(--text-tertiary);">·</span>
+                        <LanguageChips client:load />
+                      </>
                     )}
                   </div>
                 </div>
@@ -211,6 +196,18 @@ const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario
                       </article>
                     )}
                   </>
+                )}
+
+                {tab === 'article' && (
+                  <ContinueExploring
+                    connections={topic.data.connections}
+                    sources={topic.data.sources}
+                    created={topic.data.created}
+                    updated={topic.data.updated}
+                    storyHref={availableTabs.story ? `/topics/${topicSlug}/story` : undefined}
+                    topicMetas={topicMetas}
+                    client:load
+                  />
                 )}
 
                 {tab === 'lesson' && LessonContent && (
@@ -233,9 +230,7 @@ const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario
             </div>
             <TOCSidebar
               headings={headings}
-              connections={topic.data.connections}
-              sources={topic.data.sources}
-              topicMetas={topicMetas}
+              headingsVi={headingsVi}
               client:load
             />
           </div>
@@ -243,6 +238,7 @@ const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario
       </div>
     </div>
     <BottomNav currentPath={currentPath} client:load />
+    <CommandPalette client:load />
   </div>
 </BaseLayout>
 
@@ -254,44 +250,43 @@ const mdxComponents = { Quiz, Option, WhyPrompt, Diagram, CompareTable, Scenario
   .back-link:hover {
     color: var(--text-accent);
   }
-  #lang-toggle:hover {
-    border-color: var(--border-warm);
-    color: var(--text-primary);
-  }
 </style>
 
-<script is:inline define:vars={{ hasVietnamese }}>
-  (function() {
-    if (!hasVietnamese) return;
+<script is:inline>
+  (function () {
+    let storageHandler = null;
 
-    const toggle = document.getElementById('lang-toggle');
-    const flag = document.getElementById('lang-flag');
-    const articleEn = document.getElementById('article-en');
-    const articleVi = document.getElementById('article-vi');
+    function setup() {
+      const articleEn = document.getElementById('article-en');
+      const articleVi = document.getElementById('article-vi');
+      if (!articleEn || !articleVi) return;
 
-    if (!toggle || !articleEn || !articleVi) return;
-
-    function setLang(lang) {
-      localStorage.setItem('language', lang);
-      if (lang === 'vi') {
-        articleEn.style.display = 'none';
-        articleVi.style.display = 'block';
-        if (flag) flag.textContent = 'VI';
-      } else {
-        articleEn.style.display = 'block';
-        articleVi.style.display = 'none';
-        if (flag) flag.textContent = 'EN';
+      function setLang(lang) {
+        if (lang === 'vi') {
+          articleEn.style.display = 'none';
+          articleVi.style.display = 'block';
+        } else {
+          articleEn.style.display = 'block';
+          articleVi.style.display = 'none';
+        }
       }
+
+      const saved = localStorage.getItem('language') || 'en';
+      setLang(saved);
+
+      // Re-bind storage listener to the current page's elements
+      if (storageHandler) {
+        window.removeEventListener('storage', storageHandler);
+      }
+      storageHandler = function (e) {
+        if (e.key === 'language' && e.newValue) setLang(e.newValue);
+      };
+      window.addEventListener('storage', storageHandler);
     }
 
-    // Initialize from localStorage
-    const saved = localStorage.getItem('language') || 'en';
-    setLang(saved);
-
-    // Toggle on click
-    toggle.addEventListener('click', function() {
-      const current = localStorage.getItem('language') || 'en';
-      setLang(current === 'en' ? 'vi' : 'en');
-    });
+    setup();
+    // ClientRouter swaps DOM without re-running is:inline scripts,
+    // so rebind on every page load.
+    document.addEventListener('astro:page-load', setup);
   })();
 </script>

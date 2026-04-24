@@ -93,8 +93,6 @@ export function RecentTopics({ topics }: RecentTopicsProps) {
                 borderRadius: '50%',
                 flexShrink: 0,
                 background: domainColor,
-                color: domainColor,
-                boxShadow: `0 0 8px ${domainColor}`,
               }}
             />
             <div className="flex-1 min-w-0">
@@ -112,24 +110,9 @@ export function RecentTopics({ topics }: RecentTopicsProps) {
                 {topic.title}
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', marginTop: '2px' }}>
-                {domainLabel} · Last reviewed 4 days ago
+                {domainLabel}
               </div>
             </div>
-            {topic.dueCards > 0 && (
-              <span
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: 'var(--text-accent)',
-                  background: 'var(--glow-warm)',
-                  padding: '4px 10px',
-                  borderRadius: '999px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {topic.dueCards} cards
-              </span>
-            )}
           </a>
         );
       })}

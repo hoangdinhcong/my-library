@@ -4,15 +4,27 @@ import { AppShell } from '@/components/layout/AppShell';
 import { TopicGrid } from '@/components/topics/TopicGrid';
 import { getCollection } from 'astro:content';
 
-const allTopics = await getCollection('topics');
-const topicData = allTopics.map(t => ({
-  slug: t.id.replace(/\/(article|note)$/, ''),
-  title: t.data.title,
-  domain: t.data.domain,
-  tags: t.data.tags,
-  status: t.data.status,
-  excerpt: '', // will be filled from note content in Plan 3
-}));
+const [allTopics, allTopicsVi] = await Promise.all([
+  getCollection('topics'),
+  getCollection('topicsVi'),
+]);
+
+const viSlugs = new Set(
+  allTopicsVi.map(t => t.id.replace(/\/articlevi$/, ''))
+);
+
+const topicData = allTopics.map(t => {
+  const slug = t.id.replace(/\/(article|note)$/, '');
+  return {
+    slug,
+    title: t.data.title,
+    domain: t.data.domain,
+    tags: t.data.tags,
+    status: t.data.status,
+    excerpt: '',
+    hasVi: viSlugs.has(slug),
+  };
+});
 
 const domainCount = new Set(topicData.map(t => t.domain)).size;
 ---

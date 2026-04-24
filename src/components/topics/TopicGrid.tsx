@@ -10,6 +10,7 @@ interface TopicData {
   tags: string[];
   status: string;
   excerpt?: string;
+  hasVi?: boolean;
 }
 
 interface TopicGridProps {
@@ -101,19 +102,28 @@ export function TopicGrid({ topics, totalCount, domainCount }: TopicGridProps) {
           gap: '16px',
         }}
       >
-        {filtered.map(t => (
-          <TopicCard
-            key={t.slug}
-            slug={t.slug}
-            title={t.title}
-            domain={t.domain}
-            tags={t.tags}
-            status={t.status}
-            excerpt={t.excerpt}
-            mastery={Math.floor(Math.random() * 100)}
-            dueCards={Math.floor(Math.random() * 8)}
-          />
-        ))}
+        {filtered.map(t => {
+          // Deterministic mock values per slug so SSR and client match
+          let h = 2166136261;
+          for (let i = 0; i < t.slug.length; i++) {
+            h = (h ^ t.slug.charCodeAt(i)) >>> 0;
+            h = (h * 16777619) >>> 0;
+          }
+          return (
+            <TopicCard
+              key={t.slug}
+              slug={t.slug}
+              title={t.title}
+              domain={t.domain}
+              tags={t.tags}
+              status={t.status}
+              excerpt={t.excerpt}
+              hasVi={t.hasVi}
+              mastery={h % 100}
+              dueCards={h % 8}
+            />
+          );
+        })}
       </div>
       {filtered.length === 0 && (
         <div className="py-12 text-center" style={{ color: 'var(--text-tertiary)' }}>
