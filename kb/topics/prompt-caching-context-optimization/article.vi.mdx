@@ -1,0 +1,447 @@
+---
+title: "Prompt Caching & Tối Ưu Hóa Context Window"
+domain: "ai-engineering"
+tags: [prompt-caching, context-window, kv-cache, token-optimization, cost-optimization, latency, long-context]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+  - "https://developers.openai.com/api/docs/guides/prompt-caching"
+  - "https://ai.google.dev/gemini-api/docs/caching"
+  - "https://huggingface.co/blog/not-lain/kv-caching"
+  - "https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms"
+  - "https://artificialanalysis.ai/models/caching"
+connections:
+  - "prompt-engineering-llm-optimization"
+  - "rag-retrieval-augmented-generation"
+  - "model-context-protocol-mcp"
+  - "ai-agents-agentic-workflows"
+status: "draft"
+---
+
+## Overview
+
+Prompt caching và tối ưu hóa context window là hai mặt của cùng một vấn đề trong AI engineering thực tế: giảm chi phí và độ trễ khi đưa ngữ cảnh vào các mô hình ngôn ngữ lớn. Khi context window đã tăng từ 4K lên hơn 1M token, cách tiếp cận đơn giản là nhét tất cả mọi thứ vào một prompt duy nhất đã trở nên vừa tốn kém vừa chậm. Một request 128K token trên một mô hình frontier có thể tốn hàng đô la và mất hàng chục giây, trong khi phần lớn công việc đó là dư thừa khi các prompt chia sẻ prefix chung giữa các request.
+
+KV cache là cơ chế nền tảng giúp tất cả prompt caching trở nên khả thi. Trong quá trình sinh token tự hồi quy (autoregressive generation), mỗi token mới cần attend đến tất cả các token trước đó. Nếu không có caching, điều này đồng nghĩa với độ phức tạp O(n^2) mỗi token. KV cache lưu trữ các tensor key và value đã tính toán từ các lớp attention để chúng không cần tính lại, giảm chi phí mỗi token xuống O(n). Prompt caching ở cấp độ provider (Anthropic, OpenAI, Google) mở rộng ý tưởng này cho các API request: nếu request tiếp theo của bạn chia sẻ prefix với request trước, provider sẽ tái sử dụng KV cache đã tính sẵn, tiết kiệm cả thời gian tính toán lẫn chi phí.
+
+Tối ưu hóa context window là một lĩnh vực rộng hơn nhằm tối đa hóa tỷ lệ tín hiệu/nhiễu trong ngân sách token. Lĩnh vực này bao gồm nén prompt, chunking chiến lược, retrieval-augmented generation, quản lý bộ nhớ hội thoại, và các mẫu kiến trúc như map-reduce summarization. Kết hợp với prompt caching, các kỹ thuật này có thể giảm chi phí API đến 70-90% và độ trễ lên đến 85% trong các hệ thống production.
+
+<Quiz question="Cơ chế chính giúp prompt caching ở cấp provider trở nên khả thi là gì?">
+  <Option>Lưu trữ output token trong một database chia sẻ giữa các request</Option>
+  <Option correct>Tái sử dụng các tensor Key/Value đã tính trước từ các lớp attention cho các request có prefix trùng khớp</Option>
+  <Option>Nén prompt trước khi gửi để giảm số lượng token</Option>
+  <Option>Gộp nhiều request lại với nhau để chia sẻ tính toán</Option>
+</Quiz>
+
+## Core Concepts
+
+### KV Cache: Nền Tảng Của Mọi Caching
+
+Trong cơ chế self-attention của Transformer, mỗi token tạo ra một vector Query (Q), Key (K), và Value (V). Trong quá trình sinh, mỗi token mới phải attend đến tất cả các token trước đó. KV cache lưu trữ các ma trận K và V từ tất cả các token trước đó để chúng chỉ cần tính một lần.
+
+**Không có KV cache:** Sinh token N yêu cầu tính lại attention trên toàn bộ N-1 token trước từ đầu. Tổng chi phí cho một chuỗi dài L là O(L^2 * d), với d là chiều của mô hình.
+
+**Có KV cache:** Token N chỉ tính vector Q, K, V của riêng nó, rồi attend đến K và V đã cache của token 1 đến N-1. Tổng chi phí giảm xuống O(L * d) mỗi token.
+
+**Chi phí bộ nhớ:** KV cache cho một chuỗi tăng theo công thức `2 * num_layers * num_heads * head_dim * seq_len * bytes_per_param`. Với Llama 3.1-70B ở context 128K, điều này xấp xỉ 40GB bộ nhớ GPU.
+
+<WhyPrompt
+  question="Tại sao caching tensor K và V lại giảm chi phí attention từ O(n^2) xuống O(n) mỗi token?"
+  answer="Không có caching, việc sinh token thứ N yêu cầu tính Q, K, V cho tất cả N token từ đầu và chạy attention trên chúng — O(N*d) mỗi token, tổng cộng O(L^2*d) cho chuỗi dài L. Với KV cache, chỉ Q, K, V của token mới được tính từ đầu; token mới sau đó attend đến các tensor K và V đã lưu sẵn của tất cả token trước. Điều này biến việc sinh mỗi token thành một thao tác tra cứu chi phí cố định thay vì tính toán lại toàn bộ, giảm tổng chi phí xuống O(L*d). Đánh đổi là bộ nhớ GPU: bạn lưu trữ các tensor O(layers * heads * head_dim * seq_len) trong suốt thời gian tồn tại của cache."
+/>
+
+<Diagram
+  title="KV Cache: Luồng Prompt Caching"
+  steps={[
+    "Request đến với system prompt + định nghĩa tool + user query",
+    "Provider kiểm tra xem prefix (system prompt + tools) có khớp với mục đã cache không",
+    "Cache HIT: Tải tensor K/V đã lưu cho prefix — bỏ qua tính toán lại",
+    "Cache MISS: Tính K/V cho toàn bộ prefix, lưu vào cache, trả phí ghi cao hơn",
+    "Token mới (user query) được xử lý bình thường — không được hưởng lợi từ cache",
+    "Mô hình sinh output sử dụng prefix đã cache + tensor query mới",
+    "Response trả về với cache_read_input_tokens và cache_creation_input_tokens trong usage"
+  ]}
+/>
+
+### Prompt Caching Ở Cấp Provider
+
+Các provider API mở rộng KV caching cho nhiều request. Khi bạn gửi một prompt chia sẻ prefix với request gần đây, provider tái sử dụng KV cache đã tính sẵn từ prefix đó thay vì xử lý lại những token đó.
+
+**Yêu cầu quan trọng:** Cache hit đòi hỏi prefix phải khớp chính xác. Phần được cache phải giống hệt từng byte từ đầu prompt đến điểm ngắt cache. Chỉ một ký tự thay đổi cũng sẽ làm mất hiệu lực toàn bộ cache.
+
+### Ngân Sách Context Window
+
+Context window của bạn là một ngân sách chung:
+
+```
+context_window = system_prompt + tools + conversation_history + retrieved_context + user_query + output_tokens
+```
+
+Mỗi token trong ngân sách này đều tốn tiền (giá input) và thời gian (độ trễ prefill). Tối ưu hóa có nghĩa là đặt đúng thông tin, đúng số lượng, đúng vị trí.
+
+## How It Works
+
+### Anthropic Prompt Caching
+
+Anthropic cung cấp caching rõ ràng do nhà phát triển kiểm soát với các marker `cache_control`.
+
+**Automatic caching** (cách đơn giản nhất cho multi-turn):
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    cache_control={"type": "ephemeral"},
+    system="You are an expert code reviewer...",
+    messages=[...]
+)
+```
+
+**Explicit breakpoints** (kiểm soát chi tiết):
+```python
+response = client.messages.create(
+    model="claude-sonnet-4-5-20250514",
+    max_tokens=1024,
+    system=[
+        {
+            "type": "text",
+            "text": "You are an expert legal analyst...",
+        },
+        {
+            "type": "text",
+            "text": large_legal_document,  # 50K tokens
+            "cache_control": {"type": "ephemeral", "ttl": "1h"},
+        },
+    ],
+    messages=[{"role": "user", "content": "Summarize section 4."}]
+)
+```
+
+**Các tham số quan trọng:**
+- Số token tối thiểu có thể cache: 2.048 (Sonnet 4.6, Haiku 3.5) hoặc 4.096 (Opus, Sonnet 4.5)
+- Tối đa 4 breakpoints `cache_control` rõ ràng mỗi request
+- Tùy chọn TTL: 5 phút (mặc định, phí ghi 1.25x) hoặc 1 giờ (phí ghi 2x)
+- Đọc cache: 0.1x giá input cơ bản (giảm 90%)
+
+**Tính toán chi phí cho Claude Sonnet 4.5 ($3/M input):**
+- Ghi cache (5 phút): $3.75/M token (thêm 25%)
+- Đọc cache: $0.30/M token (tiết kiệm 90%)
+- Hòa vốn: ~4 lần đọc cache để bù đắp phí ghi
+
+**Theo dõi hiệu suất cache:**
+```json
+{
+  "usage": {
+    "cache_read_input_tokens": 50000,
+    "cache_creation_input_tokens": 0,
+    "input_tokens": 150,
+    "output_tokens": 500
+  }
+}
+```
+
+### OpenAI Prompt Caching
+
+Cách tiếp cận của OpenAI là hoàn toàn tự động, không cần thay đổi code.
+
+**Cách hoạt động:**
+- Caching kích hoạt cho prompt >= 1.024 token
+- Cache khớp theo prefix chính xác (system + tools + messages từ đầu)
+- Token được cache nhận giảm 50% giá input
+- Không có phí ghi hay phí bổ sung
+- Cache được giữ 5-10 phút khi không có hoạt động, tối đa 1 giờ
+- Lưu giữ 24 giờ trên dòng GPT-5
+
+**Response cho biết việc sử dụng cache:**
+```json
+{
+  "usage": {
+    "prompt_tokens": 2048,
+    "completion_tokens": 200,
+    "prompt_tokens_details": {
+      "cached_tokens": 1800
+    }
+  }
+}
+```
+
+### Google Gemini Context Caching
+
+Google cung cấp cả implicit và explicit caching.
+
+**Implicit caching** (Gemini 2.5+): Tự động, không tốn phí lưu trữ, giảm 90% cho token được cache.
+
+**Explicit caching:** Nhà phát triển tạo cache được đặt tên với TTL xác định. Chi phí lưu trữ áp dụng ($1.00 trên mỗi triệu token mỗi giờ). Tốt nhất cho context rất lớn (video, tài liệu) được tái sử dụng qua nhiều request.
+
+```python
+cache = client.caches.create(
+    model="gemini-2.5-pro",
+    contents=[large_document],
+    ttl="3600s"
+)
+response = client.models.generate_content(
+    model="gemini-2.5-pro",
+    contents=["Summarize this document"],
+    cached_content=cache.name
+)
+```
+
+### Bảng So Sánh Các Provider
+
+| Tính năng | Anthropic | OpenAI | Google Gemini |
+|---------|-----------|--------|---------------|
+| Loại caching | Explicit + Automatic | Chỉ Automatic | Explicit + Implicit |
+| Token tối thiểu | 2.048-4.096 | 1.024 | Thay đổi tùy model |
+| Phí ghi | 1.25x (5 phút) / 2x (1 giờ) | Không có | Input tiêu chuẩn |
+| Giảm giá đọc | 90% | 50% | 75-90% |
+| TTL | 5 phút hoặc 1 giờ | 5-60 phút (tự động) | Tùy chỉnh (explicit) |
+| Breakpoint tối đa | 4 | Không áp dụng | Không áp dụng |
+| Chi phí lưu trữ | Không có | Không có | $1/M token/giờ (explicit) |
+| Kiểm soát của nhà phát triển | Cao | Không có | Cao (explicit) |
+
+<CompareTable
+  items={["Anthropic", "OpenAI", "Google Gemini"]}
+  dimensions={["Kiểm soát caching", "Giảm giá đọc", "Phí ghi", "Token tối thiểu có thể cache", "Tùy chọn TTL", "Tốt nhất cho"]}
+  data={[
+    ["Explicit breakpoints (tối đa 4)", "Hoàn toàn tự động", "Implicit (tự động) + Explicit (thủ công)"],
+    ["Giảm 90% giá input", "Giảm 50% giá input", "Giảm 75-90% (implicit/explicit)"],
+    ["1.25x (5 phút) hoặc 2x (1 giờ)", "Không — không phí thêm", "Không có (implicit) / lưu trữ $1/M/giờ (explicit)"],
+    ["2.048–4.096 token", "1.024 token", "Thay đổi tùy model"],
+    ["5 phút hoặc 1 giờ (nhà phát triển chọn)", "5–60 phút (tự quản lý)", "TTL tùy chỉnh (explicit cache)"],
+    ["Document Q&A, agentic workflows cần kiểm soát chi tiết", "App chat lượng cao với zero code changes", "Nội dung multimodal lớn (video, tài liệu) tái sử dụng nhiều lần"]
+  ]}
+/>
+
+## Practical Applications
+
+### Pattern 1: System Prompt Tĩnh + Query Động
+
+Pattern phổ biến nhất. Đặt system prompt lớn, ổn định ở đầu và user query biến đổi ở cuối.
+
+```python
+# System prompt với ví dụ và hướng dẫn: ~5.000 token
+# User query: ~100 token
+# Với caching: chỉ 100 token được xử lý với chi phí đầy đủ mỗi request
+```
+
+**Tiết kiệm chi phí ở quy mô (Anthropic Sonnet 4.5, 1.000 request/ngày):**
+- Không có caching: 5.100 token * 1.000 * $3/M = $15.30/ngày
+- Có caching: ($3.75 * 5 + $0.30 * 995 * 5 + $3 * 100) / 1000 = ~$1.81/ngày
+- Tiết kiệm: ~88%
+
+### Pattern 2: Document Q&A (Tái Sử Dụng Context Lớn)
+
+Cache một tài liệu lớn và đặt nhiều câu hỏi về nó.
+
+```python
+# Cache một hợp đồng 100 trang (50K token) với TTL 1 giờ
+# Đặt 20 câu hỏi trong 45 phút
+# Mỗi câu hỏi: đọc cache (50K token ở 0.1x) + query (100 token ở 1x)
+```
+
+### Pattern 3: Multi-Turn Conversation Caching
+
+Automatic caching của Anthropic rất lý tưởng ở đây. Mỗi lượt xây dựng trên prefix đã cache.
+
+```
+Lượt 1: [System + User1] -> được ghi vào cache
+Lượt 2: [System + User1 + Asst1 + User2] -> System+User1 đọc từ cache, phần còn lại được ghi
+Lượt 3: [System + ... + User3] -> tất cả đến User2 đọc từ cache
+```
+
+### Pattern 4: Agentic Workflows
+
+Agent thực hiện nhiều LLM call tuần tự với định nghĩa tool và system prompt tương tự. Cache các tool và system prompt qua các bước agent giúp tiết kiệm đáng kể.
+
+```python
+# Định nghĩa tool: ~3.000 token (được cache)
+# System prompt: ~2.000 token (được cache)
+# Lịch sử hội thoại: đang tăng (được cache một phần)
+# Kết quả tool mới: ~500 token (không được cache)
+```
+
+Sử dụng TTL 1 giờ cho agentic workflows vì các bước có thể mất nhiều phút.
+
+<Quiz question="Bạn đang xây dựng một agentic pipeline thực hiện 30 LLM call tuần tự trong 40 phút. Mỗi call chia sẻ prefix định nghĩa tool 3.000 token và system prompt 2.000 token. Chiến lược caching nào hiệu quả nhất?">
+  <Option>Sử dụng OpenAI automatic caching với session ngắn để được giảm 50% mỗi call</Option>
+  <Option>Sử dụng Anthropic explicit caching với TTL 5 phút để giảm thiểu phí ghi</Option>
+  <Option correct>Sử dụng Anthropic explicit caching với TTL 1 giờ cho cả định nghĩa tool và system prompt, đặt ở đầu mỗi request</Option>
+  <Option>Bỏ qua caching hoàn toàn — lịch sử hội thoại đang tăng sẽ làm mất hiệu lực prefix mỗi lượt dù sao</Option>
+</Quiz>
+
+### Pattern 5: Batch Processing
+
+Xử lý nhiều tài liệu qua cùng một pipeline. Cấu trúc prompt để prefix hướng dẫn giống hệt nhau.
+
+```python
+# SAI: Hướng dẫn khác nhau mỗi tài liệu
+# ĐÚNG: Prefix hướng dẫn giống nhau + tài liệu là suffix biến đổi
+for doc in documents:
+    response = client.messages.create(
+        system=[{
+            "type": "text",
+            "text": EXTRACTION_INSTRUCTIONS,  # Giống hệt, được cache
+            "cache_control": {"type": "ephemeral"}
+        }],
+        messages=[{"role": "user", "content": doc}]  # Biến đổi
+    )
+```
+
+## Context Window Optimization Strategies
+
+### Strategy 1: Nén Prompt
+
+Giảm số lượng token trong khi vẫn giữ nội dung ngữ nghĩa.
+
+- **Loại bỏ từ đệm:** "Please kindly ensure that you" -> "Ensure"
+- **Sử dụng định dạng có cấu trúc:** Hướng dẫn JSON/YAML thay vì văn xuôi
+- **Rút gọn ví dụ:** Dùng 2-3 ví dụ đa dạng thay vì 10 ví dụ tương tự
+- **Tham chiếu theo tên:** Thay vì đính kèm toàn bộ tài liệu tool, tham chiếu tên tool với mô tả ngắn
+
+### Strategy 2: Chunking Chiến Lược Cho RAG
+
+Chọn chiến lược chunking dựa trên use case của bạn:
+
+- **Fixed-size (điểm bắt đầu mặc định):** 512-1024 token với 10-20% overlap. Đơn giản, hoạt động cho hầu hết trường hợp.
+- **Semantic chunking:** Chia tại ranh giới đoạn văn/phần. Bảo toàn ý nghĩa tốt hơn.
+- **Hierarchical chunking:** Lưu tóm tắt ở cấp cha, chi tiết ở cấp con. Cho phép tra cứu chi tiết dần.
+
+**Điểm mấu chốt:** 5 chunk cực kỳ liên quan tốt hơn 50 chunk tương đối liên quan, dù cả hai đều vừa vào context.
+
+<CompareTable
+  items={["Fixed-size chunking", "Semantic chunking", "Hierarchical chunking"]}
+  dimensions={["Chiến lược chia", "Xử lý overlap", "Use case tốt nhất", "Độ chính xác retrieval", "Độ phức tạp triển khai"]}
+  data={[
+    ["Mỗi N token (ví dụ: 512-1024)", "Ranh giới đoạn văn hoặc phần", "Node tóm tắt cha + chi tiết con"],
+    ["10-20% overlap token giữa các chunk", "Ranh giới tự nhiên — cần ít overlap", "Không ở cấp lá; tóm tắt hấp thụ overlap"],
+    ["RAG tổng quát, prototyping nhanh", "Tài liệu có cấu trúc (sổ tay, bài viết, báo cáo)", "Corpus lớn cần chi tiết dần (tài liệu pháp lý, kỹ thuật)"],
+    ["Trung bình — có thể chia giữa câu", "Cao — bảo toàn đơn vị ngữ nghĩa", "Rất cao — retrieval hai giai đoạn tìm chi tiết liên quan nhất"],
+    ["Thấp — logic chia tất định", "Trung bình — cần phát hiện ranh giới", "Cao — cần lập index hai cấp và liên kết"]
+  ]}
+/>
+
+### Strategy 3: Quản Lý Bộ Nhớ Hội Thoại
+
+Cho ứng dụng multi-turn:
+
+- **Sliding window:** Giữ N lượt cuối, loại bỏ các lượt cũ hơn
+- **Summarization:** Định kỳ tóm tắt các lượt cũ hơn thành lịch sử nén
+- **Hybrid:** Giữ các lượt gần đây nguyên văn + ngữ cảnh cũ đã tóm tắt
+- **Selective retention:** Giữ lượt chứa quyết định/sự kiện quan trọng, tóm tắt phần còn lại
+
+### Strategy 4: Map-Reduce Cho Tài Liệu Dài
+
+Khi một tài liệu vượt quá context window hoặc khi xử lý toàn bộ tài liệu quá tốn kém:
+
+```
+1. Chia tài liệu thành các chunk vừa vào context
+2. Xử lý từng chunk độc lập (bước map)
+3. Kết hợp kết quả các chunk và tổng hợp (bước reduce)
+```
+
+### Strategy 5: Tối Ưu Hóa Vị Trí
+
+LLM cho thấy khả năng nhớ mạnh hơn với nội dung ở đầu và cuối context (hiệu ứng "lost in the middle").
+
+- Đặt hướng dẫn quan trọng ở đầu (system prompt)
+- Đặt user query ở cuối
+- Đặt tài liệu tham khảo ở giữa
+- Ưu tiên context retrieved quan trọng nhất ở đầu
+
+### Strategy 6: Định Dạng Tiết Kiệm Token
+
+- Dùng Markdown thay vì XML dài dòng cho cấu trúc
+- Ưu tiên bảng thay vì mẫu văn xuôi lặp lại
+- Dùng danh sách đánh số cho ví dụ (ít token hơn câu đầy đủ)
+- Xóa khoảng trắng thừa và comment không cần thiết khỏi ví dụ code
+
+## Key Trade-offs
+
+### Đánh Đổi Của Prompt Caching
+
+| Ưu điểm | Nhược điểm |
+|-----------|-------------|
+| Giảm 50-90% chi phí cho token được cache | Phí ghi làm tăng chi phí request đầu tiên |
+| Giảm độ trễ lên đến 85% | Cache miss chậm hơn một chút (overhead) |
+| Không cần thay đổi code (OpenAI) | Yêu cầu prefix khớp chính xác (dễ bị ảnh hưởng) |
+| Kiểm soát chi tiết (Anthropic) | Tối đa 4 breakpoints giới hạn tính linh hoạt |
+| Hỗ trợ multi-turn tự động | Hết hạn TTL yêu cầu làm ấm lại cache |
+
+### Đánh Đổi Của Context Window
+
+| Nhiều context hơn | Ít context hơn |
+|-------------|-------------|
+| Nhớ lại thông tin liên quan tốt hơn | Chi phí và độ trễ thấp hơn |
+| Ít vòng đi lại hơn | Ít bị suy giảm "lost in the middle" hơn |
+| Suy luận đầy đủ hơn | Dễ tối ưu hóa và cache hơn |
+| Chi phí cao hơn mỗi request | Có thể bỏ sót thông tin liên quan |
+
+### Khi Nào Dùng Chiến Lược Nào
+
+- **Prompt caching:** API lượng cao với system prompt ổn định, document Q&A, multi-turn chat, agentic workflows
+- **RAG thay vì full context:** Khi tài liệu quá lớn, khi chỉ một phần liên quan, khi cần trích dẫn
+- **Full context window:** Khi mô hình cần hiểu toàn diện (tóm tắt, dịch thuật), khi tài liệu đủ nhỏ
+- **Map-reduce:** Khi xử lý vượt quá giới hạn context, khi kết quả từng phần có thể kết hợp có ý nghĩa
+
+## Further Reading
+
+- [Anthropic Prompt Caching Documentation](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) -- Tài liệu API đầy đủ với ví dụ và giá cả
+- [OpenAI Prompt Caching Guide](https://developers.openai.com/api/docs/guides/prompt-caching) -- Caching tự động và các thực hành tốt nhất
+- [Google Gemini Context Caching](https://ai.google.dev/gemini-api/docs/caching) -- Explicit và implicit caching cho Gemini
+- [Sebastian Raschka: Coding the KV Cache from Scratch](https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms) -- Hướng dẫn kỹ thuật sâu về nội bộ KV cache
+- [HuggingFace: KV Caching Explained](https://huggingface.co/blog/not-lain/kv-caching) -- Hướng dẫn trực quan về cơ chế KV cache
+- [Pinecone: Chunking Strategies for LLM Applications](https://www.pinecone.io/learn/chunking-strategies/) -- Hướng dẫn thực tế về chunking tài liệu
+- [Prompt Caching Cost Analysis Across Providers](https://artificialanalysis.ai/models/caching) -- So sánh benchmark về kinh tế caching
+
+## Cheatsheet
+
+**Cơ bản KV Cache:**
+- Lưu tensor Key/Value từ các lớp attention qua các vị trí token
+- Giảm attention mỗi token từ O(n^2) xuống O(n)
+- Bộ nhớ: `2 * layers * heads * head_dim * seq_len * dtype_bytes`
+
+**Anthropic Caching:**
+- Thêm `cache_control: {"type": "ephemeral"}` vào các content block
+- Token tối thiểu: 2.048 (Sonnet 4.6) hoặc 4.096 (Opus/Sonnet 4.5)
+- Chi phí ghi: 1.25x (TTL 5 phút) hoặc 2x (TTL 1 giờ)
+- Chi phí đọc: 0.1x (tiết kiệm 90%)
+- Tối đa 4 breakpoints mỗi request
+- Hòa vốn: ~4 lần đọc mỗi lần ghi
+
+**OpenAI Caching:**
+- Hoàn toàn tự động, không cần thay đổi code
+- Token tối thiểu: 1.024
+- Token được cache: giảm 50%
+- TTL: 5-60 phút tự quản lý
+- Hoạt động trên GPT-4o trở lên
+
+**Google Gemini Caching:**
+- Implicit (tự động, Gemini 2.5+): giảm 90%, không tốn phí lưu trữ
+- Explicit (thủ công): TTL tùy chỉnh, $1/M token/giờ lưu trữ
+
+**Cấu Trúc Prompt Để Tối Đa Hóa Caching:**
+```
+[Nội dung ổn định -- được cache]
+  1. Định nghĩa tool
+  2. System prompt
+  3. Ví dụ/hướng dẫn tĩnh
+  4. Tài liệu tham khảo lớn
+[Nội dung biến đổi -- không được cache]
+  5. User query / lượt mới nhất
+```
+
+**Tối Ưu Context - Thắng Lợi Nhanh:**
+- Đặt nội dung tĩnh trước, nội dung biến đổi sau
+- Dùng 5 chunk tuyệt vời thay vì 50 chunk bình thường trong RAG
+- Nén hướng dẫn: định dạng có cấu trúc tốt hơn văn xuôi
+- Áp dụng nhận thức "lost in the middle": thông tin quan trọng ở đầu/cuối
+- Theo dõi `cached_tokens` trong API response để xác nhận cache hit
+- Tính hòa vốn: `write_premium / (base_price - read_price)` = số lần đọc tối thiểu cần thiết
+
+**Công Thức Chi Phí:**
+```
+cost = (cache_write_tokens * write_rate) 
+     + (cache_read_tokens * read_rate) 
+     + (uncached_tokens * base_rate) 
+     + (output_tokens * output_rate)
+```

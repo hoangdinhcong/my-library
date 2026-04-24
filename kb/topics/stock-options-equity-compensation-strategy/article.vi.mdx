@@ -1,0 +1,424 @@
+---
+title: "Chiến Lược Stock Options & Equity Compensation"
+domain: "personal-finance"
+tags: [stock-options, equity-compensation, iso, nso, rsu, espp, 83b-election, amt, vesting, startup-equity]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://carta.com/learn/equity/stock-options/taxes/"
+  - "https://darrowwealthmanagement.com/blog/how-are-stock-options-taxed/"
+  - "https://secfi.com/learn/83b-election"
+  - "https://carta.com/learn/equity/stock-options/taxes/83b-election/"
+  - "https://summitry.com/blog/how-to-calculate-amt-on-your-isos/"
+  - "https://darrowwealthmanagement.com/blog/tax-isos-amt-credits/"
+  - "https://secfi.com/learn/409a-valuation-stock-options-startup"
+  - "https://darrowwealthmanagement.com/blog/should-you-sell-stock-options-after-the-ipo-lockup-period/"
+  - "https://www.schwab.com/learn/story/espp-taxes"
+connections:
+  - "index-fund-investing-portfolio-strategy"
+  - "personal-budgeting-cash-flow"
+  - "financial-independence-wealth-building"
+  - "negotiation-salary-strategy"
+status: "draft"
+---
+
+## Tổng Quan
+
+Equity compensation (đãi ngộ bằng cổ phần) là cơ chế tạo ra tài sản lớn nhất dành cho nhân viên công nghệ, nhưng hầu hết mọi người bỏ lại hàng chục hoặc hàng trăm nghìn đô trên bàn vì lập kế hoạch thuế kém, exercise quá sớm, hoặc không hiểu rõ loại grant mình đang nắm giữ. Dù bạn đang nắm ISOs tại một startup giai đoạn đầu, RSUs tại công ty đã lên sàn, hay đang đàm phán một offer có cả cash lẫn equity, các quyết định về thời điểm exercise, holding period, và diversification sẽ quyết định trực tiếp kết quả sau thuế của bạn.
+
+Ghi chú này bao quát bốn loại equity compensation chính (ISOs, NSOs, RSUs, ESPPs), cơ chế thuế chi phối từng loại (AMT, ordinary income, capital gains), và các framework chiến lược để tối đa hóa giá trị ở mọi giai đoạn công ty — từ pre-seed startup cho đến IPO và xa hơn nữa. Trọng tâm là các framework quyết định kèm số liệu cụ thể, không phải lý thuyết trừu tượng.
+
+Hiểu equity compensation không phải là tùy chọn nếu bạn làm việc trong ngành công nghệ. Một sai lầm duy nhất — exercise ISOs vào tháng 12 thay vì tháng 1, bỏ lỡ deadline nộp 83(b) một ngày, hoặc giữ cổ phiếu tập trung qua ngày hết hạn lockup — có thể tiêu tốn hơn cả một năm lương trong tiền thuế không cần thiết hoặc giá trị bị mất.
+
+<WhyPrompt
+  question="Tại sao cùng một grant cổ phiếu lại dẫn đến kết quả thuế hoàn toàn khác nhau tùy theo thời điểm và cách bạn exercise?"
+  answer="Cách tính thuế phụ thuộc vào loại grant (ISO vs NSO vs RSU), hành động của bạn (thời điểm exercise, thời gian nắm giữ), và thời điểm so với các election của IRS như 83(b). ISOs hoãn thuế thu nhập thông thường nhưng khiến bạn chịu AMT; NSOs kích hoạt ordinary income ngay khi exercise; RSUs kích hoạt income tại thời điểm vesting. Cùng 10.000 cổ phần có thể tạo ra hóa đơn thuế $30K hoặc $180K tùy thuần vào những lựa chọn này."
+/>
+
+## Các Khái Niệm Cốt Lõi
+
+### Bốn Loại Equity Compensation
+
+<CompareTable
+  items={["ISO", "NSO", "RSU", "ESPP"]}
+  dimensions={["Đối tượng nhận", "Thuế khi exercise/vest", "Rủi ro AMT", "Có thể underwater", "Giai đoạn phù hợp"]}
+  data={[
+    ["Chỉ nhân viên chính thức", "Không (chỉ AMT)", "Có", "Có", "Startup giai đoạn đầu"],
+    ["Bất kỳ ai", "Ordinary income trên spread", "Không", "Có", "Mọi giai đoạn"],
+    ["Bất kỳ ai", "Ordinary income trên toàn bộ FMV", "Không", "Không", "Công ty đã lên sàn"],
+    ["Chỉ nhân viên chính thức", "Tùy theo loại disposition", "Không", "Không", "Công ty đã lên sàn"]
+  ]}
+/>
+
+**Incentive Stock Options (ISOs)**
+- Chỉ dành cho nhân viên W-2 (không áp dụng cho contractor hay advisor)
+- Strike price được đặt theo định giá 409A fair market value (FMV) tại thời điểm cấp grant
+- Không có thuế thu nhập thông thường khi exercise — nhưng spread sẽ kích hoạt AMT
+- Nếu giữ 2+ năm kể từ ngày grant VÀ 1+ năm kể từ ngày exercise: toàn bộ lãi được tính theo long-term capital gains (15-20%)
+- Giới hạn hàng năm: chỉ $100K ISOs đầu tiên vest trong một năm dương lịch (tính theo FMV tại ngày grant) được hưởng ưu đãi ISO; phần vượt quá chuyển sang NSO
+- Phù hợp nhất: nhân viên giai đoạn đầu khi spread tại thời điểm exercise còn nhỏ
+
+**Non-Qualified Stock Options (NSOs)**
+- Dành cho bất kỳ ai (nhân viên, contractor, advisor, thành viên hội đồng quản trị)
+- Strike price được đặt theo 409A FMV tại ngày grant
+- Khi exercise: spread (FMV - strike) bị tính là ordinary income (lên đến 37% federal + thuế tiểu bang)
+- Công ty khấu trừ thuế khi exercise (federal, tiểu bang, FICA tới wage base)
+- Sau khi exercise, lãi tiếp theo được tính là capital gains (short-term nếu giữ &lt;1 năm, long-term nếu giữ 1+ năm)
+- Không có rủi ro AMT
+- Phù hợp nhất: người có thu nhập cao đã ở khung thuế cao nhất, hoặc khi rủi ro AMT từ ISOs quá lớn
+
+**Restricted Stock Units (RSUs)**
+- Không cần mua — cổ phần được giao tự động khi vest
+- Bị tính là ordinary income khi vest dựa trên toàn bộ FMV
+- Công ty khấu trừ thuế (thường là "sell-to-cover" — bán một phần cổ phần để đóng thuế)
+- Sau khi vest, lãi tiếp theo được tính là capital gains
+- Không cần quyết định exercise, không có rủi ro hết hạn, không có AMT
+- Giá trị không bao giờ về 0 (khác với options có thể trở nên underwater)
+- Phù hợp nhất: công ty đã lên sàn, nhân viên ngại rủi ro, đãi ngộ có thể dự đoán
+
+**Employee Stock Purchase Plans (ESPPs)**
+- Mua cổ phiếu công ty với chiết khấu lên đến 15% qua khấu trừ lương
+- Thường có điều khoản "lookback": giá mua là giá thấp hơn giữa đầu kỳ hoặc cuối kỳ, trừ đi chiết khấu
+- Tối đa $25K cổ phiếu mỗi năm (tính theo FMV tại ngày mở offering)
+- Qualifying disposition (giữ 2+ năm từ offering, 1+ năm từ ngày mua): ordinary income giới hạn ở mức thấp hơn giữa lãi thực tế hoặc chiết khấu tại offering; phần còn lại là LTCG
+- Disqualifying disposition: ordinary income = FMV tại ngày mua trừ giá mua (toàn bộ chiết khấu được hưởng)
+- Gần như luôn đáng để max — chiết khấu 15% đã là lợi nhuận đảm bảo
+
+<Quiz question="Bạn gia nhập một late-stage startup với tư cách contractor (không phải nhân viên W-2). Loại equity nào bạn KHÔNG thể nhận?">
+  <Option>NSOs</Option>
+  <Option correct>ISOs</Option>
+  <Option>RSUs</Option>
+  <Option>Phantom equity</Option>
+</Quiz>
+
+### Định Giá 409A
+
+Định giá 409A là một thẩm định độc lập về FMV cổ phiếu phổ thông của công ty tư nhân, bắt buộc theo IRC Section 409A để đặt strike price hợp lệ. Các điểm chính:
+
+- **409A vs. định giá nhà đầu tư**: 409A định giá cổ phiếu phổ thông; nhà đầu tư định giá cổ phiếu ưu đãi (preferred). Cổ phiếu phổ thông thường được giao dịch ở mức chiết khấu 60-80% so với preferred ở các công ty giai đoạn đầu do liquidation preference và thiếu quyền kiểm soát
+- **Khi nào cần cập nhật**: Phải cập nhật ít nhất mỗi năm, hoặc sau bất kỳ sự kiện vật chất nào (vòng gọi vốn, thay đổi doanh thu đáng kể, hoạt động M&A)
+- **Tại sao quan trọng với bạn**: 409A thấp đồng nghĩa strike price thấp, nghĩa là ít tiền mặt để exercise hơn và ít rủi ro AMT hơn. Gia nhập ngay sau khi 409A được cập nhật (trước khi vòng gọi vốn mới đẩy nó lên) có thể tiết kiệm hàng chục nghìn đô
+- **Safe harbor**: Các công ty sử dụng thẩm định viên độc lập được chứng nhận được hưởng bảo vệ "safe harbor" — IRS phải chứng minh định giá là không hợp lý thay vì công ty phải chứng minh ngược lại
+
+### Lịch Trình Vesting
+
+**4 năm tiêu chuẩn với 1 năm cliff**: 25% vest tại tháng thứ 12, sau đó vest hàng tháng/hàng quý. Phổ biến nhất tại các startup.
+
+**Graded vesting (đều nhau)**: Các phần bằng nhau vest mỗi kỳ (ví dụ: 25% mỗi năm). Phổ biến tại Google, Meta.
+
+**Back-loaded vesting**: Lịch 5/15/40/40 của Amazon — chỉ 20% vest trong năm 1-2, 80% vest trong năm 3-4. Được thiết kế để giữ chân nhân viên. Tạo ra hiệu ứng "golden handcuffs" rất lớn.
+
+**Cliff-only vesting**: 100% vest tại một ngày duy nhất. Hiếm gặp với nhân viên, phổ biến với advisor.
+
+**Điều khoản acceleration**: "Single trigger" (accelerate khi bị mua lại) hoặc "double trigger" (accelerate khi bị mua lại + bị sa thải). Double trigger là tiêu chuẩn; single trigger là lợi thế trong đàm phán.
+
+## Cách Hoạt Động
+
+### Cây Quyết Định Exercise ISO
+
+```
+Tôi có nên exercise ISOs ngay bây giờ không?
+
+1. Công ty đã lên sàn chưa?
+   CÓ → Xem xét exercise + bán ngay (không có AMT) hoặc exercise + giữ để lấy LTCG
+   CHƯA → Tiếp tục bước 2
+
+2. Spread hiện tại (FMV - strike) là bao nhiêu?
+   NHỎ (< $20K) → Exercise ngay, rủi ro AMT thấp
+   LỚN (> $50K) → Tính toán AMT cẩn thận, tiếp tục bước 3
+
+3. Công ty có cho phép early exercise không?
+   CÓ → Early exercise + 83(b) election (xem bên dưới)
+   KHÔNG → Tiếp tục bước 4
+
+4. Rủi ro AMT của bạn là gì?
+   Tính: AMTI = Thu nhập chịu thuế thông thường + ISO spread
+   AMT exemption (2026): $90,100 độc thân / $140,200 MFJ
+   Nếu AMTI - exemption thấp → exercise thêm
+   Nếu hóa đơn AMT vượt dự trữ tiền mặt → exercise ít cổ phần hơn
+
+5. Bạn dự kiến có thanh khoản khi nào?
+   < 1 năm → Exercise ngay để bắt đầu đếm capital gains clock
+   > 3 năm → Xem xét chờ (time value of money, rủi ro)
+   Không rõ → Phân bổ exercises qua nhiều năm thuế
+```
+
+<Diagram
+  title="Luồng Quyết Định Exercise ISO"
+  steps={[
+    "Công ty đã lên sàn? CÓ → exercise + bán (không AMT) hoặc giữ để lấy LTCG",
+    "CHƯA: Spread (FMV - strike) là bao nhiêu? Nhỏ (&lt;$20K) → rủi ro AMT thấp, exercise ngay",
+    "Lớn (&gt;$50K): Công ty có cho phép early exercise? CÓ → early exercise + 83(b)",
+    "KHÔNG: Tính rủi ro AMT — AMTI = thu nhập thông thường + spread. So sánh với exemption",
+    "Nếu AMT chấp nhận được → exercise năm nay. Nếu AMT quá lớn → chia nhỏ qua nhiều năm thuế",
+    "Dự kiến thanh khoản khi nào? &lt;1 năm → exercise ngay để bắt đầu LTCG clock. Không rõ → phân bổ exercises"
+  ]}
+/>
+
+### 83(b) Election: Đóng Băng Cơ Sở Thuế
+
+83(b) election áp dụng khi bạn nhận cổ phiếu chịu điều kiện vesting (early-exercised options hoặc restricted stock awards). Bằng cách nộp đơn này, bạn chọn bị đánh thuế trên giá trị hiện tại tại thời điểm grant/exercise thay vì tại mỗi đợt vesting.
+
+**Khi nào nên nộp 83(b):**
+- Bạn early-exercise ISOs hoặc NSOs tại một startup
+- Spread tại thời điểm exercise bằng 0 hoặc rất nhỏ (strike = FMV)
+- Bạn tin công ty sẽ tăng giá trị đáng kể
+
+**Tính toán quan trọng:**
+```
+Tình huống: 10.000 cổ phần, strike $0.10, FMV hiện tại $0.10 (nhân viên ngày đầu)
+
+KHÔNG nộp 83(b) — bị đánh thuế tại mỗi đợt vesting:
+  Cliff năm 1 (2.500 cổ phần): FMV lúc này $2.00
+  Ordinary income: 2.500 x ($2.00 - $0.10) = $4.750
+  Thuế ở mức 37%: $1.757
+
+  Vest năm 2 (2.500 cổ phần): FMV lúc này $5.00
+  Ordinary income: 2.500 x ($5.00 - $0.10) = $12.250
+  Thuế ở mức 37%: $4.532
+
+  Tổng thuế qua năm 2: $6.289 (và cổ phần vẫn chưa bán được)
+
+CÓ nộp 83(b) trong vòng 30 ngày:
+  Thuế khi exercise: 10.000 x ($0.10 - $0.10) = $0
+  Toàn bộ lãi sau này được tính là LTCG (15-20%) khi bán
+  Nếu bán ở $5.00: 10.000 x $4.90 = $49.000 x 20% = $9.800
+
+  KHÔNG nộp 83(b) tổng thuế khi bán ở $5.00: ~$18.500+ ordinary income
+  CÓ nộp 83(b) tổng thuế khi bán ở $5.00: $9.800 LTCG
+  Tiết kiệm: ~$8.700+
+```
+
+**Quy tắc quan trọng:**
+- Phải nộp cho IRS trong vòng 30 ngày kể từ ngày exercise/grant. KHÔNG CÓ NGOẠI LỆ. KHÔNG GIA HẠN.
+- Gửi qua certified mail; giữ bằng chứng gửi bưu điện
+- Nếu công ty thất bại và cổ phiếu mất giá trị, bạn không thể thu hồi thuế đã nộp
+- Với ISOs: 83(b) không thay đổi cách tính AMT khi exercise, nhưng nó bắt đầu đếm holding period cho capital gains ngay lập tức
+
+### Tìm Hiểu Sâu Về AMT
+
+Alternative Minimum Tax (AMT) tạo ra một hệ thống thuế song song. Với ISOs, spread tại thời điểm exercise được cộng vào thu nhập AMT của bạn dù nó không phải là thu nhập thông thường.
+
+**Thông số AMT năm 2026:**
+- Exemption: $90.100 (độc thân) / $140.200 (MFJ — khai thuế chung vợ chồng)
+- Phaseout của exemption: bắt đầu tại $609.350 (độc thân) / $1.218.700 (MFJ)
+- Thuế suất: 26% trên $244.500 đầu tiên của AMTI trên exemption; 28% cho phần vượt
+
+**Ví dụ tính toán AMT:**
+```
+Thu nhập chịu thuế thông thường:    $200.000
+ISO spread (10K cổ phần x $20):    $200.000
+AMTI:                                $400.000
+AMT exemption (độc thân):           - $90.100
+AMTI chịu thuế:                      $309.900
+
+AMT trên $244.500 đầu:   $244.500 x 26% = $63.570
+AMT trên $65.400 còn lại: $65.400 x 28% = $18.312
+Tentative minimum tax:                      $81.882
+
+Thuế thông thường trên $200.000:            ~$42.000
+
+AMT phải nộp thêm: $81.882 - $42.000 = $39.882 THUẾ BỔ SUNG
+```
+
+**Cơ chế thu hồi AMT credit:**
+- AMT nộp trên ISO exercises tạo ra một AMT credit
+- Credit này được chuyển tiếp vô thời hạn
+- Trong các năm tương lai khi thuế thông thường > tentative minimum tax, bạn thu hồi được credit
+- Thời gian thu hồi điển hình: 3-7 năm tùy quỹ đạo thu nhập
+- Quan trọng: nếu bạn thực hiện qualifying disposition (giữ đủ lâu), việc thu hồi AMT credit một phần bù đắp gánh nặng thuế tổng thể
+
+**Chiến lược quản lý AMT:**
+1. **Phân bổ exercises qua nhiều năm**: Exercise $50K-$100K spread mỗi năm thay vì toàn bộ một lúc
+2. **Exercise đầu năm**: Nếu cổ phiếu giảm, bạn có thể thực hiện "disqualifying disposition" trong cùng năm để loại bỏ sự kiện AMT
+3. **Kết hợp với năm có nhiều deductions**: Dồn deductions (từ thiện, thuế tiểu bang trong giới hạn SALT) vào năm exercise
+4. **Tính "AMT crossover point"**: Lượng ISO spread bạn có thể exercise trước khi kích hoạt AMT — đây là tiền miễn phí
+
+<Quiz question="Bạn exercise ISOs vào tháng 12 và cổ phiếu giảm 60% vào tháng 1. Tình huống AMT của bạn như thế nào?">
+  <Option>Bạn chỉ nợ AMT trên giá trị hiện tại (thấp hơn) của cổ phiếu</Option>
+  <Option>Bạn có thể hủy exercise và không nợ AMT</Option>
+  <Option correct>Bạn nợ AMT trên spread tại thời điểm exercise, bất kể giá cổ phiếu hiện tại</Option>
+  <Option>IRS tự động điều chỉnh AMT cho các khoản lỗ thị trường trong năm sau</Option>
+</Quiz>
+
+<WhyPrompt
+  question="Tại sao việc thu hồi AMT credit lại mất 3-7 năm ngay cả sau khi thực hiện qualifying ISO disposition?"
+  answer="AMT credit chỉ bù đắp thuế thông thường trong các năm mà thuế thông thường vượt quá tentative minimum tax của bạn. Nếu thu nhập của bạn vẫn ở mức cao, tentative minimum tax cũng cao, làm thu hẹp khoảng chênh lệch. Phải mất nhiều năm để dần thu hồi credit — thường chỉ vài nghìn đô mỗi năm — trước khi toàn bộ AMT đã nộp được thu hồi."
+/>
+
+### Tối Ưu ESPP
+
+**Phép toán của chiết khấu 15% với lookback:**
+```
+Giá cổ phiếu ngày mở offering: $100
+Giá cổ phiếu ngày mua:         $130
+
+Giá mua = min($100, $130) x 0.85 = $85
+Lãi tức thì trên giấy: $130 - $85 = $45 (lợi nhuận 52.9%!)
+
+Ngay cả khi cổ phiếu GIẢM xuống $90:
+Giá mua = min($100, $90) x 0.85 = $76.50
+Lãi: $90 - $76.50 = $13.50 (lợi nhuận 17.6%)
+```
+
+**Chiến lược**: Luôn max đóng góp ESPP. Ngay cả với việc bán ngay lập tức (disqualifying disposition), chiết khấu 15% là lợi nhuận đảm bảo ~17.6% trên kỳ nắm giữ 6 tháng — tính theo năm, đó là 35%+. Không có khoản đầu tư nào khác mang lại tỷ lệ rủi ro/lợi nhuận như vậy.
+
+## Ứng Dụng Thực Tế
+
+### Theo Giai Đoạn Công Ty
+
+**Startup Giai Đoạn Đầu (Pre-Series A)**
+- Nhiều khả năng nhận ISOs với strike price rất thấp (409A có thể là $0.01-$0.50)
+- Nếu có thể early exercise: exercise ngay + nộp 83(b)
+- Chi phí rất nhỏ (10.000 cổ phần x $0.10 = $1.000)
+- Rủi ro AMT không đáng kể
+- Bắt đầu đếm cả hai holding period cho capital gains
+- Rủi ro: công ty có thể thất bại, mất phần chi phí exercise
+
+**Giai Đoạn Tăng Trưởng (Series B-D)**
+- Định giá 409A tăng theo mỗi vòng gọi vốn ($2-$20+)
+- Spread khi exercise có thể khá lớn
+- Tính toán rủi ro AMT trước khi exercise
+- Xem xét exercise theo từng đợt qua các năm thuế
+- Hỏi về cơ hội trên thị trường thứ cấp (Forge, EquityZen, Nasdaq Private Market)
+- Đàm phán điều khoản double-trigger acceleration
+
+**Giai Đoạn Cuối / Pre-IPO**
+- 409A có thể là $20-$100+ mỗi cổ phần
+- Chi phí exercise và rủi ro AMT có thể rất cao
+- Xem xét non-recourse loan (ESO Fund, Quid) để tài trợ cho exercise
+- Bắt đầu đếm holding period LTCG: exercise ít nhất 1 năm trước IPO dự kiến
+- Đánh giá kỹ các tender offer — thường được định giá thấp hơn giá IPO kỳ vọng nhưng mang lại sự chắc chắn
+
+**Công Ty Đã Lên Sàn**
+- RSUs là phương tiện chính — thuế khi vest là không thể tránh
+- Exercise bất kỳ options còn lại trước khi hết hạn (thường 10 năm, hoặc 90 ngày sau khi rời công ty)
+- Max đóng góp ESPP
+- Áp dụng diversification có hệ thống (bán RSUs khi vest, tái đầu tư vào index fund)
+- Sử dụng 10b5-1 trading plan để bán tự động, tuân thủ compliance
+
+### Quản Lý Rủi Ro Tập Trung Cổ Phiếu
+
+**Vấn đề single-stock**: Nếu hơn 10% tài sản ròng của bạn nằm trong cổ phiếu của một công ty, bạn đang chịu rủi ro tập trung nguy hiểm.
+
+**Framework diversification:**
+1. **Bán ngay khi RSUs vest**: Xem thu nhập từ RSU như tiền lương tiền mặt; bán và đầu tư vào index fund đa dạng hóa
+2. **10b5-1 plans**: Kế hoạch bán được lên lịch trước, hoạt động ngay cả trong blackout period
+3. **Collar strategies**: Mua put options bảo vệ + bán covered calls để khóa một mức giá (chi phí thường 2-5% vị thế)
+4. **Exchange funds**: Gộp cổ phiếu tập trung với các chủ sở hữu khác để đa dạng hóa mà không phải bán chịu thuế (yêu cầu vị thế $1M+, lockup 7 năm)
+5. **Từ thiện**: Tặng cổ phiếu đã tăng giá cho donor-advised fund — khấu trừ FMV, tránh hoàn toàn capital gains
+6. **Mục tiêu giảm dần**: Nhắm đến việc giảm tỷ trọng single-stock xuống &lt;5% tài sản ròng trong vòng 2-3 năm
+
+### Chiến Lược IPO Lockup
+
+**Mốc thời gian:**
+- Ngày IPO: cổ phiếu trở thành "public" nhưng bạn chưa bán được (lockup 180 ngày thông thường)
+- Ngày 91-180: Một số công ty có early lockup release cho nhân viên
+- Ngày 180+: Lockup hết hạn hoàn toàn — dự kiến giá cổ phiếu giảm 5-15% khi insiders bán ra
+
+**Chiến lược:**
+- KHÔNG lên kế hoạch bán tất cả vào ngày 181
+- Dùng thời gian lockup để lập kế hoạch: tính tax lot, mô hình các kịch bản, đặt mục tiêu giá
+- Bán theo từng đợt: 25% khi lockup hết, 25% sau 30 ngày, 25% sau 90 ngày, giữ 25% (điều chỉnh tùy mức độ tin tưởng)
+- Dành 35-45% doanh thu để đóng thuế (federal + tiểu bang)
+- Nếu là ISOs: đảm bảo bạn đã giữ 1+ năm kể từ khi exercise để được ưu đãi LTCG
+
+### Đàm Phán Equity Trong Offer
+
+**Câu hỏi cần hỏi:**
+1. Tổng số cổ phần đang lưu hành là bao nhiêu (fully diluted)?
+2. Định giá 409A hiện tại mỗi cổ phần là bao nhiêu?
+3. Giá preferred mới nhất mỗi cổ phần là bao nhiêu (vòng gọi vốn gần nhất)?
+4. Lịch trình vesting như thế nào? Có điều khoản acceleration khi change of control không?
+5. Điều gì xảy ra với options của tôi nếu tôi rời công ty? (90-day exercise window là tiêu chuẩn, nhưng một số công ty cung cấp extended window 5-10 năm)
+6. Có thể early exercise không?
+7. Post-termination exercise period là bao lâu?
+
+**Framework đánh giá:**
+```
+Giá trị equity = Số cổ phần x (Giá exit kỳ vọng - Strike price) x (1 - Ước tính dilution) x (1 - Thuế suất) x Xác suất exit
+
+Ví dụ:
+  50.000 cổ phần x ($10 exit - $1 strike) x 0.7 dilution factor x 0.80 tax factor x 0.25 xác suất
+  = 50.000 x $9 x 0.7 x 0.80 x 0.25
+  = $63.000 expected value
+
+So sánh với mức chênh lệch compensation tiền mặt từ offer thay thế của bạn.
+```
+
+## Đánh Đổi Chính
+
+| Quyết Định | Lợi Ích | Rủi Ro |
+|------------|---------|--------|
+| Early exercise + 83(b) | LTCG cho toàn bộ lãi tăng, AMT tối thiểu | Tiền mặt có nguy cơ mất nếu công ty thất bại, thiếu thanh khoản |
+| Exercise ISOs và giữ | Thuế suất LTCG (15-20% so với 37%) | Áp lực tiền mặt AMT, rủi ro tập trung, cổ phiếu có thể giảm |
+| Exercise + bán cùng năm | Không có AMT, thanh khoản ngay | Bị tính là ordinary income (không có lợi ích ISO) |
+| Giữ RSUs sau khi vest | Lãi tiếp theo có thể tăng | Đã bị đánh thuế khi vest; giữ thêm = đặt cược gấp đôi |
+| Max ESPP | Lợi nhuận đảm bảo 15%+ | Giảm dòng tiền, tăng rủi ro single-stock |
+| Đàm phán thêm equity thay vì cash | Upside cao hơn nếu công ty thành công | Compensation đảm bảo thấp hơn, trì hoãn thanh khoản |
+
+### Những Sai Lầm Đắt Giá Phổ Biến
+
+1. **Bỏ lỡ deadline 83(b)** — 30 ngày, không có ngoại lệ. Chi phí: tiềm năng $50K-$500K+ tiền thuế thêm
+2. **Exercise ISOs vào tháng 12** — Nếu cổ phiếu giảm vào tháng 1, bạn nợ AMT trên phantom gains mà không thể thực hiện disqualifying disposition cùng năm. Thay vào đó hãy exercise đầu năm.
+3. **Không exercise trước khi rời công ty** — Hầu hết công ty cho 90 ngày sau khi nghỉ. Bỏ lỡ là options hết hạn vô giá trị.
+4. **Bỏ qua AMT** — Exercise $500K ISO spread mà không tính AMT trước. Hóa đơn thuế bất ngờ $100K+.
+5. **Giữ cổ phiếu tập trung sau IPO** — Sự gắn kết cảm xúc với cổ phiếu "của mình". Thị trường không quan tâm đến cảm xúc của bạn.
+6. **Không max ESPP** — Bỏ tiền miễn phí trên bàn. Ngay cả bán ngay cũng là lợi nhuận 15%+.
+7. **Cho rằng preferred price = giá trị cổ phần của bạn** — Cổ phiếu preferred có liquidation preference. Trong một down-round hoặc exit vừa phải, cổ đông phổ thông có thể không nhận được gì.
+8. **Không lên kế hoạch cho chi phí exercise** — ISO exercises cần tiền mặt. Xây dựng "exercise fund" từ tiền lương.
+
+## Đọc Thêm
+
+- [Carta: Thuế Stock Options](https://carta.com/learn/equity/stock-options/taxes/) — Tổng quan toàn diện về xử lý thuế ISO/NSO
+- [Secfi: Hướng Dẫn 83(b) Election](https://secfi.com/learn/83b-election) — Đi sâu về early exercise và 83(b) election
+- [Darrow Wealth: ISO AMT Credits](https://darrowwealthmanagement.com/blog/tax-isos-amt-credits/) — Cách AMT credit hoạt động và chiến lược thu hồi
+- [Summitry: Cách Tính AMT trên ISOs](https://summitry.com/blog/how-to-calculate-amt-on-your-isos/) — Hướng dẫn tính AMT từng bước
+- [Schwab: Thuế ESPP](https://www.schwab.com/learn/story/espp-taxes) — ESPP qualifying vs disqualifying dispositions
+- [Darrow Wealth: Chiến Lược IPO Lockup](https://darrowwealthmanagement.com/blog/should-you-sell-stock-options-after-the-ipo-lockup-period/) — Chiến lược bán sau IPO
+- [Secfi: Định Giá 409A](https://secfi.com/learn/409a-valuation-stock-options-startup) — Hiểu 409A và tác động đến options của bạn
+- [ESO Fund: Tổng Quan AMT](https://www.esofund.com/blog/alternative-minimum-tax-amt) — Công cụ tính toán và lập kế hoạch AMT
+
+## Cheatsheet
+
+**Các Loại Equity Tóm Tắt:**
+- **ISO**: Không thuế khi exercise (nhưng có AMT); LTCG nếu giữ 2 năm từ grant + 1 năm từ exercise; chỉ cho nhân viên; giới hạn $100K/năm
+- **NSO**: Ordinary income khi exercise trên spread; mọi đối tượng; không AMT; đơn giản hơn nhưng thuế ngay cao hơn
+- **RSU**: Ordinary income khi vest trên toàn bộ FMV; không cần exercise; không bao giờ về 0; phổ biến tại công ty đã lên sàn
+- **ESPP**: Chiết khấu lên đến 15%; có lookback; $25K/năm; luôn max; bán ngay vẫn có lãi
+
+**Thuế Suất Chính (2026):**
+- Ordinary income: lên đến 37% federal (+ thuế tiểu bang)
+- LTCG: 0% / 15% / 20% (+ 3.8% NIIT trên $200K độc thân / $250K MFJ)
+- AMT: 26% / 28% với exemption $90.100 (độc thân) / $140.200 (MFJ)
+
+**Deadlines Quan Trọng:**
+- 83(b) election: 30 ngày từ ngày exercise/grant (KHÔNG CÓ NGOẠI LỆ)
+- ISO qualifying disposition: 2 năm từ grant + 1 năm từ exercise
+- ESPP qualifying disposition: 2 năm từ offering + 1 năm từ ngày mua
+- Post-termination exercise: thường 90 ngày (hỏi về extended window)
+- Option hết hạn: thường 10 năm từ ngày grant
+
+**Quy Tắc Quyết Định Nhanh:**
+- Startup giai đoạn đầu + strike thấp → early exercise + 83(b)
+- ISO spread > $50K → tính AMT trước khi exercise
+- Exercise ISOs đầu năm dương lịch (tháng 1-3)
+- RSUs tại công ty đã lên sàn → bán khi vest, đầu tư vào index fund
+- Single stock > 10% tài sản ròng → bắt đầu diversify ngay
+- Luôn max ESPP — đó là tiền miễn phí
+- Post-IPO lockup → bán theo từng đợt, không bán tất cả một lúc
+- Dành 35-45% doanh thu equity để đóng thuế
+
+**Tính Nhanh AMT:**
+```
+AMTI = Thu nhập thông thường + ISO spread
+AMT = max(0, (AMTI - Exemption) x 26/28% - Thuế thông thường)
+AMT credit = chuyển tiếp để bù đắp thuế thông thường tương lai
+```
+
+**Công Thức Nhanh Định Giá Equity:**
+```
+Expected value = Cổ phần x (Exit - Strike) x (1 - Dilution) x (1 - Thuế) x P(exit)
+Dilution điển hình: 20-40% từ khi grant đến exit
+P(exit) điển hình theo giai đoạn: Seed 10%, Series A 20%, Series B 30%, Late 50%+
+```

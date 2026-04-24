@@ -1,0 +1,372 @@
+---
+title: "RAG (Retrieval-Augmented Generation - Sinh văn bản tăng cường truy xuất)"
+domain: "ai-engineering"
+tags: [rag, retrieval, llm, embeddings, vector-search, information-retrieval, production-ai]
+created: "2026-03-20"
+updated: "2026-04-12"
+sources:
+  - "https://arxiv.org/abs/2309.15217"
+  - "https://arxiv.org/html/2506.00054v1"
+  - "https://arxiv.org/html/2601.05264v1"
+  - "https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/"
+  - "https://superlinked.com/vectorhub/articles/optimizing-rag-with-hybrid-search-reranking"
+  - "https://weaviate.io/blog/chunking-strategies-for-rag"
+  - "https://ragflow.io/blog/rag-review-2025-from-rag-to-context"
+connections:
+  - "ai-agents-agentic-workflows"
+  - "prompt-engineering-llm-optimization"
+  - "docker-containerization"
+  - "llm-fine-tuning-model-customization"
+  - "model-context-protocol-mcp"
+  - "mlops-model-deployment-pipelines"
+  - "transformer-architecture-attention-mechanisms"
+  - "vector-databases-embeddings"
+  - "llm-evaluation-testing-strategies"
+  - "event-driven-architecture-message-queues"
+  - "graphrag-knowledge-graphs-ai"
+status: "draft"
+---
+
+## Tổng quan
+
+Retrieval-Augmented Generation (RAG) là một kiến trúc pattern giúp các phản hồi của LLM dựa trên kiến thức bên ngoài bằng cách truy xuất các tài liệu liên quan tại thời điểm suy luận và đưa chúng vào ngữ cảnh sinh văn bản. Thay vì chỉ dựa vào kiến thức tham số được baked in vào các trọng số mô hình trong quá trình huấn luyện, các hệ thống RAG tự động lấy thông tin cập nhật, chuyên sâu theo từng lĩnh vực từ một knowledge base. Điều này khiến RAG trở thành pattern chiếm ưu thế để xây dựng các hệ thống AI production cần trả lời câu hỏi dựa trên dữ liệu độc quyền, hỗ trợ khách hàng chính xác, hoặc suy luận trên các tài liệu chưa tồn tại khi mô hình được huấn luyện.
+
+Insight cốt lõi rất đơn giản: LLM giỏi lý luận và tổng hợp nhưng không đáng tin cậy làm kho lưu trữ kiến thức. Bằng cách tách biệt vấn đề truy xuất kiến thức khỏi vấn đề sinh văn bản, các hệ thống RAG đạt được độ chính xác thực tế cao hơn, giảm hallucination, và cho phép cập nhật kiến thức mà không cần huấn luyện lại. Bài báo RAG gốc (Lewis et al., 2020) kết hợp một mô hình seq2seq được pre-train với một thành phần dense retrieval (DPR), nhưng RAG hiện đại đã phát triển xa hơn nhiều thành một hệ sinh thái phong phú các architecture pattern, từ naive single-step retrieval đến các hệ thống agentic multi-hop.
+
+Với một AI engineer xây dựng hệ thống production, RAG không chỉ là "embed + retrieve + prompt." Một RAG pipeline production đòi hỏi các quyết định cẩn thận về chiến lược chunking, lựa chọn embedding model, tối ưu hóa retrieval, reranking, quản lý context window, và đánh giá có hệ thống. Các nghiên cứu cho thấy các hệ thống RAG được đánh giá kém có thể hallucinate trong tới 40% phản hồi ngay cả khi thông tin chính xác đã được truy xuất -- bước generation vẫn có thể sai. Ghi chú này đề cập toàn bộ stack các quyết định bạn cần thực hiện.
+
+<WhyPrompt
+  question="Tại sao không fine-tune LLM trên dữ liệu domain của bạn thay vì xây dựng RAG pipeline?"
+  answer="Fine-tuning bakes knowledge vào weights -- tốn kém để retrain, tạo ra kiến thức lỗi thời khi dữ liệu thay đổi, và không có source attribution. RAG cho phép bạn cập nhật knowledge base trong vài phút (chỉ cần re-index), trích dẫn nguồn cho mỗi câu trả lời, và scale tới hàng triệu tài liệu mà không cần chạm vào trọng số mô hình. Fine-tuning phù hợp hơn để thay đổi hành vi hoặc phong cách output của mô hình, không phải để giữ cho nó cập nhật với các fact."
+/>
+
+## Khái niệm cốt lõi
+
+### The RAG Triad
+
+Mỗi hệ thống RAG có ba thành phần phải hoạt động cùng nhau:
+
+1. **Indexing** -- Nhập tài liệu, chunk chúng, embed chúng, lưu vào vector database
+2. **Retrieval** -- Với một user query, tìm các chunk liên quan nhất
+3. **Generation** -- Đưa các chunk đã truy xuất + query vào LLM để tạo ra phản hồi có cơ sở
+
+Chất lượng của mỗi giai đoạn cộng hưởng với nhau: nếu retrieval trả về các chunk không liên quan, LLM sẽ hallucinate hoặc tạo ra phản hồi lộn xộn. Nếu chunking phá hủy context, ngay cả retrieval hoàn hảo cũng không thể khôi phục thông tin. Với độ chính xác 95% mỗi giai đoạn trên retrieval, reranking, và generation, độ tin cậy tổng thể của hệ thống giảm xuống còn ~81%.
+
+<Diagram steps="Documents -> Chunking -> Embedding -> Vector Store -> [Query] -> Retrieval -> Reranking -> LLM -> Grounded Answer" title="RAG Pipeline: Luồng Indexing và Query" />
+
+### Các Architecture Pattern
+
+**Naive RAG** là pattern đơn giản nhất: embed query -> vector search -> kết quả top-k -> đưa vào prompt -> generate. Nó hoạt động cho prototype nhưng thất bại với các query phức tạp, corpus lớn, hoặc các ứng dụng nhạy cảm về chất lượng. Các failure mode phổ biến: retrieval không liên quan, mất context do chunking kém, tràn context window.
+
+**Advanced RAG** thêm các tối ưu hóa trước và sau retrieval:
+- Pre-retrieval: query rewriting, query decomposition, HyDE (Hypothetical Document Embeddings)
+- Retrieval: hybrid search (dense + sparse), multi-index querying
+- Post-retrieval: reranking, context compression, chunk filtering
+- Đây là pattern mà hầu hết các hệ thống production sử dụng hiện nay.
+
+**Modular RAG** coi pipeline như các module có thể compose và hoán đổi. Mỗi module (retriever, reranker, generator, router) độc lập và có thể swap. Điều này cho phép các pattern như:
+- Adaptive RAG: định tuyến các query đơn giản đến LLM trực tiếp, các query phức tạp qua full retrieval
+- Corrective RAG (CRAG): đánh giá chất lượng retrieval và kích hoạt web search fallback nếu confidence thấp
+- Self-RAG: LLM tự quyết định khi nào cần retrieve và tự đánh giá output của mình
+
+**Agentic RAG** trao quyền kiểm soát quá trình retrieval cho một LLM agent. Agent có thể:
+- Quyết định xem có cần retrieval không
+- Chọn knowledge source nào để query
+- Phân rã các câu hỏi multi-hop thành các sub-query
+- Lặp lại retrieval dựa trên kết quả trung gian
+- Đây là cách tiếp cận mạnh mẽ nhưng thêm latency và failure mode (lỗi tool selection, sai số tích lũy)
+
+<Quiz question="Với độ chính xác 95% mỗi giai đoạn, độ chính xác end-to-end gần đúng của một RAG pipeline 3 giai đoạn (retrieval → reranking → generation) là bao nhiêu?">
+  <Option>95%</Option>
+  <Option>90%</Option>
+  <Option correct>81%</Option>
+  <Option>71%</Option>
+</Quiz>
+
+## Cách thức hoạt động
+
+### Các chiến lược Chunking
+
+Chunking là quyết định bị đánh giá thấp nhất trong RAG. Có một căng thẳng cơ bản: các chunk nhỏ hơn (100-256 token) cho phép semantic matching chính xác nhưng mất context; các chunk lớn hơn (1024+ token) bảo toàn context nhưng giảm độ chính xác retrieval. Các nghiên cứu cho thấy semantic chunking được tối ưu đạt điểm faithfulness 0.79-0.82 so với 0.47-0.51 đối với naive fixed-size chunking.
+
+**Fixed-size chunking** chia văn bản thành các cửa sổ N-token có overlap. Đơn giản, nhanh, hoạt động tốt với văn bản đồng nhất. Dùng 256-512 token với overlap 10-20% làm baseline.
+
+```python
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=512,
+    chunk_overlap=64,
+    separators=["\n\n", "\n", ". ", " ", ""]
+)
+chunks = splitter.split_text(document_text)
+```
+
+**Recursive chunking** sử dụng phân cấp các separator (đoạn văn -> câu -> từ) và chia đệ quy cho đến khi các chunk vừa với kích thước mục tiêu. Cách này tôn trọng cấu trúc tài liệu tốt hơn fixed-size.
+
+**Semantic chunking** nhóm các câu theo độ tương đồng embedding. Các câu liền kề có embedding tương tự được giữ cùng nhau; sự giảm trong độ tương đồng kích hoạt việc tách. Điều này tạo ra các chunk nhất quán về mặt ngữ nghĩa, không chỉ về độ dài.
+
+```python
+from langchain_experimental.text_splitter import SemanticChunker
+from langchain_openai import OpenAIEmbeddings
+
+splitter = SemanticChunker(
+    OpenAIEmbeddings(),
+    breakpoint_threshold_type="percentile",
+    breakpoint_threshold_amount=95
+)
+chunks = splitter.create_documents([document_text])
+```
+
+**Document-aware chunking** sử dụng cấu trúc tài liệu (Markdown headers, HTML tags, code blocks, table boundaries) để tách tại các ranh giới tự nhiên. Quan trọng đối với tài liệu kỹ thuật, code, và dữ liệu có cấu trúc.
+
+**Parent-child chunking** (còn gọi là small-to-big) embed các chunk nhỏ để retrieval chính xác nhưng trả về chunk cha lớn hơn để có context. Điều này giải quyết trực tiếp sự đánh đổi giữa precision và context.
+
+```python
+# Index các chunk nhỏ (256 token) để retrieval
+# Nhưng lưu con trỏ đến chunk cha (1024 token)
+# Khi truy xuất: tìm kiếm trong chunk nhỏ, trả về chunk cha
+```
+
+**Late chunking** (kỹ thuật đang nổi lên) embed toàn bộ tài liệu trước bằng long-context embedding model, sau đó chunk các embedding. Điều này bảo toàn cross-chunk context mà chunk-then-embed truyền thống phá hủy.
+
+<WhyPrompt
+  question="Tại sao parent-child chunking giải quyết được sự đánh đổi giữa precision và context?"
+  answer="Các chunk nhỏ (256 token) khớp với query chính xác vì ít nhiễu hơn -- bạn nhận được semantic match chính xác. Nhưng một chunk 256 token thường thiếu context xung quanh cần thiết để đưa ra câu trả lời đầy đủ. Bằng cách lưu con trỏ đến chunk cha (1024 token), bạn nhận được retrieval chính xác với context đầy đủ. Embedding index không bao giờ thấy chunk lớn -- chỉ thấy chunk nhỏ -- vì vậy retrieval vẫn chính xác."
+/>
+
+### Embedding Models
+
+Lựa chọn embedding model ảnh hưởng trực tiếp đến chất lượng retrieval. Các tiêu chí lựa chọn chính:
+
+| Model | Dimensions | Max Tokens | Điểm mạnh |
+|-------|-----------|------------|-----------|
+| OpenAI text-embedding-3-large | 3072 | 8191 | Tốt cho general-purpose, hỗ trợ Matryoshka |
+| Voyage-3-large | 1024 | 32000 | Benchmark tốt nhất, long context |
+| Cohere embed-v4 | 1024 | 512 | Đa ngôn ngữ tốt, nén |
+| BGE-M3 (open source) | 1024 | 8192 | Đa ngôn ngữ, multi-granularity |
+| Nomic-embed-text (open source) | 768 | 8192 | Tỷ lệ chất lượng/chi phí tốt |
+
+Các lưu ý quan trọng:
+- **Thay đổi embedding model đòi hỏi re-embed toàn bộ corpus** -- hãy chọn kỹ lưỡng ngay từ đầu
+- Khớp embedding dimensions với ngân sách latency/chi phí của bạn (Matryoshka models cho phép truncate)
+- Kiểm thử trên dữ liệu domain CỦA BẠN, không chỉ trên MTEB benchmarks
+- Long-context embedding models (Voyage, Jina) cho phép late chunking và full-document embedding
+
+### Tối ưu hóa Retrieval
+
+**Hybrid search** kết hợp dense (vector) và sparse (BM25/keyword) retrieval. Dense search nắm bắt ý nghĩa ngữ nghĩa; sparse search bắt được các thuật ngữ chính xác, từ viết tắt, và các token hiếm mà embeddings có thể bỏ sót. Gộp kết quả sử dụng Reciprocal Rank Fusion (RRF):
+
+```python
+# Reciprocal Rank Fusion
+def rrf(results_lists, k=60):
+    scores = {}
+    for results in results_lists:
+        for rank, doc in enumerate(results):
+            scores[doc.id] = scores.get(doc.id, 0) + 1 / (k + rank + 1)
+    return sorted(scores.items(), key=lambda x: x[1], reverse=True)
+
+# Kết hợp kết quả dense và sparse
+dense_results = vector_store.similarity_search(query, k=20)
+sparse_results = bm25_index.search(query, k=20)
+merged = rrf([dense_results, sparse_results])
+```
+
+Các kỹ thuật **Query transformation** cải thiện retrieval bằng cách tái cấu trúc user query:
+
+- **HyDE (Hypothetical Document Embeddings)**: Yêu cầu LLM tạo ra một câu trả lời giả thuyết, sau đó embed CÁI ĐÓ làm search query. Điều này thu hẹp sự bất đối xứng giữa query dạng câu hỏi và nội dung dạng tài liệu.
+- **Query decomposition**: Phân rã các câu hỏi phức tạp thành sub-query, retrieve cho mỗi cái, gộp kết quả.
+- **Step-back prompting**: Tạo ra phiên bản trừu tượng hơn của query để retrieve context rộng hơn.
+- **RAG-Fusion**: Tạo nhiều biến thể query, retrieve cho mỗi cái, gộp qua RRF.
+
+```python
+# Ví dụ HyDE
+hypothetical_answer = llm.generate(
+    f"Write a short passage that would answer: {user_query}"
+)
+results = vector_store.similarity_search(hypothetical_answer, k=10)
+```
+
+**Multi-index retrieval** tìm kiếm trên nhiều vector store hoặc knowledge source (tài liệu, knowledge graph, SQL database) và gộp kết quả. Hữu ích khi knowledge base của bạn không đồng nhất.
+
+<Quiz question="HyDE (Hypothetical Document Embeddings) giải quyết vấn đề gì trong RAG retrieval?">
+  <Option>Nó nén các chunk lớn để giảm chi phí token</Option>
+  <Option correct>Nó thu hẹp sự bất đối xứng giữa query dạng câu hỏi và nội dung dạng tài liệu bằng cách tìm kiếm với embedding của câu trả lời giả thuyết</Option>
+  <Option>Nó tạo ra nhiều chunk từ một tài liệu để có độ phủ tốt hơn</Option>
+  <Option>Nó thay thế vector database bằng in-memory index nhanh hơn</Option>
+</Quiz>
+
+### Reranking
+
+Initial retrieval (bi-encoder) nhanh nhưng gần đúng. Reranking với cross-encoder chậm hơn nhưng chính xác hơn nhiều vì nó xử lý query + document cùng nhau thay vì so sánh các embedding độc lập.
+
+**Cross-encoder reranking** đưa từng cặp (query, document) qua một mô hình đưa ra điểm relevance. Chính xác hơn nhiều so với bi-encoder similarity nhưng O(n) mỗi query.
+
+```python
+from sentence_transformers import CrossEncoder
+
+reranker = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-12-v2")
+pairs = [(query, doc.text) for doc in retrieved_docs]
+scores = reranker.predict(pairs)
+reranked = sorted(zip(retrieved_docs, scores), key=lambda x: x[1], reverse=True)
+```
+
+**ColBERT** sử dụng "late interaction" -- encode query và document độc lập (như bi-encoder) nhưng tính điểm MaxSim ở cấp token. Điều này cho độ chính xác như cross-encoder với hiệu quả tốt hơn nhiều vì document encoding có thể được tính trước.
+
+**Cohere Rerank** và **Jina Reranker** là các dịch vụ reranking dựa trên API. Giải pháp drop-in cho production khi bạn không muốn tự host các reranking model.
+
+**Pattern production**: Retrieve 20-50 candidate bằng hybrid search, rerank xuống top 5-10 bằng cross-encoder, đưa những cái đó vào LLM.
+
+### Quản lý Context Window
+
+Ngay cả với retrieval và reranking tốt, bạn vẫn cần quản lý những gì đưa vào LLM context:
+
+- **Context compression**: Dùng LLM để tóm tắt hoặc trích xuất chỉ các câu liên quan từ mỗi chunk trước khi đưa vào prompt.
+- **Lost-in-the-middle**: LLM chú ý nhiều hơn đến phần đầu và cuối context. Đặt các chunk liên quan nhất lên đầu hoặc xen kẽ thông tin quan trọng.
+- **Token budgeting**: Dành token cho system prompt, few-shot examples, và generation. Đừng lấp đầy toàn bộ context window bằng các chunk đã retrieve.
+- **Metadata injection**: Bao gồm source attribution, timestamp, và confidence score để LLM có thể đánh giá thông tin phù hợp.
+
+## Ứng dụng thực tế
+
+### Template RAG Pipeline Production
+
+```python
+class ProductionRAGPipeline:
+    def __init__(self, vector_store, bm25_index, reranker, llm):
+        self.vector_store = vector_store
+        self.bm25_index = bm25_index
+        self.reranker = reranker
+        self.llm = llm
+
+    def query(self, user_query: str) -> str:
+        # 1. Query transformation
+        expanded_queries = self._expand_query(user_query)
+
+        # 2. Hybrid retrieval
+        all_candidates = []
+        for q in expanded_queries:
+            dense = self.vector_store.search(q, k=20)
+            sparse = self.bm25_index.search(q, k=20)
+            all_candidates.extend(dense + sparse)
+
+        # 3. Loại trùng lặp
+        unique = self._deduplicate(all_candidates)
+
+        # 4. Rerank
+        reranked = self.reranker.rerank(user_query, unique, top_k=5)
+
+        # 5. Lắp ráp context
+        context = self._assemble_context(reranked, max_tokens=4000)
+
+        # 6. Generate
+        return self.llm.generate(
+            system="Answer based on the provided context. "
+                   "If the context doesn't contain the answer, say so.",
+            context=context,
+            query=user_query
+        )
+```
+
+### Khi nào dùng RAG vs. Fine-tuning vs. Long Context
+
+<CompareTable
+  items={["RAG", "Fine-tuning", "Long Context", "RAG + Fine-tuning"]}
+  dimensions={["Phù hợp nhất cho", "Hạn chế chính"]}
+  data={[
+    ["Kiến thức động, source attribution, corpus lớn", "Retrieval latency, chunking phức tạp"],
+    ["Thích nghi style/behavior, định dạng nhất quán", "Kiến thức lỗi thời, không có attribution, tốn kém"],
+    ["Tập tài liệu nhỏ, phân tích single-session", "Chi phí tăng tuyến tính, không có persistent index"],
+    ["Độ chính xác tốt nhất khi cả kiến thức lẫn behavior đều quan trọng", "Phức tạp nhất để xây dựng và duy trì"]
+  ]}
+/>
+
+### Các Use Case thực tế
+
+- **Enterprise Q&A**: Tìm kiếm trong tài liệu nội bộ, wiki, Confluence, Slack. Hybrid search + reranking là thiết yếu.
+- **Hỗ trợ khách hàng**: RAG trên tài liệu sản phẩm + lịch sử ticket. Cần source attribution và confidence score.
+- **Code assistant**: RAG trên codebase + documentation. Yêu cầu code-aware chunking và code-specific embeddings.
+- **Pháp lý/tuân thủ**: RAG trên hợp đồng và quy định. Đòi hỏi faithfulness cao và khả năng kiểm toán.
+- **Tổng hợp nghiên cứu**: Multi-document RAG với citation tracking. Hưởng lợi từ agentic multi-hop retrieval.
+
+## Đánh đổi quan trọng
+
+**Ưu điểm**
+- Không cần retrain để cập nhật kiến thức -- chỉ cần re-index tài liệu
+- Cung cấp source attribution -- người dùng có thể xác minh câu trả lời
+- Hoạt động với bất kỳ LLM nào (open-source hoặc API)
+- Scale tới hàng triệu tài liệu với cơ sở hạ tầng phù hợp
+- Giảm hallucination so với thuần túy LLM generation
+
+**Nhược điểm**
+- Chất lượng retrieval là bottleneck cứng -- garbage in, garbage out
+- Latency: retrieval + reranking thêm 200ms-2s mỗi query
+- Quyết định chunking ảnh hưởng đáng kể đến chất lượng và khó làm đúng
+- Embedding model lock-in: chuyển đổi đòi hỏi full re-embedding
+- Đánh giá khó khăn và yêu cầu test set theo domain cụ thể
+
+**Khi nào KHÔNG dùng RAG**
+- Khi LLM đã biết câu trả lời đáng tin cậy (kiến thức chung)
+- Khi corpus đủ nhỏ để vừa trực tiếp trong context window
+- Khi bạn cần latency dưới 50ms (hãy xem xét caching hoặc pre-computation)
+- Khi task thiên về reasoning/style hơn là knowledge retrieval
+
+### Đánh giá RAG với RAGAS
+
+Framework RAGAS cung cấp bốn metric chính cho đánh giá không cần tham chiếu:
+
+| Metric | Đo lường gì | Trực giác công thức |
+|--------|-----------------|-------------------|
+| **Faithfulness** | Các claim trong câu trả lời có được context đã truy xuất hỗ trợ không? | supported_claims / total_claims |
+| **Answer Relevancy** | Câu trả lời có liên quan đến câu hỏi không? | Mean cosine similarity của câu hỏi vs. câu hỏi tổng hợp từ câu trả lời |
+| **Context Precision** | Các chunk liên quan có được xếp hạng cao hơn không? | Weighted precision tại mỗi vị trí rank |
+| **Context Recall** | Tất cả thông tin cần thiết có được truy xuất không? | Các câu ground truth có thể quy cho context / tổng câu ground truth |
+
+```python
+from ragas import evaluate
+from ragas.metrics import faithfulness, answer_relevancy, context_precision, context_recall
+
+result = evaluate(
+    dataset,  # HuggingFace Dataset với question, answer, contexts, ground_truth
+    metrics=[faithfulness, answer_relevancy, context_precision, context_recall]
+)
+print(result)  # {'faithfulness': 0.82, 'answer_relevancy': 0.91, ...}
+```
+
+Các phương pháp đánh giá bổ sung:
+- **LLM-as-judge**: Dùng một LLM mạnh để đánh giá chất lượng câu trả lời theo rubric tùy chỉnh
+- **Human evaluation**: Thiết yếu cho các domain có rủi ro cao; sử dụng inter-annotator agreement
+- **End-to-end testing**: Theo dõi độ chính xác câu trả lời trên golden test set theo thời gian
+- **Component-level testing**: Kiểm thử retrieval recall/precision độc lập với generation
+
+<Quiz question="Metric RAGAS nào đo lường liệu các claim trong câu trả lời được sinh ra có được hỗ trợ bởi context đã truy xuất không?">
+  <Option>Answer Relevancy</Option>
+  <Option>Context Precision</Option>
+  <Option correct>Faithfulness</Option>
+  <Option>Context Recall</Option>
+</Quiz>
+
+## Tài liệu tham khảo thêm
+
+- [RAGAS: Automated Evaluation of Retrieval Augmented Generation](https://arxiv.org/abs/2309.15217) -- Bài báo framework đánh giá nền tảng
+- [Retrieval-Augmented Generation: A Comprehensive Survey](https://arxiv.org/html/2506.00054v1) -- Khảo sát năm 2025 bao gồm tất cả các biến thể RAG architecture
+- [Engineering the RAG Stack](https://arxiv.org/html/2601.05264v1) -- Kiến trúc và trust framework cho các hệ thống RAG
+- [Optimizing RAG with Hybrid Search and Reranking](https://superlinked.com/vectorhub/articles/optimizing-rag-with-hybrid-search-reranking) -- Hướng dẫn thực tế về production retrieval
+- [Chunking Strategies for RAG](https://weaviate.io/blog/chunking-strategies-for-rag) -- Đi sâu về các phương pháp chunking
+- [Advanced RAG Techniques (Neo4j)](https://neo4j.com/blog/genai/advanced-rag-techniques/) -- Các pattern RAG tăng cường bằng graph
+- [RAGAS Documentation](https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/) -- Tài liệu tham khảo đầy đủ về metric
+
+## Cheatsheet
+
+- **RAG = Retrieve + Augment + Generate** -- grounding phản hồi LLM trong kiến thức bên ngoài
+- **Các bậc kiến trúc**: Naive (embed/search/generate) -> Advanced (+ query transform, hybrid search, reranking) -> Modular (composable components) -> Agentic (LLM kiểm soát retrieval)
+- **Kích thước chunk**: baseline 256-512 token; semantic chunking tốt hơn fixed-size về faithfulness (0.79 vs 0.47)
+- **Parent-child chunking**: Embed nhỏ (256t), trả về lớn (1024t) -- giải quyết đánh đổi giữa precision và context
+- **Hybrid search**: Dense (vector) + Sparse (BM25) gộp bằng RRF -- luôn tốt hơn từng cái riêng lẻ
+- **HyDE**: Tạo câu trả lời giả thuyết -> embed làm query -> thu hẹp bất đối xứng câu hỏi/tài liệu
+- **Reranking pipeline**: Retrieve 20-50 bằng bi-encoder -> rerank xuống top 5-10 bằng cross-encoder
+- **ColBERT**: Late interaction reranking -- độ chính xác như cross-encoder với document encoding được tính trước
+- **Lost-in-the-middle**: LLM chú ý đến đầu/cuối context; đặt các chunk tốt nhất lên đầu
+- **Embedding lock-in**: Thay đổi model = re-embed toàn bộ corpus; hãy chọn kỹ lưỡng
+- **RAGAS metrics**: Faithfulness (claim được hỗ trợ?), Answer Relevancy (đúng chủ đề?), Context Precision (ranking tốt?), Context Recall (tìm được hết thông tin?)
+- **Lỗi tích lũy**: 95% độ chính xác mỗi giai đoạn ^ 3 giai đoạn = 81% tổng thể -- kiểm thử từng thành phần độc lập
+- **Khi nào bỏ qua RAG**: LLM đã biết rồi, corpus vừa trong context, cần latency &lt;50ms

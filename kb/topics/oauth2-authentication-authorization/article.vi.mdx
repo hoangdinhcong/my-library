@@ -1,0 +1,407 @@
+---
+title: "OAuth2, Xác thực & Các Mẫu Phân quyền"
+domain: "system-design"
+tags: [oauth2, authentication, authorization, jwt, openid-connect, pkce, rbac, session-management]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://auth0.com/docs/get-started/authentication-and-authorization-flow/which-oauth-2-0-flow-should-i-use"
+  - "https://blog.doyensec.com/2025/01/30/oauth-common-vulnerabilities.html"
+  - "https://oauth.net/2/pkce/"
+  - "https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow"
+  - "https://portswigger.net/web-security/oauth"
+  - "https://workos.com/blog/oauth-common-attacks-and-how-to-prevent-them"
+  - "https://www.osohq.com/learn/rbac-vs-abac"
+  - "https://phasetwo.io/articles/jwts/jwt-security-best-practices/"
+connections:
+  - "api-design-developer-experience"
+  - "microservices-communication-patterns"
+status: "draft"
+---
+
+## Tổng quan
+
+OAuth2 là framework ủy quyền chuẩn công nghiệp (RFC 6749) cho phép các ứng dụng bên thứ ba truy cập có phạm vi vào các dịch vụ HTTP mà không cần để lộ thông tin xác thực người dùng. Đây không phải là giao thức xác thực — lớp đó được cung cấp bởi OpenID Connect (OIDC), vốn mở rộng OAuth2 bằng các identity token. Kết hợp lại, chúng tạo thành nền tảng của kiến trúc identity hiện đại trên web app, mobile app, SPA, API, và giao tiếp machine-to-machine.
+
+Đối với một senior engineer xây dựng sản phẩm SaaS, thách thức không phải là hiểu rằng OAuth2 tồn tại — mà là biết flow nào cần triển khai trong ngữ cảnh nào, cách lưu trữ và xoay vòng token an toàn, cách cấu trúc phân quyền (RBAC vs. ABAC) trong kiến trúc microservices, và cách tránh các bẫy bảo mật đã gây ra các vụ vi phạm thực tế tại các công ty như Booking.com, Salesforce và Microsoft. Việc công bố RFC 9700 vào tháng 1 năm 2025 đã đúc kết nhiều năm bài học kinh nghiệm vào các phương pháp bảo mật tốt nhất được cập nhật, và đặc tả OAuth 2.1 đang xuất hiện hợp nhất giao thức bằng cách loại bỏ các flow đã lỗi thời (implicit, ROPC) và bắt buộc PKCE cho tất cả các client.
+
+Ghi chú này bao gồm toàn bộ auth stack: các loại grant của OAuth2 và khi nào dùng từng loại, lớp identity của OpenID Connect, cấu trúc JWT và các điểm cần chú ý, quản lý vòng đời token, chiến lược session, các mẫu API key, các mô hình phân quyền (RBAC/ABAC), và các lỗ hổng bảo mật quan trọng nhất cần phòng thủ.
+
+<Quiz question="OAuth2 chủ yếu là một giao thức xác thực. Đúng hay sai?">
+  <Option>Đúng — nó xác minh danh tính người dùng qua access token</Option>
+  <Option correct>Sai — OAuth2 là một framework ủy quyền; xác thực được cung cấp bởi OpenID Connect (OIDC) xây dựng trên nó</Option>
+  <Option>Đúng — OAuth2 xử lý cả AuthN lẫn AuthZ</Option>
+  <Option>Sai — OAuth2 không xử lý cái nào; nó chỉ phát hành API key</Option>
+</Quiz>
+
+## Khái niệm Cốt lõi
+
+### Xác thực vs. Phân quyền
+
+Đây là hai mối quan tâm riêng biệt thường bị nhầm lẫn:
+
+- **Xác thực (AuthN)**: Xác minh *bạn là ai*. "Chứng minh danh tính của bạn." Được xử lý bởi OIDC, SAML, passwordless, WebAuthn.
+- **Phân quyền (AuthZ)**: Xác minh *bạn được làm gì*. "Bạn có quyền không?" Được xử lý bởi OAuth2, RBAC, ABAC, policy engine.
+
+OAuth2 là một framework ủy quyền. Nó phát hành access token đại diện cho các quyền được ủy thác, không phải danh tính. OIDC thêm lớp identity bằng cách giới thiệu ID token (một JWT chứa các claim người dùng như `sub`, `email`, `name`).
+
+### Các Vai trò trong OAuth2
+
+Bốn tác nhân trong mỗi OAuth2 flow:
+
+| Vai trò | Mô tả | Ví dụ |
+|---------|-------|-------|
+| **Resource Owner** | Người dùng sở hữu dữ liệu | Người dùng cuối |
+| **Client** | Ứng dụng yêu cầu quyền truy cập | Frontend SaaS của bạn |
+| **Authorization Server** | Phát hành token sau xác thực | Auth0, Keycloak, Okta |
+| **Resource Server** | Lưu trữ API được bảo vệ | Backend API của bạn |
+
+### Các Loại Token
+
+| Token | Mục đích | Định dạng | Thời hạn |
+|-------|---------|--------|----------|
+| **Access Token** | Ủy quyền các lời gọi API | Chuỗi opaque hoặc JWT | 15-60 phút |
+| **Refresh Token** | Lấy access token mới | Chuỗi opaque | 7-90 ngày |
+| **ID Token** (OIDC) | Truyền đạt danh tính người dùng | JWT (luôn luôn) | Gắn với session |
+| **Authorization Code** | Đổi một lần lấy token | Chuỗi opaque | 30-60 giây |
+
+## Cách Hoạt động
+
+### Các Loại Grant OAuth2: Cây Quyết định
+
+<Diagram
+  title="Lựa chọn OAuth2 Flow"
+  steps={[
+    "Có người dùng tham gia không?",
+    "KHÔNG → Client Credentials Flow (M2M): microservices, cron job, CI/CD",
+    "CÓ + web app server-side → Authorization Code Flow",
+    "CÓ + SPA hoặc mobile/native app → Authorization Code Flow + PKCE",
+    "CÓ + thiết bị bị hạn chế đầu vào (TV, CLI) → Device Authorization Flow",
+    "CÓ + backchannel (trung tâm cuộc gọi, POS) → CIBA Flow"
+  ]}
+/>
+
+### 1. Authorization Code Flow (với PKCE)
+
+Tiêu chuẩn vàng cho các ứng dụng hướng người dùng. PKCE (Proof Key for Code Exchange) hiện là bắt buộc theo OAuth 2.1.
+
+```
+┌──────┐       ┌───────────┐       ┌──────────────────┐       ┌──────────┐
+│ User │──────→│  Client   │──────→│ Auth Server       │──────→│ Resource │
+│      │       │  (App)    │       │ /authorize        │       │ Server   │
+└──────┘       └───────────┘       └──────────────────┘       └──────────┘
+
+Bước 1: Client tạo code_verifier (ngẫu nhiên 43-128 ký tự)
+        và code_challenge = BASE64URL(SHA256(code_verifier))
+
+Bước 2: Client chuyển hướng người dùng đến Auth Server:
+        GET /authorize?
+          response_type=code&
+          client_id=CLIENT_ID&
+          redirect_uri=https://app.com/callback&
+          scope=openid profile email&
+          state=RANDOM_STATE&
+          code_challenge=CHALLENGE&
+          code_challenge_method=S256
+
+Bước 3: Người dùng xác thực + đồng ý
+Bước 4: Auth Server chuyển hướng lại với authorization code:
+        GET /callback?code=AUTH_CODE&state=RANDOM_STATE
+
+Bước 5: Client đổi code lấy token (back-channel):
+        POST /token
+          grant_type=authorization_code&
+          code=AUTH_CODE&
+          redirect_uri=https://app.com/callback&
+          client_id=CLIENT_ID&
+          code_verifier=ORIGINAL_VERIFIER
+
+Bước 6: Auth Server trả về access_token, refresh_token, id_token
+```
+
+**Tại sao PKCE quan trọng**: Không có PKCE, nếu kẻ tấn công đánh chặn được authorization code (qua thao túng redirect URI, chiếm đoạt custom scheme trên mobile, hoặc sniffing mạng), họ có thể đổi nó lấy token. PKCE ràng buộc code với người yêu cầu ban đầu — kẻ tấn công không thể tạo ra `code_verifier` đúng.
+
+<WhyPrompt
+  question="Tại sao PKCE bắt buộc ngay cả khi có client secret?"
+  answer="Client secret có thể bị trích xuất từ native app và SPA (chúng không thực sự bảo mật). PKCE cung cấp bằng chứng mật mã không phụ thuộc vào một secret tĩnh — code_verifier được tạo mới cho mỗi yêu cầu và không bao giờ được truyền đi cho đến khi đổi. Ngay cả khi authorization code bị đánh cắp, kẻ tấn công không thể tạo ra code_verifier ban đầu, làm cho code trở nên vô dụng."
+/>
+
+### 2. Client Credentials Flow
+
+Dành cho giao tiếp machine-to-machine (M2M) không có người dùng tham gia.
+
+```
+POST /token
+  grant_type=client_credentials&
+  client_id=SERVICE_A_ID&
+  client_secret=SERVICE_A_SECRET&
+  scope=api:read api:write
+```
+
+Trường hợp sử dụng: lời gọi microservice-to-microservice, cron job, CI/CD pipeline, xử lý batch backend.
+
+**Điều quan trọng cần lưu ý**: Client CHÍNH LÀ resource owner. Không có ủy thác người dùng. Scope nên được giới hạn chặt chẽ theo danh tính dịch vụ.
+
+### 3. Device Authorization Flow (RFC 8628)
+
+Dành cho thiết bị có đầu vào hạn chế (smart TV, CLI, IoT):
+
+```
+Bước 1: Thiết bị yêu cầu device code
+        POST /device/code → { device_code, user_code, verification_uri }
+
+Bước 2: Thiết bị hiển thị: "Truy cập https://auth.example.com/device
+         và nhập mã: ABCD-1234"
+
+Bước 3: Người dùng truy cập URL trên điện thoại/laptop, nhập mã, xác thực
+
+Bước 4: Thiết bị poll /token cho đến khi người dùng hoàn tất xác thực
+        POST /token
+          grant_type=urn:ietf:params:oauth:grant-type:device_code&
+          device_code=DEVICE_CODE
+```
+
+**Cảnh báo bảo mật**: Tấn công giả mạo device code là một vector tấn công ngày càng phổ biến (2025). Kẻ tấn công gửi email phishing với device code do chúng tạo ra, lừa người dùng ủy quyền cho các phiên do kẻ tấn công kiểm soát. Biện pháp giảm thiểu: yêu cầu người dùng xác nhận danh tính thiết bị, sử dụng device code ngắn hạn, giới hạn tốc độ polling.
+
+### 4. OpenID Connect (OIDC)
+
+OIDC là một lớp identity mỏng trên OAuth2. Nó thêm:
+
+- **ID Token**: Một JWT chứa các claim identity (`sub`, `email`, `name`, `iss`, `aud`, `exp`, `nonce`)
+- **UserInfo endpoint**: GET /userinfo với access token để truy xuất hồ sơ đầy đủ
+- **Discovery**: `.well-known/openid-configuration` để tự động khám phá các endpoint
+- **Scope chuẩn**: `openid` (bắt buộc), `profile`, `email`, `address`, `phone`
+
+**Quy tắc quan trọng**: Luôn sử dụng claim `sub` (subject) làm định danh người dùng — không bao giờ dùng `email` hoặc các claim có thể thay đổi khác. Cuộc tấn công mutable claims cho phép chiếm tài khoản khi ứng dụng sử dụng các trường có thể thay đổi để ràng buộc identity.
+
+### Cấu trúc JWT và Các Phương pháp Tốt nhất
+
+JWT có ba phần được mã hóa base64url: `header.payload.signature`
+
+```json
+// Header
+{ "alg": "RS256", "typ": "JWT", "kid": "key-id-123" }
+
+// Payload
+{
+  "iss": "https://auth.example.com",
+  "sub": "user-123",
+  "aud": "https://api.example.com",
+  "exp": 1712764800,
+  "iat": 1712761200,
+  "scope": "read:orders write:orders",
+  "jti": "unique-token-id"
+}
+
+// Signature
+RSASHA256(base64UrlEncode(header) + "." + base64UrlEncode(payload), privateKey)
+```
+
+**Các điểm cần lưu ý về JWT (phải biết)**:
+
+<CompareTable
+  items={["alg: none", "Nhầm lẫn alg (HS256 trên RS256)", "Thiếu aud", "Thiếu iss", "Không kiểm tra exp", "Secret trong payload", "JWT làm session"]}
+  dimensions={["Vấn đề", "Biện pháp giảm thiểu"]}
+  data={[
+    ["Kẻ tấn công loại bỏ hoàn toàn chữ ký", "Từ chối thuật toán none; whitelist các thuật toán được phép"],
+    ["Kẻ tấn công ký bằng public key làm HMAC secret", "Thực thi thuật toán kỳ vọng theo loại key"],
+    ["Token của Service A được Service B chấp nhận", "Luôn xác thực aud khớp với dịch vụ của bạn"],
+    ["Token từ issuer giả mạo được chấp nhận", "Xác thực iss theo danh sách issuer tin cậy"],
+    ["Token hết hạn được chấp nhận vô thời hạn", "Luôn kiểm tra exp với dung sai clock skew (≤30s)"],
+    ["JWT được mã hóa base64, không phải mã hóa", "Không bao giờ đặt dữ liệu nhạy cảm trong JWT claims"],
+    ["Không thể thu hồi các JWT riêng lẻ", "Giữ access token ngắn hạn; sử dụng refresh token rotation"]
+  ]}
+/>
+
+**Lựa chọn thuật toán ký**:
+- **RS256** (bất đối xứng): Auth server ký bằng private key, resource server xác minh bằng public key. Tốt nhất cho hệ thống phân tán — resource server không bao giờ cần private key.
+- **HS256** (đối xứng): Shared secret duy nhất. Chỉ sử dụng khi người ký và người xác minh là cùng một hệ thống.
+- **ES256** (ECDSA): Key nhỏ hơn RSA, bảo mật tương đương. Đang được áp dụng ngày càng nhiều.
+
+## Ứng dụng Thực tế
+
+### Chiến lược Lưu trữ Token
+
+| Môi trường | Lưu trữ khuyến nghị | Tránh |
+|------------|-------------------|-------|
+| Web app server-side | Session server-side (access token không bao giờ đến trình duyệt) | — |
+| SPA | Cookie HttpOnly, Secure, SameSite=Strict (mẫu BFF) | localStorage, sessionStorage |
+| Mobile (iOS) | Keychain | UserDefaults, file thông thường |
+| Mobile (Android) | EncryptedSharedPreferences / Keystore | SharedPreferences |
+| Công cụ CLI | OS credential store (keyring) | File config văn bản thường |
+
+**Mẫu Backend-for-Frontend (BFF)** là cách tiếp cận được khuyến nghị cho SPA: SPA giao tiếp với một backend mỏng giữ token trong session server-side và proxy các lời gọi API. Trình duyệt chỉ thấy một HttpOnly session cookie — không bao giờ là access token thô.
+
+<WhyPrompt
+  question="Tại sao lưu trữ token trong localStorage tạo ra lỗ hổng XSS ngay cả khi token có thời hạn ngắn?"
+  answer="Bất kỳ JavaScript nào chạy trên trang — bao gồm script analytics bên thứ ba, quảng cáo được chèn vào, hoặc payload XSS — đều có thể đọc localStorage. Một access token 15 phút là đủ thời gian để kẻ tấn công exfiltrate nó, sử dụng nó và gây hại. Cookie HttpOnly không thể truy cập bởi JavaScript theo định nghĩa, điều này loại bỏ toàn bộ bề mặt tấn công này. Mẫu BFF đi xa hơn: trình duyệt hoàn toàn không nhận được token."
+/>
+
+### Refresh Token Rotation
+
+```
+1. Client dùng refresh_token_1 để lấy access token mới
+2. Auth server trả về access_token mới VÀ refresh_token_2
+3. Auth server vô hiệu hóa refresh_token_1
+4. Nếu refresh_token_1 được sử dụng lại → PHÁT HIỆN TÁI SỬ DỤNG
+   → Thu hồi toàn bộ token family (tất cả refresh token của grant đó)
+   → Bắt buộc xác thực lại
+```
+
+Điều này rất quan trọng để phát hiện đánh cắp token. Nếu kẻ tấn công đánh cắp refresh token và cả kẻ tấn công lẫn người dùng hợp lệ đều cố sử dụng nó, cơ chế phát hiện tái sử dụng kích hoạt phản ứng bảo mật.
+
+### Các Mẫu Quản lý Session
+
+| Mẫu | Cách hoạt động | Phù hợp nhất cho |
+|-----|-------------|----------|
+| **Stateful session** | Server lưu trữ dữ liệu session, client giữ cookie session ID | Web app truyền thống, khi cần thu hồi ngay lập tức |
+| **Stateless (JWT)** | Tất cả dữ liệu trong token, không có trạng thái server | Microservices, API gateway |
+| **Hybrid** | JWT ngắn hạn + theo dõi refresh server-side | Kết hợp tốt nhất của cả hai |
+
+**Đối với ứng dụng SaaS**, cách tiếp cận hybrid thường là tốt nhất: JWT ngắn hạn (15 phút) cho ủy quyền API (tránh tra cứu DB mỗi yêu cầu) kết hợp với refresh token được theo dõi server-side (cho phép thu hồi và rotation).
+
+### Chiến lược API Key
+
+API key không phải OAuth2, nhưng chúng cùng tồn tại trong các hệ thống thực tế:
+
+| Trường hợp Sử dụng | Cơ chế | Ghi chú |
+|----------|-----------|-------|
+| Giới hạn tốc độ Public API | API key trong header | Không phải ranh giới bảo mật — xác định người gọi để tính hạn ngạch |
+| Auth server-to-server | API key + secret | Chấp nhận cho các tích hợp đơn giản; ưu tiên OAuth2 client credentials cho các trường hợp phức tạp |
+| Quyền truy cập API theo người dùng | Personal access token (PAT) | Có phạm vi, có thể thu hồi; lưu trữ dạng hash (SHA-256) trong DB |
+
+**Nguyên tắc**: API key xác định ứng dụng đang gọi. OAuth2 token đại diện cho ủy quyền người dùng được ủy thác. Không sử dụng API key khi bạn cần quyền ở cấp độ người dùng.
+
+### RBAC vs. ABAC
+
+**Kiểm soát Truy cập Dựa trên Vai trò (RBAC)**:
+```
+User → Role → Permissions
+alice → admin → [create, read, update, delete]
+bob → viewer → [read]
+```
+
+- Đơn giản để triển khai và kiểm tra
+- Gặp khó khăn ở quy mô lớn: "role explosion" khi cần kiểm soát chi tiết
+- Hoạt động tốt khi các mẫu truy cập tĩnh và có thể dự đoán
+
+**Kiểm soát Truy cập Dựa trên Thuộc tính (ABAC)**:
+```
+IF user.department == "engineering"
+   AND resource.classification != "restricted"
+   AND environment.time BETWEEN 09:00 AND 18:00
+   AND user.clearance_level >= resource.required_clearance
+THEN allow
+```
+
+- Quyết định truy cập động, nhận biết ngữ cảnh
+- Xử lý các tình huống multi-tenant, multi-attribute phức tạp
+- Độ phức tạp triển khai và vận hành cao hơn
+- Policy engine: OPA (Open Policy Agent), Cedar (AWS), Casbin
+
+**Khuyến nghị thực tế cho SaaS**: Bắt đầu với RBAC cho quyền truy cập thô (tenant admin, member, viewer). Thêm ABAC vào trên cùng cho các quy tắc chi tiết, phụ thuộc ngữ cảnh (ví dụ: "chỉ có thể truy cập bản ghi trong khu vực của họ trong giờ làm việc"). Cách tiếp cận hybrid này là tiêu chuẩn công nghiệp.
+
+<CompareTable
+  items={["RBAC", "ABAC", "Hybrid (RBAC + ABAC)"]}
+  dimensions={["Cách hoạt động", "Điểm mạnh", "Điểm yếu", "Phù hợp nhất cho"]}
+  data={[
+    ["User → Role → Permissions", "Đơn giản, dễ kiểm tra, dễ triển khai", "Role explosion ở quy mô lớn; không xử lý được ngữ cảnh động", "Bộ quyền tĩnh, nhóm nhỏ, mẫu truy cập có thể dự đoán"],
+    ["Policy: if user.attr AND resource.attr AND env.attr THEN allow", "Động, nhận biết ngữ cảnh, chi tiết", "Phức tạp để triển khai và kiểm tra; cần policy engine", "Hệ thống multi-tenant, tuân thủ nặng, ràng buộc thời gian/khu vực"],
+    ["RBAC cơ bản + overlay ABAC cho các quy tắc ngữ cảnh", "Cơ bản đơn giản + ngoại lệ linh hoạt", "Phức tạp hơn RBAC thuần túy", "Sản phẩm SaaS với một vài vai trò nhưng quy tắc phức tạp theo resource"]
+  ]}
+/>
+
+<Quiz question="SaaS multi-tenant của bạn cần: 3 vai trò (admin/member/viewer) VÀ một quy tắc rằng member chỉ có thể chỉnh sửa bản ghi trong khu vực của họ trong giờ làm việc. Cách tiếp cận phân quyền nào phù hợp nhất?">
+  <Option>RBAC thuần túy với 6 vai trò: member-region-a-daytime, member-region-b-daytime, v.v.</Option>
+  <Option>ABAC thuần túy — thay thế tất cả vai trò bằng attribute policy</Option>
+  <Option correct>Hybrid: RBAC cho các vai trò cơ bản, ABAC policy overlay cho ràng buộc khu vực + thời gian</Option>
+  <Option>Kiểm tra if/else ở cấp ứng dụng trong mỗi dịch vụ</Option>
+</Quiz>
+
+### Phân quyền trong Microservices
+
+```
+                    ┌──────────────┐
+                    │  API Gateway │ ← Xác thực chữ ký JWT + exp
+                    │              │   Trích xuất claims
+                    └──────┬───────┘
+                           │
+              ┌────────────┼────────────┐
+              │            │            │
+        ┌─────▼──┐  ┌─────▼──┐  ┌─────▼──┐
+        │ Svc A  │  │ Svc B  │  │ Svc C  │
+        │        │  │        │  │        │
+        │ RBAC   │  │ ABAC   │  │ OPA    │
+        │ check  │  │ check  │  │ policy │
+        └────────┘  └────────┘  └────────┘
+```
+
+**Mẫu**: Gateway xử lý xác thực (xác thực JWT). Các dịch vụ riêng lẻ xử lý phân quyền (kiểm tra quyền theo quy tắc domain của riêng chúng). Điều này tách biệt các mối quan tâm và cho phép mỗi dịch vụ phát triển mô hình phân quyền của mình độc lập.
+
+**Truyền token**: Chuyển tiếp JWT xuống downstream. KHÔNG xác thực lại giữa các dịch vụ. Đối với các lời gọi service-to-service không đại diện cho người dùng, sử dụng client credentials với scope dành riêng cho dịch vụ.
+
+## Các Sự đánh đổi Chính
+
+| Quyết định | Tùy chọn A | Tùy chọn B | Hướng dẫn |
+|----------|----------|----------|----------|
+| Định dạng token | JWT (stateless) | Opaque (stateful) | JWT cho quy mô microservices; opaque khi cần thu hồi ngay lập tức |
+| Thời hạn token | Ngắn (5 phút) | Dài (1 giờ) | Ngắn hơn = bảo mật hơn, nhiều overhead refresh hơn. 15 phút là mặc định tốt. |
+| Lưu trữ session | Cookie-based | Token-based | Cookie cho web (HttpOnly, Secure); token cho API và mobile |
+| Mô hình AuthZ | RBAC | ABAC | RBAC cho đơn giản; ABAC khi cần quy tắc động/ngữ cảnh |
+| Auth server | Managed (Auth0, Okta) | Self-hosted (Keycloak) | Managed để ra thị trường nhanh; self-hosted cho chủ quyền dữ liệu/kiểm soát chi phí |
+| SPA auth | Mẫu BFF | Direct PKCE | BFF bảo mật hơn (token không bao giờ trong trình duyệt); direct PKCE đơn giản hơn |
+
+## Đọc thêm
+
+- [OAuth 2.0 Security Best Practices (RFC 9700)](https://datatracker.ietf.org/doc/html/rfc9700) — Tài liệu tham khảo bảo mật chuẩn, công bố tháng 1 năm 2025
+- [OAuth 2.1 Draft Specification](https://oauth.net/2.1/) — Đặc tả hợp nhất loại bỏ các flow đã lỗi thời
+- [Auth0: Which OAuth 2.0 Flow Should I Use?](https://auth0.com/docs/get-started/authentication-and-authorization-flow/which-oauth-2-0-flow-should-i-use) — Cây quyết định lựa chọn flow
+- [Doyensec: Common OAuth Vulnerabilities](https://blog.doyensec.com/2025/01/30/oauth-common-vulnerabilities.html) — Phân loại tấn công chi tiết
+- [PortSwigger: OAuth 2.0 Authentication Vulnerabilities](https://portswigger.net/web-security/oauth) — Lab thực hành cho từng lỗ hổng
+- [Oso: RBAC vs ABAC vs PBAC](https://www.osohq.com/learn/rbac-vs-abac-vs-pbac) — So sánh mô hình phân quyền
+- [WorkOS: OAuth Common Attacks](https://workos.com/blog/oauth-common-attacks-and-how-to-prevent-them) — Hướng dẫn phòng thủ thực tế
+
+## Cheatsheet
+
+**Tài liệu tham khảo nhanh Lựa chọn Flow**:
+- Web app server-side → Authorization Code
+- SPA → Authorization Code + PKCE (ưu tiên qua BFF)
+- Mobile/native → Authorization Code + PKCE
+- M2M / microservice → Client Credentials
+- Smart TV / CLI → Device Authorization Flow
+- Không có trình duyệt → CIBA
+
+**Danh sách kiểm tra Xác thực JWT**:
+- [ ] Xác minh chữ ký với thuật toán đúng (whitelist, không blacklist)
+- [ ] Kiểm tra `exp` (với dung sai clock skew ≤30s)
+- [ ] Xác thực `iss` theo danh sách issuer tin cậy
+- [ ] Xác thực `aud` khớp với dịch vụ của bạn
+- [ ] Kiểm tra `nbf` (not before) nếu có
+- [ ] Từ chối `alg: none`
+- [ ] Sử dụng `sub` cho identity (không bao giờ dùng claim có thể thay đổi như `email`)
+
+**Thời hạn Token Mặc định**:
+- Access token: 15 phút
+- Refresh token: 7-14 ngày (có rotation)
+- Authorization code: 30-60 giây
+- ID token: gắn với session
+
+**Các Quy tắc Bảo mật Không thể Thương lượng**:
+- PKCE trên mọi authorization code flow
+- Khớp `redirect_uri` chính xác (không có wildcard, không có đường dẫn một phần)
+- Tham số `state` trên mọi authorization request
+- Refresh token rotation với phát hiện tái sử dụng
+- HttpOnly + Secure + SameSite=Strict cho cookie
+- Lưu trữ refresh token dạng hash (SHA-256) server-side
+- Không bao giờ lưu trữ token trong localStorage
+
+**Quyết định RBAC vs ABAC**:
+- Ít vai trò, quyền tĩnh → RBAC
+- Cần điều kiện thời gian/vị trí/thuộc tính resource → ABAC
+- SaaS multi-tenant → Hybrid (RBAC cơ bản + overlay ABAC)
+
+**Phân quyền trong Microservices**:
+- Gateway: xác thực JWT, trích xuất claims
+- Service: thực thi quyền domain-specific
+- Service-to-service: client credentials, không dùng user token
+- Truyền ngữ cảnh người dùng qua JWT, không xác thực lại

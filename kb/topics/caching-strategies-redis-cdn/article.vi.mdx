@@ -1,0 +1,603 @@
+---
+title: "Chiến Lược Caching — Redis, CDN & Caching Cấp Ứng Dụng"
+domain: "system-design"
+tags: [caching, redis, cdn, cache-invalidation, write-through, cache-aside, distributed-cache, performance, ttl, cache-stampede]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://docs.aws.amazon.com/whitepapers/latest/database-caching-strategies-using-redis/caching-patterns.html"
+  - "https://redis.io/blog/guide-to-cache-optimization-strategies/"
+  - "https://codeahoy.com/2017/08/11/caching-strategies-and-how-to-choose-the-right-one/"
+  - "https://blog.cloudflare.com/instant-purge/"
+  - "https://redis.io/tutorials/operate/redis-at-scale/high-availability/"
+  - "https://distributed-computing-musings.com/2025/08/thundering-herd-problem-preventing-the-stampede/"
+connections:
+  - "api-design-developer-experience"
+  - "event-driven-architecture-message-queues"
+  - "observability-sre-practices"
+status: "draft"
+---
+
+## Tổng Quan
+
+<WhyPrompt
+  question="Trước khi đọc: nếu Redis ngừng hoạt động trong hệ thống của bạn ngay lúc này, điều gì xảy ra với người dùng?"
+  answer="Nếu ứng dụng của bạn bị crash hoặc trả về lỗi thay vì giảm dần chức năng một cách duyên dáng, thì bạn đang có vấn đề về kiến trúc caching. Sự cố cache nên trong suốt với người dùng — ứng dụng nên fallback về database với độ trễ cao hơn, không phải ném lỗi 500."
+/>
+
+Caching là tối ưu hóa hiệu năng có tác động mạnh nhất trong các hệ thống phân tán. Bằng cách lưu trữ dữ liệu được truy cập thường xuyên gần hơn với phía tiêu thụ — trong bộ nhớ, tại edge, hoặc trong tiến trình ứng dụng — bạn giảm độ trễ từ hàng trăm mili-giây xuống dưới mili-giây, cắt giảm tải cho database theo bậc độ lớn, và hấp thụ các đợt tăng lưu lượng mà nếu không sẽ làm sụp backend. Mọi hệ thống ở quy mô lớn đều dựa vào nhiều lớp caching hoạt động phối hợp với nhau.
+
+Nhưng caching cũng là nơi tồn tại một số vấn đề khó nhất trong các hệ thống phân tán. Cache invalidation — "một trong hai điều khó" trong khoa học máy tính theo lời Phil Karlton — thực sự khó vì bạn đang tạo ra một nguồn sự thật thứ hai và phải giữ cho nó nhất quán với nguồn chính. Cache stampede có thể khuếch đại sự cố thay vì hấp thụ chúng. Dữ liệu cũ có thể làm hỏng logic nghiệp vụ theo những cách tinh tế. Sự khác biệt giữa một kiến trúc caching được thiết kế tốt và một kiến trúc ngây thơ là sự khác biệt giữa một hệ thống xử lý lưu lượng gấp 10 lần một cách duyên dáng và một hệ thống sụp đổ ở gấp 2 lần.
+
+Ghi chú này bao quát toàn bộ stack caching: các mẫu cấp ứng dụng (cache-aside, read-through, write-through, write-behind), Redis như hạ tầng caching chiếm ưu thế, CDN edge caching, và các mối quan tâm xuyên suốt về invalidation, tính nhất quán, và các chế độ lỗi. Mục tiêu là xây dựng một khung quyết định — không chỉ "caching hoạt động như thế nào" mà "chiến lược caching nào tôi nên chọn cho tình huống cụ thể này."
+
+## Các Khái Niệm Cốt Lõi
+
+### Các Lớp Caching
+
+Trong một kiến trúc production điển hình, dữ liệu đi qua nhiều lớp cache:
+
+<Diagram
+  title="Stack Các Lớp Caching"
+  steps={[
+    "Browser Cache / Service Worker (~0ms, riêng tư)",
+    "CDN Edge — Cloudflare, CloudFront, Fastly (~10-50ms, địa lý)",
+    "API Gateway / Reverse Proxy — Nginx, Varnish",
+    "In-Process Cache — Guava, Caffeine, lru-cache (~1us)",
+    "Distributed Cache — Redis, Memcached (~1ms)",
+    "Database Query Cache / Buffer Pool (~10-100ms)",
+    "Storage — SSD / Disk"
+  ]}
+/>
+
+Mỗi lớp đánh đổi độ trễ, dung lượng, tính nhất quán, và chi phí theo cách khác nhau. Càng gần client, càng nhanh nhưng càng khó invalidate. Càng gần database, càng nhất quán nhưng chậm hơn.
+
+### Tỷ Lệ Cache Hit — Chỉ Số Quan Trọng
+
+Hiệu quả của cache được đo bằng tỷ lệ hit:
+
+```
+hit_ratio = cache_hits / (cache_hits + cache_misses)
+```
+
+Mục tiêu >80% cho các workload thông thường, >95% cho dữ liệu hot-path. Cache với tỷ lệ hit 50% đang lãng phí bộ nhớ — bạn đang trả tiền cho hạ tầng chỉ phục vụ một nửa số request.
+
+Các yếu tố xác định tỷ lệ hit:
+- **Kích thước working set** so với dung lượng cache (bạn có thể chứa dữ liệu nóng không?)
+- **Access pattern** — phân phối power-law cache tốt; truy cập ngẫu nhiên đồng đều thì không
+- **Điều chỉnh TTL** — quá ngắn = miss không cần thiết; quá dài = dữ liệu cũ
+- **Eviction policy** — LRU, LFU, hoặc dựa trên TTL
+
+## Cách Hoạt Động
+
+### Mẫu 1: Cache-Aside (Lazy Loading)
+
+Mẫu phổ biến và linh hoạt nhất. Ứng dụng sở hữu toàn bộ logic tương tác cache.
+
+```
+ĐỌC:
+1. App kiểm tra cache theo key
+2. HIT  → trả về giá trị được cache
+3. MISS → truy vấn database → ghi kết quả vào cache → trả về
+
+GHI:
+1. App ghi vào database
+2. App xóa (invalidate) cache key
+   (KHÔNG update — xóa, để tránh race condition)
+```
+
+```python
+def get_user(user_id):
+    # Kiểm tra cache trước
+    cached = redis.get(f"user:{user_id}")
+    if cached:
+        return deserialize(cached)
+
+    # Cache miss — lấy từ DB
+    user = db.query("SELECT * FROM users WHERE id = %s", user_id)
+    
+    # Populate cache với TTL
+    redis.setex(f"user:{user_id}", 3600, serialize(user))
+    return user
+
+def update_user(user_id, data):
+    db.execute("UPDATE users SET ... WHERE id = %s", user_id, data)
+    # XÓA, không SET — tránh race condition khi đọc cũ
+    # lẻn vào giữa DB write và cache write
+    redis.delete(f"user:{user_id}")
+```
+
+**Tại sao xóa thay vì update khi ghi?** Hãy xem xét race này:
+1. Thread A đọc từ DB (lấy giá trị cũ)
+2. Thread B ghi giá trị mới vào DB
+3. Thread B ghi giá trị mới vào cache
+4. Thread A ghi giá trị cũ vào cache (CŨ!)
+
+Xóa key tránh điều này — lần đọc tiếp theo sẽ lấy giá trị mới từ DB.
+
+**Khi nào dùng:** Workload đọc nhiều, chấp nhận đôi khi đọc dữ liệu cũ, khi bạn muốn kiểm soát hoàn toàn logic caching.
+
+**Đánh đổi:** Request đầu tiên sau miss chậm (cold start). Không phù hợp khi cần tính nhất quán ngay lập tức.
+
+<Quiz question="Trong cache-aside, sau khi ghi dữ liệu mới vào database, bạn nên làm gì với cache entry?">
+  <Option>Cập nhật cache với giá trị mới ngay lập tức</Option>
+  <Option correct>Xóa cache key</Option>
+  <Option>Đặt TTL ngắn hơn trên cache entry hiện tại</Option>
+  <Option>Không làm gì — TTL sẽ xử lý eventual consistency</Option>
+</Quiz>
+
+### Mẫu 2: Read-Through
+
+Cache tự xử lý việc tải dữ liệu khi miss. Ứng dụng chỉ nói chuyện với cache, không bao giờ trực tiếp với database để đọc.
+
+```
+ĐỌC:
+1. App hỏi cache theo key
+2. HIT  → cache trả về giá trị
+3. MISS → cache truy vấn database → lưu kết quả → trả về app
+```
+
+Điều này đơn giản hóa code ứng dụng — nguồn dữ liệu được trừu tượng hóa sau cache. Các thư viện như NCache và Hazelcast hỗ trợ điều này natively.
+
+**Khác với cache-aside:** Logic loading nằm trong lớp cache, không phải ứng dụng. Phân tách mối quan tâm gọn gàng hơn, nhưng ít linh hoạt hơn (cache phải biết cách truy vấn DB của bạn).
+
+### Mẫu 3: Write-Through
+
+Mọi lần ghi đều đi qua cache đến database một cách đồng bộ. Cache luôn nhất quán với DB.
+
+```
+GHI:
+1. App ghi vào cache
+2. Cache ghi đồng bộ vào database
+3. Cả hai thành công → xác nhận với app
+
+ĐỌC:
+1. App đọc từ cache (luôn mới do write-through)
+```
+
+**Khi nào dùng:** Khi tính nhất quán read-after-write là quan trọng (hệ thống tài chính, đếm tồn kho). Kết hợp với read-through cho kiến trúc hoàn toàn fronted bởi cache.
+
+**Đánh đổi:** Độ trễ ghi cao hơn (hai lần ghi đồng bộ). Dữ liệu ít được đọc vẫn được cache, lãng phí bộ nhớ.
+
+### Mẫu 4: Write-Behind (Write-Back)
+
+Ứng dụng ghi vào cache, cache xác nhận ngay lập tức. Cache bất đồng bộ flush vào database ở background, thường gộp nhiều lần ghi.
+
+```
+GHI:
+1. App ghi vào cache
+2. Cache xác nhận ngay lập tức (nhanh!)
+3. Cache bất đồng bộ gộp ghi vào database
+
+ĐỌC:
+1. App đọc từ cache (có lần ghi mới nhất)
+```
+
+```python
+# Write-behind khái niệm với Redis Streams
+def update_score(user_id, score):
+    # Ghi vào cache ngay lập tức
+    redis.hset(f"user:{user_id}", "score", score)
+    # Đưa vào hàng đợi ghi bất đồng bộ vào DB
+    redis.xadd("db_write_queue", {"user_id": user_id, "score": score})
+
+# Background worker drain queue và batch-write vào DB
+```
+
+**Khi nào dùng:** Workload ghi nhiều (bảng xếp hạng game, bộ đếm analytics, dữ liệu cảm biến IoT) khi bạn có thể chấp nhận mất dữ liệu tiềm năng.
+
+**Rủi ro nghiêm trọng:** Nếu Redis crash trước khi flush, những lần ghi đó bị mất. Giảm thiểu bằng Redis AOF persistence + replication, nhưng hãy hiểu window dễ bị tổn thương.
+
+### Mẫu 5: Refresh-Ahead
+
+Chủ động làm mới cache entries trước khi chúng hết hạn. Một tiến trình background giám sát các entries gần hết hạn và tải lại chúng từ database.
+
+```
+Tiến trình background:
+1. Scan các key có TTL < ngưỡng
+2. Tải lại từ database
+3. Reset TTL
+
+Kết quả: Các key phổ biến không bao giờ hết hạn → không có cache miss trên dữ liệu nóng
+```
+
+**Khi nào dùng:** Khi bạn có thể dự đoán key nào sẽ được cần (danh mục sản phẩm, cấu hình). Giảm tail latency do miss cache định kỳ.
+
+## Tìm Hiểu Sâu Redis
+
+### Tại Sao Redis Chiếm Ưu Thế Trong Caching
+
+Redis là một in-memory data structure store chạy ở ~100,000+ ops/sec trên một node. Khác với Memcached (chỉ strings), Redis cung cấp các cấu trúc dữ liệu phong phú cho phép các mẫu caching phức tạp:
+
+| Cấu Trúc Dữ Liệu | Use Case Caching | Ví Dụ |
+|----------------|------------------|---------|
+| **String** | Key-value đơn giản, bộ đếm | Dữ liệu session, cache API response |
+| **Hash** | Objects với truy cập field-level | User profiles (cập nhật một field mà không cần re-cache toàn bộ object) |
+| **List** | Bộ sưu tập có thứ tự, queue | Activity feed, các item gần đây |
+| **Set** | Membership, uniqueness | "User đã xem cái này chưa?" dedup |
+| **Sorted Set** | Dữ liệu được xếp hạng, time window | Bảng xếp hạng, rate limiting (sliding window) |
+| **HyperLogLog** | Cardinality xấp xỉ | Đếm unique visitor (~0.81% lỗi, 12KB cố định) |
+| **Stream** | Event log, message queue | Write-behind queue, event-driven invalidation |
+
+### Eviction Policies
+
+Khi Redis đạt `maxmemory`, nó phải evict key. Chọn policy phù hợp với access pattern của bạn:
+
+- **allkeys-lru** — Evict key ít được dùng gần đây nhất trong tất cả key. Policy tốt nhất cho mục đích chung.
+- **allkeys-lfu** — Evict key ít được dùng nhất. Tốt hơn khi bạn có "hot set" dữ liệu ổn định.
+- **volatile-lru** — LRU chỉ trong các key có TTL. Hữu ích khi một số key phải tồn tại lâu dài.
+- **volatile-ttl** — Evict key gần hết hạn nhất. Có thể đoán trước nhưng có thể không khớp với access pattern.
+- **noeviction** — Từ chối ghi khi đầy. Chỉ dùng khi mất dữ liệu không thể chấp nhận và bạn có alerting.
+
+Quy tắc ngón tay cái: Bắt đầu với `allkeys-lru`. Chuyển sang `allkeys-lfu` nếu bạn quan sát thấy các key được truy cập gần đây nhưng hiếm khi đang evict các key được truy cập thường xuyên.
+
+### Kiến Trúc High Availability của Redis
+
+**Sentinel Mode** — Cho HA mà không cần sharding:
+- Một master, N replica
+- Các tiến trình Sentinel giám sát sức khỏe master
+- Automatic failover: promote replica nếu master chết
+- Tốt cho dataset vừa với một node (&lt;25GB thông thường)
+
+**Cluster Mode** — Cho horizontal scaling:
+- Dữ liệu được sharded trên N master dùng 16,384 hash slot
+- Mỗi master có 1+ replica cho HA
+- Tự động resharding khi thêm/xóa node
+- Key ở các slot khác nhau không thể trong cùng một transaction (dùng hash tag `{user:123}` để co-locate)
+
+**Khung quyết định:**
+- Dataset &lt; 25GB, cần HA → Sentinel
+- Dataset > 25GB hoặc cần >100K ops/sec → Cluster
+- Multi-region → Redis Enterprise với active-active CRDT replication
+
+### Anti-Pattern của Redis
+
+- **Big key** — Một key duy nhất với blob JSON 10MB. Gây ra latency spike khi đọc/ghi, chặn eviction. Chia thành hash field hoặc nhiều key.
+- **Lệnh KEYS trong production** — Scan O(N) chặn server. Dùng SCAN thay thế.
+- **Không TTL** — Key không có expiration tăng trưởng không giới hạn. Luôn đặt TTL trừ khi key rõ ràng là permanent.
+- **Thundering herd khi khởi động** — Cold cache sau khi deploy khiến tất cả request đồng thời hit DB. Warm critical key trước.
+
+## Caching CDN
+
+### CDN Caching Hoạt Động Như Thế Nào
+
+CDN cache nội dung tại các địa điểm edge (PoP) gần người dùng theo vị trí địa lý. Origin server kiểm soát hành vi caching qua HTTP header:
+
+```
+Cache-Control: public, max-age=31536000, immutable
+```
+
+Các header quan trọng:
+- **`max-age`** — Thời gian cache trình duyệt (giây)
+- **`s-maxage`** — Thời gian cache CDN/shared (ghi đè max-age cho CDN)
+- **`stale-while-revalidate`** — Phục vụ nội dung cũ trong khi làm mới ở background
+- **`immutable`** — Nội dung không bao giờ thay đổi (asset được versioned)
+- **`no-cache`** — Luôn revalidate với origin (KHÔNG có nghĩa là "không cache")
+- **`no-store`** — Thực sự không bao giờ cache (dữ liệu nhạy cảm)
+
+### Chiến Lược CDN Caching Theo Loại Nội Dung
+
+| Loại Nội Dung | Chiến Lược | Headers |
+|--------------|----------|---------|
+| Static asset (JS, CSS, image) | Version trong tên file, cache mãi mãi | `max-age=31536000, immutable` |
+| HTML page | Cache ngắn, revalidate | `s-maxage=60, stale-while-revalidate=300` |
+| API response | Vary theo auth, TTL ngắn | `s-maxage=10, Vary: Authorization` |
+| Dữ liệu người dùng cụ thể | Không CDN cache | `private, no-store` |
+
+### CDN Invalidation
+
+**Cloudflare:**
+- Purge theo URL, prefix, hostname, hoặc Cache-Tag header
+- Instant purge (&lt;150ms propagation toàn cầu)
+- Cache-Tag mạnh nhất: tag asset tại origin, purge theo tag
+
+**CloudFront:**
+- Invalidation theo path (hỗ trợ wildcard: `/images/*`)
+- 1,000 path/tháng đầu miễn phí, sau đó $0.005/path
+- Propagation mất 5-15 phút (không tức thì)
+
+**Best practice:** Dùng versioned filename (`app.a3f8c2.js`) cho asset để không bao giờ cần invalidate — deploy version mới, version cũ hết hạn tự nhiên.
+
+## Cache Invalidation — Vấn Đề Khó
+
+<WhyPrompt
+  question="Tại sao cache invalidation được coi là một trong hai vấn đề khó nhất trong khoa học máy tính?"
+  answer="Vì bạn đang tạo một nguồn sự thật thứ hai. Cache và database phải đồng ý về trạng thái dữ liệu của bạn — nhưng chúng được cập nhật độc lập. Bất kỳ window nào giữa DB write và cache update (hoặc invalidation) tương ứng đều là khoảng cách nhất quán. Hệ thống phân tán làm điều này tệ hơn: nhiều app instance có thể có in-process cache khác nhau, và network partition có thể ngăn invalidation message đến."
+/>
+
+### Tại Sao Nó Khó
+
+Cache invalidation khó vì nó đòi hỏi giải quyết distributed consensus: nhiều hệ thống phải đồng ý khi dữ liệu thay đổi. Căng thẳng cơ bản là giữa **freshness** (phục vụ dữ liệu mới nhất) và **performance** (tránh fetch origin không cần thiết).
+
+### Các Chiến Lược Invalidation
+
+**1. TTL-Based Expiration (Time-Bound Staleness)**
+```
+redis.setex("product:123", 300, data)  # Hết hạn sau 5 phút
+```
+Cách đơn giản nhất. Bạn chấp nhận dữ liệu có thể cũ tối đa TTL giây. Hoạt động tốt khi eventual consistency chấp nhận được và dữ liệu thay đổi không thường xuyên so với TTL.
+
+**2. Event-Driven Invalidation (Change Data Capture)**
+```python
+# Sau DB write, publish invalidation event
+def update_product(product_id, data):
+    db.update(product_id, data)
+    redis.publish("cache:invalidate", f"product:{product_id}")
+
+# Tất cả app instance subscribe và xóa local cache
+def on_invalidation(channel, message):
+    local_cache.delete(message)
+    redis.delete(message)
+```
+Tính nhất quán gần real-time. Dùng với database CDC tool (Debezium) hoặc application-level event. Phức tạp hơn nhưng cần thiết cho dữ liệu phải mới.
+
+**3. Version-Based Invalidation**
+```python
+# Thay vì invalidate từng key, bump version
+version = redis.incr("product_catalog_version")
+# Key bao gồm version: "v42:product:123"
+# Key cũ hết hạn tự nhiên qua TTL, không bao giờ được truy cập lại
+```
+Thanh lịch cho bulk invalidation. Một thao tác atomic invalidate hàng nghìn key. Nhược điểm là gây ra đợt cache miss sau khi bump version.
+
+**4. Tag-Based Invalidation**
+Liên kết cache entry với tag. Invalidate tất cả entry với một tag nhất định trong một thao tác. Cloudflare Cache-Tag và nhiều thư viện cache hỗ trợ điều này natively.
+
+```
+# Tag entry khi ghi
+cache.set("product:123", data, tags=["category:electronics", "brand:apple"])
+cache.set("product:456", data, tags=["category:electronics", "brand:samsung"])
+
+# Invalidate tất cả sản phẩm điện tử cùng lúc
+cache.invalidate_tag("category:electronics")
+```
+
+### Khung Quyết Định cho Invalidation
+
+| Yêu Cầu | Chiến Lược |
+|-------------|----------|
+| Đơn giản, chấp nhận staleness | TTL-based |
+| Tính nhất quán gần real-time | Event-driven + TTL fallback ngắn |
+| Bulk invalidation sau data import | Version-based |
+| Invalidate nhóm dữ liệu liên quan | Tag-based |
+| Dữ liệu quan trọng (tài chính) | Write-through + event-driven |
+| Hầu hết hệ thống production | TTL + event-driven hybrid |
+
+## Phòng Chống Cache Stampede
+
+Khi một key phổ biến hết hạn, hàng trăm request đồng thời phát hiện cache miss và tất cả hit database — đây là vấn đề **thundering herd** hoặc **cache stampede**.
+
+### Giải Pháp 1: Distributed Locking
+
+Chỉ một request tính toán lại; các request khác chờ hoặc nhận dữ liệu cũ.
+
+```python
+def get_with_lock(key, compute_fn, ttl=300, lock_ttl=10):
+    value = redis.get(key)
+    if value:
+        return deserialize(value)
+
+    lock_key = f"lock:{key}"
+    # Thử acquire lock (atomic SET NX EX)
+    if redis.set(lock_key, "1", nx=True, ex=lock_ttl):
+        try:
+            value = compute_fn()
+            redis.setex(key, ttl, serialize(value))
+            return value
+        finally:
+            redis.delete(lock_key)
+    else:
+        # Request khác đang tính toán lại — chờ ngắn hoặc trả về cũ
+        time.sleep(0.1)
+        return deserialize(redis.get(key))  # Có thể vẫn cũ/None
+```
+
+### Giải Pháp 2: Probabilistic Early Recomputation (PER)
+
+Làm mới cache trước khi hết hạn. Khi entry tiến gần TTL, request theo xác suất kích hoạt background refresh.
+
+```python
+import random, math
+
+def get_with_per(key, compute_fn, ttl=300, beta=1.0):
+    value, stored_ttl = redis.get_with_ttl(key)
+    if value:
+        remaining_ttl = stored_ttl
+        # Thuật toán XFetch: tính toán lại theo xác suất khi TTL tiến về 0
+        if remaining_ttl - beta * math.log(random.random()) * ttl <= 0:
+            # Kích hoạt early recomputation
+            value = compute_fn()
+            redis.setex(key, ttl, serialize(value))
+        return deserialize(value)
+    
+    # True cache miss
+    value = compute_fn()
+    redis.setex(key, ttl, serialize(value))
+    return value
+```
+
+### Giải Pháp 3: Request Coalescing (Singleflight)
+
+Nhiều request đồng thời cho cùng một key được gộp thành một. Request đầu tiên tính toán; tất cả các request khác chờ kết quả của nó.
+
+```go
+// Go singleflight pattern
+var group singleflight.Group
+
+func GetUser(id string) (*User, error) {
+    result, err, _ := group.Do("user:"+id, func() (interface{}, error) {
+        // Chỉ một goroutine thực thi điều này, ngay cả khi 1000 gọi đồng thời
+        return fetchFromDB(id)
+    })
+    return result.(*User), err
+}
+```
+
+Đây là giải pháp gọn nhất cho application-level caching. Package `singleflight` của Go, `Cache.get(key, loader)` của Java Guava, và các mẫu promise dedup của Node.js đều implement điều này.
+
+## Các Đánh Đổi Quan Trọng
+
+### Nên Cache Ở Đâu — Ma Trận Quyết Định
+
+| Yếu Tố | In-Process | Redis/Memcached | CDN |
+|--------|-----------|-----------------|-----|
+| Độ trễ | ~1 us | ~1 ms (network) | ~10-50 ms (edge) |
+| Dung lượng | Giới hạn bởi heap | Terabytes (cluster) | Không giới hạn (edge network) |
+| Tính nhất quán | Chỉ single-instance | Chia sẻ giữa các instance | Phút để invalidate |
+| Chế độ lỗi | Mất khi restart | Tồn tại qua app deploy | Tồn tại khi origin lỗi |
+| Tốt nhất cho | Config nóng, computed value | Shared state, session | Static asset, public API |
+
+### Redis vs. Memcached
+
+<CompareTable
+  items={["Redis", "Memcached"]}
+  dimensions={["Cấu trúc dữ liệu", "Persistence", "Replication", "Pub/Sub", "Scripting", "Hiệu quả bộ nhớ", "Multi-threading", "Khi nào chọn"]}
+  data={[
+    ["Phong phú (string, hash, set, sorted set, stream)", "Chỉ string"],
+    ["Tùy chọn (RDB snapshot, AOF log)", "Không có"],
+    ["Built-in master-replica", "Không có (client-side sharding)"],
+    ["Có", "Không"],
+    ["Lua scripting, Redis Functions", "Không"],
+    ["Kém hiệu quả hơn (overhead mỗi key)", "Hiệu quả hơn cho KV đơn giản"],
+    ["I/O thread từ Redis 6", "Fully multi-threaded"],
+    ["Cần cấu trúc dữ liệu, persistence, pub/sub", "Pure KV cache, đơn giản tối đa"]
+  ]}
+/>
+
+### Những Lỗi Phổ Biến
+
+1. **Caching không có TTL** — Dữ liệu tăng trưởng không giới hạn, áp lực bộ nhớ gây ra cascading failure.
+2. **Thứ tự ghi cache-then-DB** — Nếu DB write thất bại, cache có dữ liệu không tồn tại trong DB. Luôn ghi DB trước.
+3. **Không xử lý cache failure một cách duyên dáng** — Redis ngừng hoạt động nên làm giảm hiệu năng, không crash app. Luôn bọc cache call trong try/catch với fallback về DB.
+4. **Over-caching** — Cache mọi thứ bất kể tần suất truy cập lãng phí bộ nhớ và thêm phức tạp. Chỉ cache những gì được đọc nhiều hơn đáng kể so với ghi.
+5. **Bỏ qua chi phí serialization** — JSON serialization của object lớn có thể phủ nhận lợi ích caching. Dùng MessagePack, Protocol Buffer, hoặc lưu trữ pre-rendered response.
+
+## Ứng Dụng Thực Tế
+
+### Session Store
+
+Redis Hash lý tưởng cho dữ liệu session — bạn có thể đọc/ghi từng field riêng lẻ mà không cần deserialize toàn bộ session:
+
+```
+HSET session:abc123 user_id 42 role "admin" last_active "2026-04-09T10:30:00"
+HGET session:abc123 role  # → "admin"
+EXPIRE session:abc123 1800  # TTL 30 phút
+```
+
+### Rate Limiting (Sliding Window)
+
+Redis Sorted Set cho phép rate limiting sliding-window chính xác:
+
+```python
+def is_rate_limited(user_id, limit=100, window=60):
+    key = f"rate:{user_id}"
+    now = time.time()
+    pipe = redis.pipeline()
+    pipe.zremrangebyscore(key, 0, now - window)  # Xóa entry cũ
+    pipe.zadd(key, {str(now): now})               # Thêm request hiện tại
+    pipe.zcard(key)                                # Đếm trong window
+    pipe.expire(key, window)                       # Auto-cleanup
+    _, _, count, _ = pipe.execute()
+    return count > limit
+```
+
+### Caching API Response
+
+Cache các API response tốn kém với key dựa trên nội dung:
+
+```python
+import hashlib
+
+def cached_api_response(endpoint, params):
+    # Cache key xác định từ request
+    key = f"api:{endpoint}:{hashlib.md5(json.dumps(params, sort_keys=True).encode()).hexdigest()}"
+    cached = redis.get(key)
+    if cached:
+        return json.loads(cached)
+    
+    response = call_upstream_api(endpoint, params)
+    redis.setex(key, 300, json.dumps(response))
+    return response
+```
+
+### Kiến Trúc Caching Đa Lớp
+
+```python
+# Lớp 1: In-process LRU (Caffeine, lru-cache) — truy cập microsecond
+# Lớp 2: Redis — truy cập millisecond, chia sẻ giữa các instance
+# Lớp 3: Database — vài chục millisecond
+
+from functools import lru_cache
+
+@lru_cache(maxsize=1000)
+def get_config(key):
+    # L2: Redis
+    value = redis.get(f"config:{key}")
+    if value:
+        return json.loads(value)
+    
+    # L3: Database
+    value = db.query("SELECT value FROM config WHERE key = %s", key)
+    redis.setex(f"config:{key}", 600, json.dumps(value))
+    return value
+```
+
+## Đọc Thêm
+
+- [AWS Database Caching Strategies Using Redis (Whitepaper)](https://docs.aws.amazon.com/whitepapers/latest/database-caching-strategies-using-redis/caching-patterns.html)
+- [Redis Official — Cache Optimization Strategies](https://redis.io/blog/guide-to-cache-optimization-strategies/)
+- [Cloudflare — Rethinking Cache Purge (Architecture Deep-Dive)](https://blog.cloudflare.com/part1-coreless-purge/)
+- [Redis HA — Sentinel, Replication, and Failover](https://redis.io/tutorials/operate/redis-at-scale/high-availability/)
+- [Caching Strategies and How to Choose the Right One](https://codeahoy.com/2017/08/11/caching-strategies-and-how-to-choose-the-right-one/)
+- [XFetch — Optimal Probabilistic Cache Stampede Prevention (Paper)](https://cseweb.ucsd.edu/~avattani/papers/cache_stampede.pdf)
+- [Cloudflare Instant Purge Architecture](https://blog.cloudflare.com/instant-purge/)
+
+## Cheatsheet
+
+**Các Mẫu Caching:**
+- **Cache-Aside** — App tự đọc/ghi cache. Linh hoạt nhất. Xóa khi ghi, không update.
+- **Read-Through** — Cache tự tải dữ liệu khi miss. Code app gọn hơn.
+- **Write-Through** — Ghi đi qua cache đến DB đồng bộ. Tính nhất quán mạnh, độ trễ ghi cao hơn.
+- **Write-Behind** — Ghi vào cache, flush bất đồng bộ vào DB. Ghi nhanh, rủi ro mất dữ liệu.
+- **Refresh-Ahead** — Background pre-refresh trước khi TTL hết hạn. Loại bỏ miss trên key nóng.
+
+**Redis Eviction Policies:**
+- `allkeys-lru` — Mục đích chung (lựa chọn mặc định)
+- `allkeys-lfu` — Hot set ổn định
+- `volatile-lru` — Chỉ evict key có TTL
+- `noeviction` — Từ chối ghi khi đầy
+
+**Cache-Control Headers (CDN):**
+- `s-maxage=N` — CDN TTL (ghi đè max-age)
+- `stale-while-revalidate=N` — Phục vụ cũ, làm mới ở background
+- `immutable` — Không bao giờ revalidate (versioned asset)
+- `no-store` — Không bao giờ cache (dữ liệu riêng tư)
+
+**Phòng Chống Stampede:**
+- Distributed lock (`SET NX EX`) — một người tính toán lại, người khác chờ
+- PER (probabilistic early recomputation) — làm mới trước khi hết hạn
+- Singleflight / request coalescing — gộp các request trùng lặp
+
+**Hướng Dẫn TTL:**
+- Config tĩnh: 10-60 phút
+- Dữ liệu người dùng: 5-15 phút
+- Session: 30 phút (sliding)
+- API response: 10-300 giây
+- Static asset trên CDN: 1 năm (versioned filename)
+
+**Redis Commands Quick Reference:**
+- `SET key value EX ttl NX` — Set nếu không tồn tại với TTL (locking)
+- `SETEX key ttl value` — Set với TTL
+- `HSET / HGET` — Thao tác hash field
+- `ZADD / ZRANGEBYSCORE` — Sorted set (rate limiting, bảng xếp hạng)
+- `SCAN cursor MATCH pattern` — Key iteration không chặn (không bao giờ dùng KEYS)
+- `PIPELINE` — Batch command, giảm round trip
+
+**Quy Tắc Vàng:**
+1. Luôn đặt TTL trên cache entry
+2. Xóa khi ghi, không update (cache-aside)
+3. Xử lý cache failure một cách duyên dáng (fallback về DB)
+4. Giám sát hit ratio — mục tiêu >80%
+5. Pre-warm cache cho đợt tăng lưu lượng có thể đoán trước
+6. Dùng cấu trúc dữ liệu Redis phù hợp, không chỉ string
+7. Version static asset thay vì invalidate CDN cache

@@ -1,0 +1,407 @@
+---
+title: "Kiến Trúc Serverless — Lambda, Edge Functions & Hơn Thế Nữa"
+domain: "devops"
+tags: [serverless, aws-lambda, cloudflare-workers, edge-functions, step-functions, cold-start, event-driven, faas]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://aws.amazon.com/blogs/compute/understanding-and-remediating-cold-starts-an-aws-lambda-perspective/"
+  - "https://prabhatgiri.com/blogs/lambdaedge-vs-cloudflare-workers-vs-vercel-edge-latency-limits-and-cost-in-2025/"
+  - "https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/event-driven-architectures.html"
+  - "https://sedai.io/blog/comparing-aws-lambda-eks-ecs-ecs-factors-in-system-design-and-cost-management"
+  - "https://aws.amazon.com/blogs/aws-cloud-financial-management/a-finops-guide-to-comparing-containers-and-serverless-functions-for-compute/"
+  - "https://www.thoughtworks.com/insights/blog/mitigating-serverless-lock-fears"
+  - "https://aws.amazon.com/step-functions/"
+connections:
+  - "docker-containerization"
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "event-driven-architecture-message-queues"
+  - "terraform-infrastructure-as-code"
+  - "observability-sre-practices"
+  - "api-design-developer-experience"
+status: "draft"
+---
+
+## Tổng Quan
+
+Kiến trúc serverless là một mô hình thực thi trên cloud trong đó nhà cung cấp tự động quản lý việc phân bổ và cấp phát server. Dù tên gọi như vậy, server vẫn tồn tại — bạn chỉ không cần cấp phát, mở rộng hay bảo trì chúng. Đơn vị triển khai của bạn là một **function** (FaaS) hoặc một **event handler**, và bạn chỉ trả tiền cho thời gian compute thực tế được tiêu thụ. AWS Lambda đã tiên phong với mô hình này vào năm 2014, và kể từ đó hệ sinh thái đã mở rộng ra các nền tảng edge computing như Cloudflare Workers và Vercel Edge Functions, đưa việc thực thi tới hơn 300 PoP toàn cầu để đạt độ trễ dưới 50ms.
+
+Với các kỹ sư đã quen với Docker và Kubernetes, serverless đại diện cho một trục đánh đổi khác: bạn từ bỏ quyền kiểm soát môi trường runtime và thời lượng thực thi để đổi lấy zero overhead vận hành và tự động mở rộng từ zero đến hàng nghìn invocation đồng thời. Câu hỏi then chốt không bao giờ là "serverless hay containers?" mà là "workload nào phù hợp với mô hình nào?" — và ngày càng nhiều câu trả lời là kiến trúc hybrid kết hợp cả hai.
+
+Hệ sinh thái serverless năm 2025-2026 đã trưởng thành đáng kể. Cold start — từng là rào cản quyết định — nay có thể quản lý được nhờ SnapStart, provisioned concurrency, và các nền tảng dựa trên V8 isolate loại bỏ hoàn toàn vấn đề này. Step Functions xử lý orchestration phức tạp. EventBridge cho phép định tuyến event tinh vi. Thách thức thực sự đã chuyển từ "serverless có xử lý được không?" sang "tổng chi phí sở hữu là bao nhiêu và làm thế nào để tránh vendor lock-in?"
+
+## Các Khái Niệm Cốt Lõi
+
+### Functions as a Service (FaaS)
+
+Đơn vị cơ bản của serverless là **function**: một đoạn code stateless, được kích hoạt bởi event, với một entry point xác định. Các đặc điểm chính:
+
+- **Event-driven invocation** — được kích hoạt bởi HTTP request, queue message, file upload, cron schedule, thay đổi database
+- **Stateless execution** — không đảm bảo tính bền vững giữa các invocation (dùng external state store)
+- **Automatic scaling** — từ zero đến hàng nghìn instance đồng thời, được platform quản lý
+- **Pay-per-use billing** — tính phí theo invocation + thời lượng (GB-seconds), không tính phí khi idle
+
+<WhyPrompt
+  question="Tại sao statelessness là yêu cầu bắt buộc của FaaS, không chỉ là khuyến nghị?"
+  answer="Các nền tảng FaaS có thể định tuyến bất kỳ invocation nào đến bất kỳ môi trường thực thi nào — kể cả ở region khác hay VM hoàn toàn mới. Nếu function lưu state trong bộ nhớ, hai request liên tiếp có thể đến các môi trường khác nhau và thấy state khác nhau. External state store (DynamoDB, Redis) tách biệt state khỏi quá trình thực thi để platform có thể mở rộng tự do và tồn tại qua việc tái tạo môi trường."
+/>
+
+<Diagram
+  title="Lambda Invocation Flow"
+  steps={[
+    "Event trigger (HTTP, SQS, S3, EventBridge)",
+    "Platform định tuyến đến execution environment có sẵn",
+    "Cold start: khởi động microVM + khởi tạo runtime (chỉ lần đầu)",
+    "Handler function thực thi với event payload",
+    "Environment bị đóng băng — tái sử dụng cho các warm start tiếp theo",
+    "Kết quả trả về cho caller"
+  ]}
+/>
+
+### So Sánh Ba Nền Tảng Serverless
+
+<CompareTable
+  items={["AWS Lambda", "Cloudflare Workers", "Vercel Edge Functions"]}
+  dimensions={["Runtime", "Cold start", "Max memory", "Max duration", "Vị trí", "P50 latency", "Chi phí (10M req/tháng)", "Hệ sinh thái"]}
+  data={[
+    ["Container-based (mọi runtime)", "V8 isolates (JS/Wasm)", "V8 isolates (JS/TS)"],
+    ["100ms–2s+ (tùy runtime)", "~0ms (không có cold start)", "&lt;50ms"],
+    ["10,240 MB", "128 MB", "128 MB"],
+    ["15 phút", "30s (gói trả phí)", "15s"],
+    ["30+ AWS region", "300+ edge PoP", "30+ edge PoP"],
+    ["50–200ms", "10–30ms toàn cầu", "20–50ms"],
+    ["~$17", "~$5", "~$20"],
+    ["200+ tích hợp dịch vụ AWS", "R2, KV, D1, Durable Objects", "Gắn liền với Next.js/SvelteKit"]
+  ]}
+/>
+
+**AWS Lambda** là lựa chọn đúng khi bạn cần tích hợp sâu với AWS, tác vụ chạy lâu, bộ nhớ lớn, hoặc ngôn ngữ ngoài JS. **Cloudflare Workers** vượt trội về latency và chi phí cho workload request-response. **Vercel Edge Functions** tối ưu khi triển khai Next.js/SvelteKit và muốn serverless zero-config.
+
+### Cold Start — Bản Chất Vật Lý
+
+Cold start xảy ra khi platform phải khởi tạo một execution environment mới:
+
+```
+Các giai đoạn cold start:
+1. Cấp phát tài nguyên compute (VM/microVM)
+2. Tải xuống và giải nén deployment package
+3. Khởi tạo runtime (JVM, Node.js, Python interpreter)
+4. Thực thi initialization code (import, kết nối, thiết lập SDK)
+5. Chạy handler function ← "warm" execution bắt đầu từ đây
+```
+
+**Benchmark năm 2025-2026 theo runtime:**
+- Rust/Go: &lt;100ms cold start
+- Node.js: 150-300ms
+- Python: 200-500ms
+- Python + SnapStart: &lt;200ms
+- Java: 1-5s (không tối ưu)
+- Java + SnapStart: 200-500ms
+- Java + GraalVM Native Image: &lt;100ms
+
+**Điểm mấu chốt**: Arm64 (Graviton) liên tục cho thấy khởi tạo cold start nhanh hơn 13-24% trên tất cả runtime, cộng với tiết kiệm chi phí ~20%.
+
+<Quiz question="Java Lambda của bạn có cold start 3s gây vi phạm SLA trên các request đầu tiên của người dùng. Team không thể thay đổi runtime. Bước đầu tiên tiết kiệm chi phí nhất là gì?">
+  <Option>Chuyển sang Cloudflare Workers để loại bỏ hoàn toàn cold start</Option>
+  <Option correct>Bật SnapStart — nó khôi phục từ snapshot đã khởi tạo sẵn và cải thiện cold start 4-10 lần với thay đổi code tối thiểu</Option>
+  <Option>Thêm Provisioned Concurrency cho tất cả function</Option>
+  <Option>Migrate sang container trên ECS Fargate nơi cold start không áp dụng</Option>
+</Quiz>
+
+### Chiến Lược Tối Ưu Cold Start
+
+**1. Provisioned Concurrency** — Làm ấm sẵn N execution environment. Loại bỏ cold start nhưng tốn ~$44/tháng mỗi instance (bộ nhớ 1GB). Chỉ dùng cho các đường dẫn quan trọng về latency.
+
+**2. SnapStart** — AWS chụp snapshot của execution environment đã khởi tạo và khôi phục từ snapshot thay vì tái khởi tạo. Hiện hỗ trợ Java, Python, và .NET. Cải thiện 4-10 lần với thay đổi code tối thiểu.
+
+**3. Giảm thiểu qua kiến trúc:**
+- Giữ deployment package nhỏ (tree-shake, lazy-load dependency)
+- Dùng runtime nhẹ (Node.js, Python, Rust thay vì Java)
+- Tránh gắn VPC trừ khi cần thiết (thêm ~1s, dù đã cải thiện với Hyperplane ENI)
+- Fan-out pattern: orchestrator nhẹ kích hoạt các worker function đã warm
+- Đặt initialization code bên ngoài handler (chạy một lần mỗi vòng đời container)
+
+**4. Dùng edge platform** — Cloudflare Workers và các nền tảng V8 isolate tương tự có zero cold start theo thiết kế (isolate dùng chung một process, không cần boot VM).
+
+### Các Mẫu Event-Driven Architecture
+
+Serverless tỏa sáng trong kiến trúc event-driven nơi các service giao tiếp bất đồng bộ:
+
+**Mẫu 1: API Backend (Đồng Bộ)**
+```
+Client → API Gateway → Lambda → DynamoDB
+                              → S3
+                              → External API
+```
+Phù hợp nhất cho: CRUD API, webhook, BFF (Backend for Frontend). Cần chú ý: cold start trên request đầu tiên, timeout 29s của API Gateway.
+
+**Mẫu 2: Xử Lý Event (Bất Đồng Bộ)**
+```
+S3 Upload → EventBridge → Lambda (transform) → DynamoDB
+                        → Lambda (thumbnail) → S3
+                        → SNS (notify)
+```
+Phù hợp nhất cho: xử lý file, notification, audit trail. Fan-out pattern cho phép producer và consumer phát triển độc lập.
+
+**Mẫu 3: Data Pipeline (Streaming)**
+```
+Kinesis/SQS → Lambda (batch processor) → Redshift/S3
+```
+Phù hợp nhất cho: clickstream analytics, IoT telemetry, xử lý log. Lambda xử lý batch record với retry và DLQ tích hợp sẵn.
+
+**Mẫu 4: Workflow Orchestration**
+```
+Step Functions state machine:
+  → Validate input
+  → Process payment (Lambda)
+  → Wait for approval (callback)
+  → Ship order (Lambda)
+  → Send notification (SNS direct)
+```
+Phù hợp nhất cho: quy trình nhiều bước, saga pattern, workflow có sự tham gia của con người. Step Functions hỗ trợ thực thi lên đến 1 năm, nhánh song song, xử lý lỗi và retry.
+
+### Tìm Hiểu Sâu AWS Step Functions
+
+Step Functions giải quyết anti-pattern "Lambda làm orchestrator" bằng cách cung cấp state machine điều phối các dịch vụ AWS:
+
+- **Standard Workflows**: lên đến 1 năm, exactly-once execution, lịch sử kiểm tra — dành cho xử lý đơn hàng, ETL pipeline
+- **Express Workflows**: lên đến 5 phút, at-least-once, thông lượng cao (100K+/giây) — dành cho streaming data, IoT
+- **Distributed Map**: xử lý hàng triệu item song song (S3 object, DynamoDB item) — thay thế code fan-out tùy chỉnh
+- **Direct integrations**: 220+ dịch vụ AWS không cần Lambda làm cầu nối (DynamoDB PutItem, SQS SendMessage, Bedrock InvokeModel)
+- **HTTPS Endpoints** (2025): gọi API bên ngoài (Stripe, Twilio) trực tiếp từ định nghĩa state machine
+
+```json
+{
+  "Type": "Task",
+  "Resource": "arn:aws:states:::dynamodb:putItem",
+  "Parameters": {
+    "TableName": "Orders",
+    "Item": {
+      "orderId": {"S.$": "$.orderId"},
+      "status": {"S": "CONFIRMED"}
+    }
+  }
+}
+```
+
+## Cách Hoạt Động
+
+### Mô Hình Thực Thi Lambda
+
+Khi AWS Lambda nhận một invocation:
+
+1. **Routing**: Dịch vụ Lambda định tuyến request đến execution environment có sẵn
+2. **Init (chỉ cold start)**: Một Firecracker microVM khởi động, runtime khởi tạo, init code của bạn chạy
+3. **Invoke**: Handler function thực thi với event payload
+4. **Freeze**: Sau khi thực thi, environment bị đóng băng (không bị hủy) và có thể tái sử dụng
+5. **Thaw (warm start)**: Invocation tiếp theo tái sử dụng environment đã đóng băng — bỏ qua bước 1-2
+
+**Mô hình concurrency**: Mỗi request đồng thời cần execution environment riêng. Nếu có 100 request đồng thời, Lambda spin up 100 environment (theo giới hạn concurrency của tài khoản, mặc định 1000).
+
+**INIT billing** (từ tháng 8/2025): AWS hiện tính phí cho giai đoạn initialization, có nghĩa là cold start có tác động chi phí trực tiếp. Java function với cold start 2s ở 1 triệu invocation/tháng thêm khoảng $400-600/tháng chi phí INIT.
+
+### Mô Hình Edge Computing (V8 Isolate)
+
+Cloudflare Workers dùng cách tiếp cận hoàn toàn khác:
+
+```
+Truyền thống (Lambda):    Một microVM mỗi function instance
+Edge (Workers):           Nhiều isolate dùng chung một process
+
+Process ─┬─ Isolate A (function của bạn)
+          ├─ Isolate B (function khác)
+          ├─ Isolate C (thêm function khác)
+          └─ ... hàng trăm isolate
+```
+
+V8 isolate cung cấp bộ nhớ cách ly mà không cần overhead của VM hay container đầy đủ. Đánh đổi:
+- **Ưu điểm**: Không có cold start, 300+ vị trí, ~10ms P50 latency
+- **Nhược điểm**: Không có native code, giới hạn ở JS/Wasm, 128MB bộ nhớ, không có filesystem access, thời gian thực thi giới hạn
+
+### Quản Lý State Trong Serverless
+
+Do function là stateless, bạn cần external state store:
+
+| Mẫu | Dịch Vụ | Use Case |
+|---------|---------|----------|
+| Key-Value | DynamoDB, Cloudflare KV | Dữ liệu session, config, cache |
+| Durable Objects | Cloudflare Durable Objects | Phối hợp, real-time state |
+| Queue | SQS, Cloudflare Queues | Phân phối công việc bất đồng bộ |
+| Event Bus | EventBridge | Định tuyến event, fan-out |
+| File Store | S3, R2 | Object lớn, artifact |
+| Cache | ElastiCache, Workers KV | Dữ liệu đọc thường xuyên |
+
+## Ứng Dụng Thực Tế
+
+### Khi Nào Serverless Là Lựa Chọn Đúng
+
+**Phù hợp mạnh:**
+- Traffic bursty hoặc khó đoán (từ 0 đến 10K request trong vài giây)
+- Xử lý event-driven (upload file, webhook, notification)
+- Tác vụ theo lịch (cron job, dọn dẹp, báo cáo)
+- API backend với tải thay đổi
+- Prototyping và MVP (không cần thiết lập hạ tầng)
+- Glue code kết nối các managed service
+
+**Phù hợp yếu:**
+- Workload throughput cao ổn định (container rẻ hơn)
+- Quy trình chạy lâu hơn 15 phút
+- Workload cần GPU (ML inference ở quy mô lớn)
+- Ứng dụng cần persistent connection (WebSocket — dù một số nền tảng nay hỗ trợ)
+- Workload cần hơn 10GB bộ nhớ
+
+### Khung Quyết Định Thực Tế
+
+Dùng đánh giá 4 chiều sau:
+
+```
+Chiều 1: Mẫu Traffic
+├── Bursty/khó đoán → Serverless (auto-scale, pay per use)
+├── Ổn định/dự đoán được → Container (reserved capacity rẻ hơn)
+└── Hỗn hợp          → Hybrid (serverless cho spike, container cho baseline)
+
+Chiều 2: Profile Thực Thi
+├── <1 giây, stateless → Serverless hoặc Edge
+├── 1-15 phút          → Lambda thận trọng
+├── >15 phút           → Container hoặc Step Functions
+└── Cần GPU            → Container
+
+Chiều 3: Yêu Cầu Latency
+├── <50ms P99 toàn cầu  → Edge Functions (Cloudflare Workers)
+├── <200ms P99 regional → Lambda với provisioned concurrency
+└── Best-effort          → Lambda thông thường
+
+Chiều 4: Team & Vận Hành
+├── Team nhỏ, không có SRE → Serverless (ít gánh nặng vận hành)
+├── Platform team trưởng thành → Tùy (dựa trên workload)
+└── Nặng về compliance       → Đánh giá kỹ kiểm soát của vendor
+```
+
+### Ví Dụ Kiến Trúc Hybrid
+
+Một hệ thống production điển hình kết hợp serverless và container:
+
+```
+                    ┌─── CloudFront + Lambda@Edge (auth, routing)
+                    │
+Internet ──── ALB ──┼─── ECS Fargate (core API, traffic ổn định)
+                    │
+                    └─── API Gateway + Lambda (webhook, tác vụ async)
+                              │
+                              ├── EventBridge → Lambda (xử lý event)
+                              ├── SQS → Lambda (background job)
+                              └── Step Functions (workflow đơn hàng)
+```
+
+Core API chạy trên ECS Fargate với reserved capacity để tiết kiệm chi phí. Workload bursty (webhook, xử lý event) dùng Lambda. Auth và routing xảy ra tại edge.
+
+## Đánh Đổi Chính
+
+<WhyPrompt
+  question="Khi nào nên chọn container thay vì serverless dù traffic bursty?"
+  answer="Ba tình huống ghi đè yếu tố traffic bursty: (1) GPU workload — Lambda không có hỗ trợ GPU; (2) thời gian thực thi >15 phút — giới hạn cứng của Lambda buộc phải dùng container hoặc phân rã qua Step Functions; (3) yêu cầu persistent connection như WebSocket server hay long-polling — function ephemeral không thể giữ kết nối giữa các invocation. Luôn đánh giá execution profile và yêu cầu tài nguyên trước khi xét mẫu traffic."
+/>
+
+### Mô Hình Chi Phí: Serverless vs Container
+
+**Công thức chi phí Lambda:**
+```
+Chi phí tháng = (invocation × $0.20/1M) + (GB-seconds × $0.0000166667)
+              + Chi phí INIT (cold start) + Provisioned Concurrency (nếu dùng)
+```
+
+**Điểm hòa vốn chi phí**: Lambda rẻ hơn khi utilization dưới ~20-30%. Trên mức đó, container (đặc biệt với reserved instance hoặc Savings Plan) thắng về chi phí compute thô.
+
+**Ví dụ so sánh ở 100M request/tháng, thời lượng trung bình 200ms, 512MB:**
+- Lambda: ~$367/tháng (compute) + $20 (request) = ~$387
+- Fargate (2 vCPU, 4GB, luôn bật): ~$140/tháng
+- EC2 Reserved (t3.medium): ~$30/tháng
+
+Nhưng cần tính chi phí ẩn:
+- Container: ALB ($18/tháng + data), NAT Gateway, CloudWatch Logs, overhead quản lý ECS/EKS, on-call
+- Lambda: Không có chi phí hạ tầng ẩn, nhưng chi phí vendor lock-in, INIT billing, chi phí provisioned concurrency tiềm năng
+
+**Quy tắc ngón tay cái**: Nếu function chạy hơn 50% thời gian, bạn có thể đang trả nhiều hơn so với container. Nếu chạy &lt;10% thời gian, serverless rẻ hơn đáng kể.
+
+### Vendor Lock-in
+
+Serverless có lock-in sâu hơn container vì bạn phụ thuộc vào:
+1. **Function runtime API** (Lambda handler signature, context object)
+2. **Event source integration** (API Gateway, EventBridge, S3 trigger)
+3. **State service** (DynamoDB, SQS, Step Functions)
+4. **IAM và mô hình bảo mật**
+
+**Chiến lược giảm thiểu:**
+- Dùng hexagonal architecture: business logic trong module thuần, code đặc thù platform trong adapter
+- Chọn ngôn ngữ/runtime portable được hỗ trợ trên nhiều provider
+- Dùng Terraform/Pulumi cho IaC (dễ chuyển đổi target)
+- Ưu tiên open standard (HTTP API thay vì custom event format)
+- Cân nhắc Cloudflare R2 thay S3 cho storage zero-egress
+- Chấp nhận "soft lock-in" với managed service giảm đáng kể gánh nặng vận hành — chi phí migration có thể không bao giờ vượt qua tiết kiệm vận hành
+
+### Thách Thức Observability
+
+Observability serverless khó hơn container vì:
+- Function ephemeral — không có SSH, không có log tồn tại lâu
+- Distributed trace trải rộng trên nhiều function và service
+- Cold start tạo ra variance latency che khuất hiệu năng thực sự
+- Chi phí tính theo invocation, đòi hỏi attribution chi phí ở cấp function
+
+**Công cụ thiết yếu**: AWS X-Ray / CloudWatch Embedded Metrics, Datadog Serverless, Lumigo, hoặc giải pháp dựa trên OTEL. Luôn instrument: duration, tần suất cold start, error rate, concurrency utilization, và chi phí mỗi function.
+
+## Đọc Thêm
+
+- [AWS Lambda Operator Guide](https://docs.aws.amazon.com/lambda/latest/operatorguide/) — Tìm hiểu sâu chính thức về Lambda internals và tối ưu
+- [Serverless Land](https://serverlessland.com/) — Thư viện pattern AWS với ví dụ kiến trúc
+- [Cloudflare Workers Documentation](https://developers.cloudflare.com/workers/) — Tài liệu nền tảng edge computing
+- [AWS Well-Architected Serverless Lens](https://docs.aws.amazon.com/wellarchitected/latest/serverless-applications-lens/) — Best practice kiến trúc
+- [Serverless Framework](https://www.serverless.com/) — Framework triển khai multi-cloud
+- [AWS Step Functions Developer Guide](https://docs.aws.amazon.com/step-functions/latest/dg/) — Workflow orchestration
+- [FinOps Guide: Containers vs Serverless](https://aws.amazon.com/blogs/aws-cloud-financial-management/a-finops-guide-to-comparing-containers-and-serverless-functions-for-compute/) — Phương pháp so sánh chi phí
+
+## Cheatsheet
+
+**Giới Hạn Lambda (2025):**
+- Bộ nhớ: 128 MB – 10,240 MB
+- Thời lượng: tối đa 15 phút
+- Kích thước package: 50 MB (nén), 250 MB (giải nén), 10 GB (container image)
+- Concurrency: 1,000 mặc định (có thể điều chỉnh)
+- Payload: 6 MB (sync), 256 KB (async)
+
+**Thứ Tự Ưu Tiên Tối Ưu Cold Start:**
+1. Dùng runtime nhẹ (Rust &lt; Go &lt; Node.js &lt; Python &lt;&lt; Java)
+2. Giảm thiểu kích thước package (tree-shake, layer cho shared dep)
+3. Đặt init code bên ngoài handler
+4. Dùng Arm64/Graviton (init nhanh hơn 13-24%)
+5. Bật SnapStart (Java, Python, .NET)
+6. Provisioned Concurrency chỉ cho đường dẫn quan trọng về latency
+
+**Khi Nào Dùng Gì:**
+- Bursty + stateless + ngắn → Lambda
+- Latency-critical + toàn cầu → Cloudflare Workers
+- Ổn định + chạy lâu + stateful → ECS/EKS
+- Workflow nhiều bước → Step Functions
+- Frontend API → Vercel Edge Functions
+- Traffic hỗn hợp → Kiến trúc hybrid
+
+**Quyết Định Chi Phí:**
+- Utilization &lt;20% → Serverless thắng
+- Utilization 20-50% → So sánh cẩn thận (tính cả chi phí vận hành)
+- Utilization >50% → Container có thể rẻ hơn
+- INIT billing quan trọng: lập ngân sách cho chi phí cold start với Java/.NET
+
+**Mẫu Event Source:**
+- HTTP → API Gateway + Lambda
+- Upload file → S3 event → Lambda
+- Queue → SQS → Lambda (batch processing)
+- Lịch trình → EventBridge rule → Lambda
+- Stream → Kinesis/DynamoDB Streams → Lambda
+- Cross-service → EventBridge → fan-out đến nhiều Lambda
+
+**Giảm Thiểu Vendor Lock-in:**
+- Hexagonal architecture (ports & adapters)
+- Business logic trong module thuần, platform code trong adapter mỏng
+- Terraform/Pulumi cho IaC (có thể re-target)
+- Runtime portable (Node.js, Python hoạt động ở mọi nơi)
+- Chấp nhận strategic lock-in khi tiết kiệm vận hành xứng đáng

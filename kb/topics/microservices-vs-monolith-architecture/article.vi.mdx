@@ -1,0 +1,339 @@
+---
+title: "Microservices vs. Monolith — Khung Quyết Định Kiến Trúc"
+domain: "system-design"
+tags: [microservices, monolith, modular-monolith, ddd, bounded-context, strangler-fig, team-topology, architecture-decisions]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://martinfowler.com/bliki/StranglerFigApplication.html"
+  - "https://martinfowler.com/bliki/BoundedContext.html"
+  - "https://martinfowler.com/bliki/ConwaysLaw.html"
+  - "https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity"
+  - "https://shopify.engineering/shopify-monolith"
+  - "https://microservices.io/patterns/data/saga.html"
+  - "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig"
+  - "https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/strangler-fig.html"
+  - "https://thenewstack.io/return-of-the-monolith-amazon-dumps-microservices-for-video-monitoring/"
+  - "https://temporal.io/blog/mastering-saga-patterns-for-distributed-transactions-in-microservices"
+connections:
+  - "event-driven-architecture-message-queues"
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "api-design-developer-experience"
+  - "observability-sre-practices"
+status: "draft"
+---
+
+## Tổng Quan
+
+Cuộc tranh luận giữa microservices và monolith đã vượt qua giai đoạn hệ tư tưởng. Trong giai đoạn 2025-2026, câu hỏi không còn là "cái nào tốt hơn?" mà là "cái nào phù hợp với ràng buộc cụ thể của bạn?" Một khảo sát của CNCF năm 2025 cho thấy 42% các tổ chức ban đầu áp dụng microservices đã hợp nhất ít nhất một số service trở lại thành các đơn vị triển khai lớn hơn — với lý do chính là độ phức tạp trong debug, chi phí vận hành, và độ trễ mạng.
+
+Nhận thức thực sự ở đây là kiến trúc không phải lựa chọn nhị phân. Nó tồn tại trên một phổ: monolith truyền thống, modular monolith, service-oriented architecture, và microservices chi tiết. Quyết định phụ thuộc vào quy mô đội nhóm, độ trưởng thành tổ chức, độ phức tạp domain, yêu cầu mở rộng, và — quan trọng nhất — năng lực platform engineering của bạn. Lựa chọn microservices mà không có cơ sở hạ tầng tổ chức để hỗ trợ chúng là sai lầm kiến trúc tốn kém nhất mà một đội nhóm có thể mắc phải.
+
+Bài viết này cung cấp khung quyết định được xây dựng từ các case study thực tế (modular monolith của Shopify, sự hợp nhất của Amazon Prime Video), nguyên tắc DDD để xác định ranh giới, chiến lược migration, và đánh giá trung thực về những chi phí mà người ủng hộ microservices thường không nói đến.
+
+<WhyPrompt
+  question="Trước khi đọc tiếp: bạn nghĩ lý do số 1 khiến các công ty hối tiếc khi áp dụng microservices sớm là gì?"
+  answer="Không phải công nghệ — mà là sự sẵn sàng của tổ chức. Microservices yêu cầu các đội tự chủ với quyền sở hữu full-stack, một đội platform chuyên trách, và chuyên môn về hệ thống phân tán. Nếu không có những điều này, bạn sẽ kết thúc với một 'distributed monolith': toàn bộ sự phức tạp vận hành của microservices mà không có bất kỳ lợi ích nào."
+/>
+
+## Khái Niệm Cốt Lõi
+
+### Phổ Kiến Trúc
+
+Kiến trúc không phải nhị phân. Hãy nghĩ về nó như một phổ của sự ghép nối triển khai:
+
+<CompareTable
+  items={["Traditional Monolith", "Modular Monolith", "Service-Oriented", "Microservices"]}
+  dimensions={["Đơn Vị Triển Khai", "Sở Hữu Dữ Liệu", "Ghép Nối Đội Nhóm", "Chi Phí Vận Hành"]}
+  data={[
+    ["Một artifact duy nhất", "DB dùng chung", "Cao", "Thấp"],
+    ["Một artifact duy nhất", "Tách biệt logic", "Trung bình", "Thấp"],
+    ["Vài service lớn", "DB per service", "Trung bình", "Trung bình"],
+    ["Nhiều service nhỏ", "DB per service", "Thấp", "Cao"]
+  ]}
+/>
+
+### Luật Conway và Thao Tác Nghịch Đảo Conway
+
+> "Bất kỳ tổ chức nào thiết kế một hệ thống sẽ tạo ra một thiết kế có cấu trúc là bản sao của cấu trúc giao tiếp trong tổ chức đó." — Melvin Conway
+
+Đây không chỉ là một quan sát — đây là lực của tự nhiên trong phần mềm. Kiến trúc của bạn sẽ phản chiếu sơ đồ tổ chức của bạn dù bạn có chủ đích hay không. **Thao Tác Nghịch Đảo Conway (Inverse Conway Maneuver)** cố ý cấu trúc các đội nhóm để khuyến khích kiến trúc mong muốn. Nếu bạn muốn các microservices độc lập, bạn cần các đội độc lập với quyền sở hữu toàn bộ. Nếu bạn có một đội duy nhất, monolith là kiến trúc tự nhiên của bạn.
+
+**Hệ quả chính**: Đừng áp dụng microservices nếu cấu trúc đội nhóm của bạn không hỗ trợ nó. Tách code mà không tách quyền sở hữu tạo ra điều tệ nhất từ cả hai thế giới — distributed monolith.
+
+<Quiz question="Thao Tác Nghịch Đảo Conway là gì?">
+  <Option>Di chuyển từ microservices trở lại monolith</Option>
+  <Option correct>Cố ý cấu trúc các đội nhóm để khuyến khích kiến trúc mong muốn</Option>
+  <Option>Sử dụng reverse proxy để tách ghép các service</Option>
+  <Option>Một pattern để đảo ngược quyền sở hữu database giữa các service</Option>
+</Quiz>
+
+### Bounded Contexts (DDD)
+
+Một bounded context xác định ranh giới ngữ nghĩa nơi một domain model là nhất quán và không mơ hồ. Đây là công cụ chính để định nghĩa ranh giới service:
+
+- **Bounded context != microservice**: Bounded context là ranh giới ngữ nghĩa. Cách nó ánh xạ tới các service có thể triển khai phụ thuộc vào yêu cầu phi chức năng, cấu trúc đội nhóm, và nhu cầu mở rộng.
+- Một bounded context duy nhất có thể chứa nhiều service, hoặc nhiều bounded context có thể nằm trong một đơn vị có thể triển khai (modular monolith).
+- Ngôn ngữ phổ biến trong một bounded context phải nhất quán. "Customer" trong context billing và "Customer" trong context shipping có thể có các thuộc tính hoàn toàn khác nhau.
+
+### Pattern Modular Monolith
+
+Một modular monolith giữ tất cả code trong một artifact có thể triển khai duy nhất nhưng thực thi ranh giới nghiêm ngặt giữa các module. Mỗi module:
+
+- Sở hữu logic domain và dữ liệu của mình (tách biệt logic, có thể dùng chung DB vật lý)
+- Giao tiếp với các module khác thông qua các interface được định nghĩa rõ ràng (không phải truy vấn DB trực tiếp)
+- Có thể được trích xuất thành service riêng biệt sau này nếu cần
+
+**Cách tiếp cận của Shopify**: Monolith của Shopify (một trong những ứng dụng Rails lớn nhất thế giới) đã phát triển thành một modular monolith sử dụng Rails Engines. Mỗi component chạy trong cùng một process nhưng có ranh giới được thực thi. Điều này cho phép họ xử lý 30TB/phút trong Black Friday trong khi vẫn duy trì năng suất của developer. Họ đã đánh giá rõ ràng và từ chối microservices do độ phức tạp của hệ thống phân tán.
+
+### Căn Chỉnh Team Topologies
+
+Framework Team Topologies (Skelton &amp; Pais) định nghĩa bốn loại đội nhóm:
+
+1. **Stream-aligned teams** — Sở hữu việc cung cấp end-to-end cho một năng lực kinh doanh
+2. **Platform teams** — Cung cấp cơ sở hạ tầng và công cụ self-service
+3. **Enabling teams** — Giúp các stream-aligned team áp dụng các năng lực mới
+4. **Complicated-subsystem teams** — Sở hữu các domain kỹ thuật phức tạp đòi hỏi kiến thức chuyên gia
+
+**Microservices yêu cầu**: Đội platform mạnh + các stream-aligned team tự chủ với quyền sở hữu full-stack. Nếu không có điều này, microservices tạo ra overhead phối hợp giết chết vận tốc.
+
+**Modular monolith yêu cầu**: Quyền sở hữu module rõ ràng + pipeline triển khai dùng chung. Hoạt động với đầu tư platform nhỏ hơn.
+
+## Cách Hoạt Động
+
+### Khung Quyết Định: Khi Nào Chọn Cái Gì
+
+<Diagram
+  title="Khung Quyết Định Kiến Trúc"
+  steps={[
+    "Quy mô đội > 15 kỹ sư VÀ có đội platform sẵn sàng?",
+    "KHÔNG → Monolith hoặc Modular Monolith",
+    "CÓ → Ranh giới domain được hiểu rõ VÀ cần triển khai độc lập?",
+    "KHÔNG → Modular Monolith với trích xuất có chọn lọc",
+    "CÓ → Microservices khả thi (nếu có observability sẵn sàng)"
+  ]}
+/>
+
+#### Chọn Monolith (Truyền Thống hoặc Modular) Khi:
+
+- **Quy mô đội &lt; 15 kỹ sư**: Nghiên cứu cho thấy lợi ích của microservices chỉ xuất hiện với 10-15+ developer. Các đội nhỏ hơn trải qua mất mát năng suất ròng từ overhead phối hợp.
+- **Sản phẩm giai đoạn đầu**: Bạn chưa biết ranh giới domain của mình. Phân tách sớm khóa bạn vào các ranh giới sai.
+- **Yêu cầu nhất quán mạnh**: Nếu domain của bạn yêu cầu các giao dịch ACID trên nhiều thực thể, một database dùng chung đơn giản hóa điều này đáng kể.
+- **Platform engineering hạn chế**: Microservices yêu cầu đầu tư vào CI/CD per service, observability, service discovery, và điều phối triển khai. Nếu bạn thiếu đội platform, gánh nặng vận hành sẽ rơi vào các đội sản phẩm.
+
+#### Chọn Microservices Khi:
+
+- **Nhiều đội cần triển khai độc lập**: Các bounded context khác nhau phát triển với tốc độ khác nhau và có yêu cầu SLA khác nhau.
+- **Mở rộng không đồng nhất**: Một số component cần gấp 100 lần tài nguyên so với component khác.
+- **Yêu cầu đa ngôn ngữ**: Các domain khác nhau thực sự hưởng lợi từ các technology stack khác nhau.
+- **Tự chủ tổ chức**: Các đội cần ship độc lập mà không cần phối hợp.
+- **Cô lập lỗi là yếu tố quan trọng**: Lỗi trong một domain không được lan rộng sang domain khác.
+
+#### Danh Sách Kiểm Tra Quyết Định
+
+```
+1. Quy mô đội > 15 kỹ sư?                   [ ] Có → Xem xét microservices
+2. Có thể tài trợ đội platform (2-4 người)?  [ ] Có → Điều kiện tiên quyết đáp ứng
+3. Ranh giới domain được hiểu rõ?             [ ] Có → An toàn để tách
+4. Triển khai độc lập là nhu cầu thực sự?    [ ] Có → Tín hiệu mạnh
+5. Mở rộng không đồng nhất được yêu cầu?     [ ] Có → Tín hiệu mạnh
+6. Distributed tracing/observability sẵn sàng? [ ] Có → Điều kiện tiên quyết đáp ứng
+
+Điểm: 0-2 Có → Monolith/Modular Monolith
+       3-4 Có → Modular Monolith với trích xuất có chọn lọc
+       5-6 Có → Microservices khả thi
+```
+
+<Quiz question="Một startup với 8 kỹ sư đang xây dựng sản phẩm đầu tiên của họ. Ranh giới domain chưa rõ ràng. Họ nên chọn kiến trúc nào?">
+  <Option>Microservices — dễ mở rộng sau này hơn</Option>
+  <Option>Service-oriented architecture — là lựa chọn trung gian</Option>
+  <Option correct>Monolith hoặc Modular Monolith — đội quá nhỏ, ranh giới chưa rõ</Option>
+  <Option>Serverless functions — lựa chọn có thể mở rộng nhất</Option>
+</Quiz>
+
+### Chiến Lược Migration: Pattern Strangler Fig
+
+Được đặt tên bởi Martin Fowler (lấy cảm hứng từ cây strangler fig Úc phát triển quanh cây chủ), pattern này cho phép migration từng bước từ monolith sang services:
+
+<Diagram
+  title="Các Giai Đoạn Migration Strangler Fig"
+  steps={[
+    "Giai đoạn 1: Xác định bounded context cần trích xuất",
+    "Giai đoạn 2: Xây dựng service mới song song với monolith",
+    "Giai đoạn 3: Điều hướng traffic qua facade/proxy (API Gateway)",
+    "Giai đoạn 4: Facade điều hướng traffic của context mới sang service mới",
+    "Giai đoạn 5: Xóa code cũ khỏi monolith khi service mới ổn định",
+    "Giai đoạn 6: Lặp lại cho bounded context tiếp theo"
+  ]}
+/>
+
+**Nguyên tắc chính**:
+- Trích xuất bounded context độc lập nhất trước (ít mối quan tâm xuyên suốt nhất)
+- Không bao giờ thực hiện rewrite toàn bộ cùng lúc — đây là nguyên nhân chính của các migration thất bại
+- Giữ monolith chạy cho đến khi mỗi service được trích xuất được chứng minh trong production
+- Feature flag và phân chia traffic cho phép rollout từng bước
+
+### Sở Hữu Dữ Liệu và Giao Dịch Phân Tán
+
+Vấn đề khó nhất trong microservices là dữ liệu. Mỗi service nên sở hữu dữ liệu của mình, nhưng các hoạt động kinh doanh thường trải dài trên nhiều service.
+
+**Pattern Saga**: Một chuỗi các giao dịch cục bộ được phối hợp trên các service. Mỗi bước có một giao dịch bù trừ để rollback.
+
+Hai cách tiếp cận phối hợp:
+
+**Choreography** (event-driven):
+```
+Order Created → [Inventory Service] → Stock Reserved
+                                     → [Payment Service] → Payment Charged
+                                                          → [Shipping Service] → Shipment Created
+Nếu Payment thất bại → Bù trừ: Release Stock
+```
+
+**Orchestration** (bộ điều phối trung tâm):
+```
+Saga Orchestrator:
+  1. Báo Inventory: Reserve stock
+  2. Báo Payment: Charge customer
+  3. Báo Shipping: Create shipment
+  Khi thất bại ở bước N: Chạy bù trừ cho các bước 1..N-1
+```
+
+**Hạn chế quan trọng**: Saga cung cấp ACD (Tính nguyên tử, Nhất quán, Bền vững) nhưng KHÔNG có Isolation. Các saga đồng thời có thể đọc trạng thái trung gian. Các biện pháp đối phó bao gồm semantic locks, commutative updates, và kiểm soát đồng thời bi quan/lạc quan.
+
+<WhyPrompt
+  question="Tại sao Saga chỉ cung cấp ACD mà không phải ACID đầy đủ? Vấn đề thiếu Isolation gây ra điều gì trong thực tế?"
+  answer="Isolation trong ACID có nghĩa là các giao dịch đồng thời không thể thấy trạng thái trung gian của nhau. Trong Saga, mỗi giao dịch cục bộ commit ngay lập tức — không có khóa toàn cục. Điều này có nghĩa là một Saga khác chạy đồng thời có thể đọc trạng thái được commit một phần (ví dụ: stock đã được reserve nhưng payment chưa được charge). Điều này tạo ra 'dirty reads' trên các service. Các giải pháp thay thế bao gồm semantic locks (đánh dấu dữ liệu là 'pending'), commutative updates (thứ tự không quan trọng), và pessimistic locking (reserve tài nguyên trước)."
+/>
+
+## Ứng Dụng Thực Tế
+
+### Case Study: Amazon Prime Video (2023)
+
+Đội Phân Tích Chất Lượng Video của Amazon giám sát mọi stream để tìm lỗi sử dụng kiến trúc microservices được điều phối bởi AWS Step Functions:
+- Mỗi bước xử lý là một Lambda/service riêng biệt
+- Dữ liệu được truyền giữa các bước qua S3
+- Step Functions điều phối workflow
+
+**Vấn đề**: Step Functions trở thành điểm tắc nghẽn. Giao tiếp giữa service qua S3 tốn kém. Kiến trúc không mở rộng kinh tế.
+
+**Giải pháp**: Hợp nhất tất cả các component vào một process duy nhất. Thay thế truyền dữ liệu S3 bằng giao tiếp in-memory. Giảm chi phí cơ sở hạ tầng 90%.
+
+**Bài học**: Microservices là sự trừu tượng sai cho một pipeline xử lý dữ liệu được ghép chặt. Các component không có nhu cầu mở rộng độc lập hay yêu cầu triển khai độc lập. Đây là một workflow, không phải một tập hợp các service tự chủ.
+
+**Sắc thái**: Adrian Cockcroft (cựu AWS VP) lưu ý đây là "câu chuyện Step Functions-to-microservices" — đội đã chuyển từ serverless orchestration sang service thích hợp, không phải từ microservices sang monolith. Bài học là về việc chọn đúng granularity, không phải từ chối microservices hoàn toàn.
+
+### Case Study: Shopify Modular Monolith
+
+Shopify chạy một trong những ứng dụng Rails lớn nhất thế giới. Quá trình phát triển của họ:
+
+1. **2004-2016**: Monolith truyền thống. Hoạt động tốt trong nhiều năm.
+2. **2016-2017**: Đánh giá microservices. Từ chối do độ phức tạp của hệ thống phân tán.
+3. **2017-nay**: Modular monolith sử dụng Rails Engines làm ranh giới module.
+
+**Quyết định chính**:
+- Mỗi module (Checkout, Inventory, Payments) hoạt động như thể nó là một ứng dụng riêng biệt
+- Thực thi ranh giới nghiêm ngặt: không có truy vấn database xuyên module
+- Pipeline triển khai đơn lẻ, bộ test đơn lẻ
+- Các component có thể được trích xuất sau này nếu nhu cầu thực sự phát sinh
+
+**Kết quả**: Xử lý traffic Black Friday (30TB/phút) trong khi duy trì năng suất developer cho 3000+ kỹ sư.
+
+### Anti-Pattern: Distributed Monolith
+
+Kết quả tệ nhất — code được tách thành các service, nhưng:
+- Các service dùng chung một database
+- Các service được triển khai cùng nhau (lockstep releases)
+- Thay đổi trong một service đòi hỏi thay đổi trong service khác
+- Không có mở rộng độc lập
+
+Bạn nhận được tất cả sự phức tạp của microservices mà không có bất kỳ lợi ích nào. Điều này thường xảy ra khi các đội tách theo các tầng kỹ thuật (UI service, business logic service, data service) thay vì theo năng lực kinh doanh.
+
+**Tín hiệu phát hiện**:
+- Triển khai service A yêu cầu triển khai service B
+- Schema database dùng chung giữa các service
+- Giao tiếp giữa service quá nhiều (&gt;5 lần gọi đồng bộ mỗi request)
+- Một đội sở hữu nhiều service
+
+## Đánh Đổi Chính
+
+### Chi Phí Thực Sự của Microservices (Thường Bị Đánh Giá Thấp)
+
+<CompareTable
+  items={["Cơ Sở Hạ Tầng", "Nhân Sự", "Debugging", "Testing", "Độ Trễ"]}
+  dimensions={["Điều Người Ta Kỳ Vọng", "Điều Thực Sự Xảy Ra"]}
+  data={[
+    ["Tương tự monolith, chỉ nhiều container hơn", "Hóa đơn cloud tăng 3-5 lần (load balancer, service mesh, observability)"],
+    ["Cùng kỹ sư đó", "Cần 2-4 kỹ sư platform chuyên trách; mức lương cao hơn 20-40% cho kỹ năng hệ thống phân tán"],
+    ["Chỉ cần thêm logging", "Cần distributed tracing (Jaeger/Zipkin), log correlation, các chế độ lỗi một phần"],
+    ["Unit test per service", "Contract testing, integration testing trên các service, chaos engineering"],
+    ["Chi phí network không đáng kể", "Mỗi lần gọi service thêm 1-10ms; 5 service = 5-50ms pure network overhead"]
+  ]}
+/>
+
+### Khi Modular Monolith Thắng
+
+- Quy mô đội &lt; 50 kỹ sư
+- Ranh giới domain vẫn đang phát triển
+- Nhất quán mạnh là quan trọng
+- Đầu tư platform engineering hạn chế
+- Triển khai đơn giản được đánh giá cao
+- Bạn muốn tùy chọn trích xuất service sau này
+
+### Khi Microservices Thắng
+
+- 50+ kỹ sư trên 5+ đội
+- Ranh giới domain được hiểu rõ, ổn định
+- Các service khác nhau có profile mở rộng thực sự khác nhau
+- Các đội cần tự chủ hoàn toàn (ngôn ngữ, framework, chu kỳ release khác nhau)
+- Cô lập lỗi là yêu cầu bắt buộc
+- Bạn có (hoặc có thể xây dựng) đội platform mạnh
+
+## Đọc Thêm
+
+- [Martin Fowler: Strangler Fig Application](https://martinfowler.com/bliki/StranglerFigApplication.html) — Pattern gốc cho migration từng bước
+- [Martin Fowler: Bounded Context](https://martinfowler.com/bliki/BoundedContext.html) — Khái niệm DDD để định nghĩa ranh giới service
+- [Martin Fowler: Conway's Law](https://martinfowler.com/bliki/ConwaysLaw.html) — Tại sao kiến trúc của bạn phản chiếu sơ đồ tổ chức
+- [Shopify Engineering: Deconstructing the Monolith](https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity) — Hành trình modular monolith của Shopify
+- [Shopify Engineering: Under Deconstruction](https://shopify.engineering/shopify-monolith) — Trạng thái hiện tại của kiến trúc Shopify
+- [Sam Newman: Building Microservices (2nd ed.)](https://samnewman.io/books/building-microservices-2nd-edition/) — Cuốn sách toàn diện về kiến trúc microservices
+- [Team Topologies](https://teamtopologies.com/) — Framework để căn chỉnh cấu trúc đội nhóm với kiến trúc
+- [Microservices.io: Saga Pattern](https://microservices.io/patterns/data/saga.html) — Quản lý giao dịch phân tán
+- [Vlad Khononov: Bounded Contexts are NOT Microservices](https://vladikk.com/2018/01/21/bounded-contexts-vs-microservices/) — Phân biệt quan trọng giữa DDD và triển khai
+
+## Cheatsheet
+
+**Tham Khảo Nhanh Quyết Định Kiến Trúc:**
+
+- **&lt; 15 kỹ sư, sản phẩm đầu** → Monolith hoặc Modular Monolith
+- **15-50 kỹ sư, domain đã biết** → Modular Monolith với trích xuất có chọn lọc
+- **50+ kỹ sư, ranh giới ổn định** → Microservices khả thi (nếu có đội platform)
+- **Bất kỳ quy mô, không có đội platform** → Không áp dụng microservices
+
+**Các Bước Strangler Fig:** Xác định context → Xây service mới → Facade routing → Chuyển dần traffic → Xóa code cũ → Lặp lại
+
+**Pattern Saga:** Choreography (events, phi tập trung) vs Orchestration (bộ điều phối, tập trung). Cả hai đều cung cấp ACD, không phải ACID — không có read isolation.
+
+**Quy Tắc Bounded Context:**
+- Một đội mỗi bounded context (tối thiểu)
+- Ngôn ngữ phổ biến phải nhất quán trong context
+- Bounded context != microservice (đây là ranh giới ngữ nghĩa, không phải ranh giới triển khai)
+- Ánh xạ năng lực kinh doanh trước, ranh giới kỹ thuật sau
+
+**Danh Sách Kiểm Tra Luật Conway:**
+- Kiến trúc của bạn sẽ phản chiếu sơ đồ tổ chức — hãy sử dụng điều này một cách có chủ đích (Inverse Conway Maneuver)
+- Microservices yêu cầu các đội tự chủ với quyền sở hữu full-stack
+- Tách code mà không tách quyền sở hữu đội = distributed monolith
+
+**Phát Hiện Anti-Pattern (Distributed Monolith):**
+- Lockstep deployments trên các service
+- Database dùng chung giữa các service
+- &gt;5 lần gọi đồng bộ mỗi request path
+- Một đội sở hữu nhiều service
+
+**Hệ Số Chi Phí Ẩn:**
+- Cơ sở hạ tầng: tăng 3-5 lần chi phí cloud cơ bản
+- Nhân sự: 2-4 kỹ sư platform + mức lương cao hơn 20-40% cho kỹ năng hệ thống phân tán
+- Debugging: Distributed tracing là bắt buộc, không phải tùy chọn
+- Testing: Contract tests + integration tests + chaos engineering
+- Độ trễ: 1-10ms mỗi service hop, cộng dồn trên chuỗi gọi

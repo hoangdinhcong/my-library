@@ -1,0 +1,443 @@
+---
+title: "Kiến Trúc Transformer & Các Cơ Chế Attention"
+domain: "ai-engineering"
+tags: [transformer, attention-mechanism, self-attention, positional-encoding, rope, flash-attention, mixture-of-experts, kv-cache, gqa, decoder-only, encoder-decoder]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://arxiv.org/abs/1706.03762"
+  - "https://sebastianraschka.com/blog/2023/self-attention-from-scratch.html"
+  - "https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison"
+  - "https://d2l.ai/chapter_attention-mechanisms-and-transformers/transformer.html"
+  - "https://huggingface.co/blog/not-lain/kv-caching"
+  - "https://blog.eleuther.ai/rotary-embeddings/"
+  - "https://towardsdatascience.com/positional-embeddings-in-transformers-a-math-guide-to-rope-alibi/"
+  - "https://arxiv.org/abs/2305.13245"
+connections:
+  - "rag-retrieval-augmented-generation"
+  - "llm-fine-tuning-model-customization"
+  - "prompt-engineering-llm-optimization"
+  - "ai-agents-agentic-workflows"
+  - "model-context-protocol-mcp"
+  - "ai-image-generation-diffusion-models"
+status: "draft"
+---
+
+## Tổng Quan
+
+Kiến trúc Transformer, được giới thiệu trong bài báo năm 2017 "Attention Is All You Need" của Vaswani et al., đã thay thế các mô hình chuỗi hồi quy và tích chập bằng một thiết kế xây dựng hoàn toàn dựa trên cơ chế attention. Sự chuyển dịch này cho phép song song hóa quy mô lớn trong quá trình huấn luyện (không có sự phụ thuộc token tuần tự như RNN) và chứng minh rằng chỉ riêng attention đã có thể nắm bắt cả cú pháp cục bộ lẫn quan hệ ngữ nghĩa tầm xa. Mọi mô hình ngôn ngữ lớn ngày nay — GPT-4, Claude, LLaMA, Gemini — đều là hậu duệ của kiến trúc này.
+
+Đối với một AI engineer làm việc ở tầng API (prompting, RAG, fine-tuning, agents), việc hiểu nội tại của transformer mở ra nhiều khả năng thực tiễn: bạn có thể lý giải tại sao context window có giới hạn, tại sao inference chậm với chuỗi dài, tại sao một số chiến lược prompting lại hiệu quả, KV cache ảnh hưởng thế nào đến chi phí serving, và các cải tiến kiến trúc (Flash Attention, GQA, MoE) thực sự thay đổi gì bên dưới. Kiến thức này biến bạn từ người *dùng* LLM thành người *hiểu* LLM.
+
+Hiểu biết cốt lõi rất đơn giản: mỗi token "nhìn vào" mọi token khác thông qua các phép chiếu được học (queries, keys, values), tính điểm liên quan, và tạo ra một tổ hợp có trọng số của thông tin. Mọi thứ còn lại — multi-head attention, positional encoding, normalization, feed-forward networks — đều là kỹ thuật xoay quanh thao tác trung tâm này để làm cho nó hoạt động ở quy mô lớn.
+
+<Quiz question="Transformer đã giới thiệu khả năng nào thay thế RNN?">
+  <Option>Context window lớn hơn thông qua quản lý bộ nhớ tốt hơn</Option>
+  <Option correct>Song song hóa hoàn toàn trong quá trình huấn luyện — tất cả token được xử lý đồng thời, không tuần tự</Option>
+  <Option>Trích xuất đặc trưng tự động bằng bộ lọc tích chập</Option>
+  <Option>Hiểu văn bản hai chiều thông qua masked language modeling</Option>
+</Quiz>
+
+## Các Khái Niệm Cốt Lõi
+
+### Hàm Attention: Queries, Keys và Values
+
+Cơ chế attention mượn ý tưởng từ information retrieval. Hãy nghĩ về nó như một truy vấn cơ sở dữ liệu mềm:
+
+- **Query (Q)**: "Tôi đang tìm kiếm gì?" — câu hỏi của token hiện tại với phần còn lại của chuỗi
+- **Key (K)**: "Tôi chứa đựng gì?" — nhãn mô tả nội dung của từng token
+- **Value (V)**: "Đây là nội dung thực sự của tôi" — thứ được trả về khi một token được coi là liên quan
+
+Với chuỗi embeddings đầu vào X (shape: `[seq_len, d_model]`), ta tính:
+
+```
+Q = X @ W_q    # [seq_len, d_k]
+K = X @ W_k    # [seq_len, d_k]
+V = X @ W_v    # [seq_len, d_v]
+```
+
+Trong đó `W_q`, `W_k`, `W_v` là các ma trận chiếu được học. Hiểu biết then chốt: **Q, K và V là các góc nhìn tuyến tính khác nhau của cùng một đầu vào**, cho phép mô hình học riêng biệt "tìm kiếm gì", "được tìm thấy bởi điều gì", và "trả về gì".
+
+<WhyPrompt
+  question="Tại sao self-attention dùng ba ma trận chiếu riêng biệt (Q, K, V) thay vì chỉ một hoặc hai?"
+  answer="Mỗi ma trận học một vai trò riêng biệt: W_q học thông tin cần tìm kiếm (góc nhìn query), W_k học thông tin cần quảng bá là có sẵn (góc nhìn key), và W_v học thông tin thực sự trả về khi được chọn (góc nhìn value). Dùng một ma trận duy nhất sẽ gộp lẫn các vai trò này — một token không thể đồng thời có hồ sơ 'khả năng tìm kiếm' và 'khả năng được trả về' khác nhau. Sự phân tách này cho phép, ví dụ, một danh từ dễ bị động từ 'tìm thấy' (key) trong khi trả về thông tin khác khi được tìm thấy (value) so với khi chính nó đang tìm kiếm (query)."
+/>
+
+<Diagram title="Luồng Attention" steps="Đầu vào X → Phép chiếu W_q / W_k / W_v → Q · K^T điểm thô → Chia cho sqrt(d_k) → Softmax → Trọng số attention · V → Đầu ra" />
+
+### Scaled Dot-Product Attention
+
+Phép tính attention đầy đủ:
+
+```
+Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k)) @ V
+```
+
+Từng bước:
+
+1. **Tính độ tương đồng**: `Q @ K^T` tạo ra ma trận `[seq_len, seq_len]` gồm các điểm attention thô. Mỗi phần tử `(i, j)` đo mức độ token `i` nên chú ý đến token `j`. Đây là tích vô hướng — về mặt hình học, nó đo sự căn chỉnh giữa các vector.
+
+2. **Chia tỷ lệ**: Chia cho `sqrt(d_k)`. Nếu không có bước này, với `d_k` lớn, tích vô hướng tăng lớn về độ lớn, đẩy softmax vào vùng có gradient cực nhỏ (vấn đề "vanishing gradient trong softmax"). Chia tỷ lệ giữ cho phương sai ổn định.
+
+3. **Softmax**: Chuyển điểm thô thành xác suất. Mỗi hàng tổng bằng 1, tạo ra phân phối xác suất trên các token cần chú ý.
+
+4. **Tổng có trọng số**: Nhân với V. Mỗi token đầu ra là tổ hợp có trọng số của tất cả vector value, trong đó trọng số phản ánh mức độ liên quan.
+
+**Độ phức tạp tính toán**: O(n^2 * d) với độ dài chuỗi n và chiều d. Sự tăng trưởng bậc hai theo độ dài chuỗi là nút thắt cơ bản thúc đẩy các cải tiến như Flash Attention và sliding window attention.
+
+<Quiz question="Tại sao scaled dot-product attention chia cho sqrt(d_k) thay vì d_k hoặc giá trị khác?">
+  <Option>Để chuẩn hóa vector đầu ra về độ dài đơn vị</Option>
+  <Option>Để đảm bảo Q và K có độ lớn bằng nhau sau khi chiếu</Option>
+  <Option correct>Vì tích vô hướng ngẫu nhiên của các vector chiều d_k có phương sai tỷ lệ với d_k, và chia cho sqrt(d_k) phục hồi phương sai về ~1, ngăn chặn softmax bão hòa</Option>
+  <Option>Để khớp tỷ lệ của các vector value V</Option>
+</Quiz>
+
+### Multi-Head Attention
+
+Thay vì tính một hàm attention, transformer chạy `h` attention head song song, mỗi head có các phép chiếu W_q, W_k, W_v riêng:
+
+```
+head_i = Attention(X @ W_q_i, X @ W_k_i, X @ W_v_i)
+MultiHead(X) = Concat(head_1, ..., head_h) @ W_o
+```
+
+Mỗi head dùng chiều `d_k = d_model / h`. Với `d_model = 512` và `h = 8`, mỗi head hoạt động trên phép chiếu 64 chiều.
+
+**Tại sao cần nhiều head?** Các head khác nhau học chú ý đến các loại quan hệ khác nhau:
+- Một số head theo dõi cấu trúc cú pháp (sự đồng ý chủ-động từ)
+- Một số theo dõi coreference (đại từ đến antecedent)
+- Một số theo dõi sự tương đồng ngữ nghĩa
+- Một số chú ý đến các token gần đây (ngữ cảnh cục bộ)
+
+Phép chiếu tuyến tính cuối cùng W_o kết hợp hiểu biết từ tất cả các head về chiều `d_model`.
+
+<CompareTable
+  items={["MHA (chuẩn)", "GQA (nhóm)", "MQA (multi-query)"]}
+  dimensions={["Q heads", "K heads", "V heads", "KV cache size", "Chất lượng", "Dùng điển hình"]}
+  data={[
+    ["32", "32", "1"],
+    ["32", "8", "1"],
+    ["32", "1", "1"],
+    ["Lớn (baseline)", "Nhỏ hơn 4x", "Nhỏ hơn 32x"],
+    ["Tốt nhất", "Gần như tương đương", "Giảm nhẹ"],
+    ["BERT, GPT-2", "LLaMA-3, Mistral", "Biến thể GPT cũ"]
+  ]}
+/>
+
+### Positional Encoding
+
+Self-attention là *permutation-equivariant* — nó xử lý đầu vào như một tập hợp, không phải chuỗi. Không có thông tin vị trí, "the cat sat on the mat" và "the mat sat on the cat" sẽ tạo ra các mẫu attention giống hệt nhau. Positional encoding đưa thông tin thứ tự vào.
+
+#### Sinusoidal (Transformer Gốc)
+
+Bài báo gốc dùng các hàm sinusoidal cố định:
+
+```
+PE(pos, 2i)   = sin(pos / 10000^(2i/d_model))
+PE(pos, 2i+1) = cos(pos / 10000^(2i/d_model))
+```
+
+Mỗi chiều dao động ở tần số khác nhau, tạo "dấu vân tay" duy nhất cho mỗi vị trí. Vị trí tương đối có thể tính bằng tích vô hướng của các vector PE. Được cộng trực tiếp vào token embeddings.
+
+**Hạn chế**: Trộn thông tin vị trí và ngữ nghĩa trong cùng một không gian vector.
+
+#### RoPE (Rotary Position Embeddings)
+
+Được dùng bởi LLaMA, Qwen, Mistral và hầu hết LLM hiện đại. Thay vì cộng vị trí vào embeddings, RoPE xoay các vector Q và K theo góc phụ thuộc vị trí:
+
+```
+RoPE(x, pos) = x * cos(pos * theta) + rotate(x) * sin(pos * theta)
+```
+
+Thuộc tính then chốt: sau khi xoay, tích vô hướng `q_m^T @ k_n` chỉ phụ thuộc vào khoảng cách *tương đối* `m - n`, không phải vị trí tuyệt đối. Điều này mang lại:
+- **Nhận thức vị trí tương đối** mà không cần ma trận vị trí tương đối tường minh
+- **Không có tham số có thể học** — thuần túy hình học
+- **Ngoại suy duyên dáng** ra chuỗi dài hơn (với các kỹ thuật như NTK-aware scaling, YaRN)
+
+RoPE hoạt động trên từng cặp chiều, xoay mỗi cặp trong mặt phẳng 2D ở các tần số tăng dần (như đồng hồ chạy ở các tốc độ khác nhau).
+
+<WhyPrompt
+  question="Tại sao positional encoding quan trọng với self-attention, và RoPE giải quyết hạn chế của sinusoidal encoding như thế nào?"
+  answer="Self-attention vốn là agnostic với thứ tự — nó tính quan hệ giữa tất cả cặp token đồng thời, xử lý chúng như một tập hợp. Không có thông tin vị trí, 'dog bites man' và 'man bites dog' là giống hệt nhau. Sinusoidal encoding cộng một vector vị trí cố định vào mỗi token embedding trước attention, nhưng điều này trộn nội dung ngữ nghĩa với thông tin vị trí trong cùng một không gian vector, tạo ra nhiễu. RoPE thay vào đó xoay các vector Q và K theo góc phụ thuộc vị trí trước tích vô hướng. Vì phép xoay được áp dụng cho Q và K (không phải chính embeddings), tích vô hướng q_m · k_n tự nhiên mã hóa chỉ khoảng cách tương đối (m-n) thông qua các đồng nhất thức lượng giác. Điều này tách biệt lý luận vị trí khỏi nội dung ngữ nghĩa và tạo ra vị trí tương đối thay vì tuyệt đối — giúp tổng quát hóa tốt hơn ra các độ dài chuỗi chưa thấy."
+/>
+
+#### ALiBi (Attention with Linear Biases)
+
+Được dùng bởi MPT, BLOOM. Thay vì sửa đổi embeddings, ALiBi thêm bias tuyến tính vào điểm attention:
+
+```
+Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k) - m * |i - j|) @ V
+```
+
+Trong đó `m` là độ dốc đặc thù của head và `|i-j|` là khoảng cách giữa các vị trí. Các token ở xa bị phạt nặng hơn. Các head khác nhau dùng độ dốc khác nhau, cho một số head tiêu điểm hẹp và một số ngữ cảnh rộng.
+
+**Đánh đổi**: ALiBi huấn luyện nhanh hơn và ngoại suy tốt vượt ra ngoài độ dài huấn luyện, nhưng RoPE thường cho hiệu suất tốt hơn trong context window đã huấn luyện và đã trở thành lựa chọn thống trị trong thực tế.
+
+<CompareTable
+  items={["Sinusoidal", "RoPE", "ALiBi"]}
+  dimensions={["Loại", "Tham số có thể học", "Vị trí tương đối", "Ngoại suy", "Mức độ phổ biến hiện nay", "Áp dụng vào đâu"]}
+  data={[
+    ["Cộng vào", "Cộng vào", "Bias cộng vào"],
+    ["Không", "Không", "Không"],
+    ["Gián tiếp (qua tích vô hướng)", "Có", "Có"],
+    ["Kém", "Tốt (với YaRN)", "Xuất sắc"],
+    ["Hiếm (legacy)", "Thống trị", "Ngách (MPT, BLOOM)"],
+    ["Token embeddings", "Vector Q và K", "Điểm attention"]
+  ]}
+/>
+
+### Layer Normalization
+
+Transformer cần normalization để ổn định quá trình huấn luyện mạng sâu.
+
+#### Pre-Norm vs Post-Norm
+
+- **Post-Norm** (transformer gốc): `output = LayerNorm(x + Sublayer(x))`. Normalization sau residual connection. Khó huấn luyện mạng sâu — gradient phải đi qua normalization trước khi đến đường dẫn residual.
+- **Pre-Norm** (tiêu chuẩn hiện đại): `output = x + Sublayer(LayerNorm(x))`. Normalization trước sublayer. Gradient chảy trực tiếp qua đường dẫn residual, cho phép mạng sâu hơn nhiều. Được dùng bởi GPT-2+, LLaMA, v.v.
+
+#### RMSNorm
+
+LLaMA và hầu hết LLM hiện đại dùng RMSNorm thay vì LayerNorm:
+
+```
+RMSNorm(x) = x / sqrt(mean(x^2) + epsilon) * gamma
+```
+
+Bỏ bước căn giữa giá trị trung bình của LayerNorm (nghiên cứu cho thấy re-centering có ít tác động đến sự ổn định). Nhanh hơn LayerNorm 7-64% với hiệu suất tương đương.
+
+### Feed-Forward Networks (FFN)
+
+Mỗi lớp transformer có một khối FFN sau attention:
+
+```
+FFN(x) = W_2 @ activation(W_1 @ x + b_1) + b_2
+```
+
+Chiều bên trong thường gấp 4 lần chiều model (ví dụ: `d_model=4096` ánh xạ đến `d_ff=16384`). Đây là nơi lưu trữ phần lớn "kiến thức" của mô hình — attention định tuyến thông tin, FFN xử lý nó.
+
+#### SwiGLU Activation
+
+Các LLM hiện đại (LLaMA, Mistral, Qwen) dùng SwiGLU thay vì ReLU:
+
+```
+SwiGLU(x) = Swish(x @ W_gate) * (x @ W_up)
+```
+
+Cơ chế gating (`W_gate` path) học các neuron nào cần kích hoạt, trong khi `W_up` path mang tín hiệu. Điều này tránh vấn đề "dead neuron" của ReLU và cung cấp gradient mượt mà hơn.
+
+## Cách Hoạt Động
+
+### Transformer Block Đầy Đủ
+
+Một transformer block decoder đơn (phong cách LLM hiện đại):
+
+```
+# Pre-norm + Multi-head self-attention
+h = x + MultiHeadAttention(RMSNorm(x))
+
+# Pre-norm + Feed-forward
+output = h + FFN(RMSNorm(h))
+```
+
+Block này được lặp lại L lần (ví dụ: 32 lớp cho LLaMA-7B, 80 lớp cho LLaMA-70B). Các residual connection (`x + ...`) rất quan trọng — chúng cho phép gradient chảy trực tiếp qua mạng và cho phép mỗi lớp học một sự tinh chỉnh gia tăng.
+
+<Diagram title="Kiến Trúc Transformer" steps="Token Embeddings + Positional Encoding → Transformer Block x L (Self-Attention → FFN → Residual) → Output Logits → Token Tiếp Theo" />
+
+### Encoder-Decoder vs Decoder-Only
+
+<CompareTable
+  items={["Encoder-Only (BERT)", "Decoder-Only (GPT/LLaMA)", "Encoder-Decoder (T5)"]}
+  dimensions={["Loại attention", "Có thể sinh?", "Mục tiêu huấn luyện", "Tốt nhất cho", "Đơn giản khi mở rộng", "Ví dụ"]}
+  data={[
+    ["Hai chiều", "Nhân quả (có mask)", "Hai chiều + Nhân quả"],
+    ["Không", "Có", "Có"],
+    ["Masked LM", "Dự đoán token tiếp theo", "Seq-to-seq"],
+    ["Phân loại, embeddings, retrieval", "Sinh, suy luận, agents", "Dịch thuật, tóm tắt"],
+    ["Vừa phải", "Tốt nhất (một stack)", "Phức tạp (hai stack)"],
+    ["BERT, RoBERTa, BGE", "GPT-4, Claude, LLaMA", "T5, BART, Whisper"]
+  ]}
+/>
+
+**Causal mask** (decoder-only): Mask tam giác trên được điền `-inf` trước softmax, ngăn attention đến các token trong tương lai.
+
+### KV Cache: Tại Sao Inference (Không) Chậm
+
+Trong quá trình sinh tự hồi quy, mỗi token mới cần chú ý đến tất cả token trước đó. Theo cách thông thường, điều này tái tính Q, K, V cho toàn bộ chuỗi ở mỗi bước — O(n^2) mỗi token.
+
+**KV Cache** lưu trữ các ma trận K và V từ tất cả token trước đó. Với mỗi token mới, ta chỉ tính vector Q của nó, tra cứu K và V đã cache, và tính điểm attention so với chúng.
+
+```
+# Bước t: sinh token t
+q_t = new_token_embedding @ W_q         # [1, d_k]
+K_cache = append(K_cache, new_k)         # [t, d_k]
+V_cache = append(V_cache, new_v)         # [t, d_v]
+attention_t = softmax(q_t @ K_cache^T / sqrt(d_k)) @ V_cache
+```
+
+**Chi phí bộ nhớ**: Với mỗi token trong cache, ta lưu vector K và V cho mọi lớp và mọi head.
+- LLaMA-2-13B: ~1 MB mỗi token trong cache
+- Context 4K: ~4 GB cache mỗi chuỗi — tương đương với chính trọng số mô hình
+- Đây là lý do tại sao batch size và context length là các nút thắt bộ nhớ chính trong quá trình serving
+
+### Flash Attention
+
+Attention tiêu chuẩn hiện thực hóa ma trận attention đầy đủ `[seq_len, seq_len]` trong GPU HBM (high-bandwidth memory) — đó là O(n^2) bộ nhớ. Flash Attention (Dao et al., 2022) tránh điều này bằng cách:
+
+1. **Tiling**: Chia Q, K, V thành các khối vừa vặn với SRAM (bộ nhớ on-chip nhanh, ~20MB trên A100)
+2. **Online softmax**: Tính softmax gia tăng trong mỗi tile, không bao giờ hiện thực hóa ma trận attention đầy đủ
+3. **Kernel fusion**: Kết hợp nhân ma trận, chia tỷ lệ, masking, softmax và tổng có trọng số thành một GPU kernel duy nhất — loại bỏ các lần đọc/ghi HBM trung gian
+
+**Kết quả**:
+- Nhanh hơn attention tiêu chuẩn 2-4 lần
+- O(n) bộ nhớ thay vì O(n^2)
+- Cho phép huấn luyện với chuỗi dài hơn nhiều
+- Flash Attention 2 (2023): tối ưu hóa thêm cho song song hóa
+- Flash Attention 3 (2024): nhắm đến kiến trúc H100 Hopper, khai thác async tensor cores
+
+### Grouped Query Attention (GQA)
+
+Multi-head attention tiêu chuẩn: mỗi head có phép chiếu Q, K, V riêng. GQA (Ainslie et al., 2023) chia sẻ các K và V head qua các nhóm Q head:
+
+```
+Multi-Head Attention (MHA):  32 Q heads, 32 K heads, 32 V heads
+Grouped Query Attention (GQA): 32 Q heads, 8 K heads, 8 V heads
+Multi-Query Attention (MQA): 32 Q heads, 1 K head, 1 V head
+```
+
+GQA nội suy giữa MHA và MQA. Lợi ích chủ yếu ở thời điểm inference — KV cache nhỏ hơn 4 lần với GQA (8 so với 32 KV heads), cho phép batch size lớn hơn và context dài hơn. Chất lượng gần như giống hệt MHA. Được dùng bởi LLaMA-2-70B, LLaMA-3, Mistral, Gemma, Qwen.
+
+### Sliding Window Attention
+
+Thay vì chú ý đến tất cả token trước đó, mỗi token chỉ chú ý đến `w` token gần nhất (ví dụ: `w = 4096`):
+
+```
+Causal tiêu chuẩn: token tại vị trí i chú ý đến vị trí [0, i]
+Sliding window:    token tại vị trí i chú ý đến vị trí [max(0, i-w), i]
+```
+
+Với L lớp và window size w, thông tin có thể lan truyền qua `L * w` token thông qua residual stream — vậy mô hình 32 lớp với `w=4096` có receptive field hiệu quả là 131K token.
+
+Được dùng bởi Mistral-7B và Gemma (luân phiên các lớp attention đầy đủ và sliding-window). Giảm KV cache về kích thước cố định bất kể độ dài chuỗi.
+
+### Mixture of Experts (MoE)
+
+MoE thay thế FFN đơn trong mỗi transformer block bằng nhiều "expert" FFN và một router được học:
+
+```
+# Router chọn top-k expert cho mỗi token
+gate_scores = softmax(x @ W_router)    # [num_experts]
+top_k_experts = topk(gate_scores, k=2)
+
+# Chỉ expert được kích hoạt mới tính toán
+output = sum(gate_i * Expert_i(x) for i in top_k_experts)
+```
+
+**Mixtral 8x7B**: 8 expert mỗi lớp, routing top-2. Tổng tham số: 47B. Tham số hoạt động mỗi token: ~13B. Đạt chất lượng của mô hình lớn hơn nhiều với chi phí inference của mô hình nhỏ hơn.
+
+**Thách thức chính**:
+- **Load balancing**: Đảm bảo token được phân phối đều qua các expert (auxiliary loss)
+- **Communication overhead**: Trong huấn luyện phân tán, tensor expert có thể nằm trên các GPU khác nhau
+- **Expert collapse**: Một số expert nhận tất cả lưu lượng trong khi số khác không được dùng
+
+## Ứng Dụng Thực Tế
+
+### Tại Sao Kích Thước Context Window Quan Trọng
+
+Context window = độ dài chuỗi tối đa mô hình có thể xử lý. Bị giới hạn bởi:
+- Phạm vi positional encoding (được giảm nhẹ bằng kỹ thuật ngoại suy RoPE)
+- Bộ nhớ KV cache: tăng tuyến tính theo độ dài context
+- Tính toán attention: O(n^2) mà không có tối ưu hóa
+- Dữ liệu huấn luyện: mô hình có thể không đã thấy chuỗi đủ dài
+
+Ứng dụng thực tiễn cho RAG: các chunk ngắn hơn, liên quan hơn thường vượt trội hơn việc nhồi nhét toàn bộ context window.
+
+### Tại Sao Một Số Prompt Hoạt Động Tốt Hơn
+
+- **System prompt ở đầu**: Token đầu tiên luôn nằm trong attention window của mọi token tiếp theo.
+- **"Let's think step by step"**: Buộc mô hình sinh ra các token trung gian, cung cấp nhiều thứ hơn cho cơ chế attention làm việc ở các bước sau.
+- **Few-shot examples**: Cung cấp các mẫu K/V cụ thể để mô hình chú ý khi sinh.
+- **Vấn đề "lost in the middle"**: Các token ở giữa context dài nhận ít attention hơn so với những token ở đầu hoặc cuối — một đặc tính của cách phân phối attention hoạt động.
+
+### Ngăn Xếp Tối Ưu Hóa Inference
+
+Trong production serving, các tối ưu hóa xếp lớp:
+1. **Flash Attention**: Tính toán attention nhanh hơn, ít bộ nhớ hơn
+2. **GQA/MQA**: KV cache nhỏ hơn
+3. **KV cache quantization**: Cache INT8/FP8 giảm bộ nhớ 2-4 lần
+4. **Sliding window**: Cache kích thước cố định cho context dài
+5. **Continuous batching**: Request mới tham gia batch đang chạy mà không cần chờ
+6. **Speculative decoding**: Mô hình draft nhỏ sinh ứng viên, mô hình lớn xác minh song song
+7. **PagedAttention** (vLLM): Quản lý KV cache theo kiểu virtual memory, loại bỏ phân mảnh
+
+## Đánh Đổi Chính
+
+| Quyết định | Ưu điểm | Nhược điểm |
+|----------|-----|-----|
+| Nhiều attention head hơn | Mẫu attention phong phú hơn | Tính toán nhiều hơn, KV cache lớn hơn |
+| d_model lớn hơn | Dung lượng biểu diễn nhiều hơn | Tăng trưởng tham số bậc hai trong FFN |
+| GQA thay vì MHA | KV cache nhỏ hơn, inference nhanh hơn | Mất chất lượng nhẹ (thường không đáng kể) |
+| Sliding window | Bộ nhớ cố định, mở rộng ra bất kỳ độ dài nào | Thông tin ngoài window cần multi-hop qua các lớp |
+| MoE | Dung lượng lớn với chi phí inference thấp | Routing phức tạp, load balancing, khó serving hơn |
+| RoPE thay vì ALiBi | Hiệu suất tốt hơn trong window | Khó ngoại suy hơn (cần YaRN, NTK-scaling) |
+| Pre-norm thay vì Post-norm | Huấn luyện ổn định cho mạng sâu | Động lực gradient hơi khác |
+| Flash Attention | Tăng tốc 2-4 lần, bộ nhớ O(n) | Độ phức tạp triển khai, đặc thù phần cứng |
+| Sâu hơn (nhiều lớp hơn) | Dung lượng suy luận nhiều hơn | Lợi ích giảm dần, khó huấn luyện hơn |
+| Rộng hơn (d_model lớn hơn) | Lưu trữ kiến thức tốt hơn | Bộ nhớ nhiều hơn, chậm hơn mỗi token |
+
+## Đọc Thêm
+
+- [Attention Is All You Need (Vaswani et al., 2017)](https://arxiv.org/abs/1706.03762) — Bài báo transformer gốc
+- [The Illustrated Transformer (Jay Alammar)](https://jalammar.github.io/illustrated-transformer/) — Giới thiệu trực quan tốt nhất
+- [Self-Attention From Scratch (Sebastian Raschka)](https://sebastianraschka.com/blog/2023/self-attention-from-scratch.html) — Hướng dẫn qua code
+- [The Big LLM Architecture Comparison (Sebastian Raschka)](https://magazine.sebastianraschka.com/p/the-big-llm-architecture-comparison) — Khảo sát kiến trúc hiện đại toàn diện
+- [Flash Attention paper (Dao et al., 2022)](https://arxiv.org/abs/2205.14135) — IO-aware attention
+- [GQA paper (Ainslie et al., 2023)](https://arxiv.org/abs/2305.13245) — Grouped query attention
+- [RoPE paper (Su et al., 2021)](https://arxiv.org/abs/2104.09864) — Rotary position embeddings
+- [Dive into Deep Learning: Transformers](https://d2l.ai/chapter_attention-mechanisms-and-transformers/transformer.html) — Tài liệu tham khảo chất lượng giáo trình
+- [KV Caching Explained (Hugging Face)](https://huggingface.co/blog/not-lain/kv-caching) — Hướng dẫn inference thực tiễn
+- [Positional Embeddings Math Guide: RoPE &amp; ALiBi](https://towardsdatascience.com/positional-embeddings-in-transformers-a-math-guide-to-rope-alibi/) — Hướng dẫn toán học chuyên sâu
+
+## Cheatsheet
+
+**Công Thức Attention Cốt Lõi**:
+```
+Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k)) @ V
+```
+
+**Các Chiều Quan Trọng**:
+- `d_model`: chiều embedding (ví dụ: 4096)
+- `d_k = d_v = d_model / n_heads`: chiều mỗi head (ví dụ: 128)
+- `d_ff = 4 * d_model`: chiều bên trong FFN (ví dụ: 16384)
+- KV cache mỗi token mỗi lớp: `2 * n_kv_heads * d_k * bytes_per_param`
+
+**Biến Thể Kiến Trúc**:
+- **Encoder-only** (BERT): hai chiều, phân loại/embedding
+- **Decoder-only** (GPT/LLaMA/Claude): nhân quả, sinh văn bản
+- **Encoder-decoder** (T5/BART): đầu vào hai chiều, đầu ra nhân quả
+
+**Positional Encoding**:
+- Sinusoidal: gốc, cố định, tuyệt đối
+- RoPE: dựa trên xoay, tương đối, không có tham số, phổ biến nhất
+- ALiBi: bias attention tuyến tính, ngoại suy tốt, ít phổ biến hơn hiện nay
+
+**Công Thức LLM Hiện Đại** (phong cách LLaMA-3):
+- Pre-norm với RMSNorm
+- GQA (grouped query attention)
+- RoPE positional encoding
+- SwiGLU activation trong FFN
+- Flash Attention khi huấn luyện
+- KV cache + continuous batching khi serving
+
+**Thứ Bậc Tối Ưu Hóa Inference**:
+1. Flash Attention (tính toán)
+2. GQA/MQA (kích thước KV cache)
+3. KV cache quantization (bộ nhớ)
+4. PagedAttention/vLLM (quản lý bộ nhớ)
+5. Speculative decoding (độ trễ)
+6. Sliding window attention (context dài)
+
+**Toán Học Nhanh**:
+- Độ phức tạp attention: O(n^2 * d)
+- Bộ nhớ KV cache: O(n * L * h_kv * d_k)
+- Tham số FFN mỗi lớp: ~8 * d_model^2 (với SwiGLU)
+- Tổng tham số (decoder-only): ~12 * L * d_model^2 (ước tính thô)

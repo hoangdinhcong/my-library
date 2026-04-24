@@ -1,0 +1,400 @@
+---
+title: "Mở Rộng Cơ Sở Dữ Liệu — Sharding, Replication & Partitioning"
+domain: "system-design"
+tags: [database-scaling, sharding, replication, partitioning, distributed-databases, cap-theorem, connection-pooling, vitess, citus, cockroachdb]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://www.cockroachlabs.com/blog/data-loss-prevention-during-outages-you-might-be-losing-data-without-knowing-it/"
+  - "https://arpitbhayani.me/blogs/replication-strategies/"
+  - "https://designgurus.substack.com/p/database-sharding-101-range-vs-hash"
+  - "https://systemdesignschool.io/domain-knowledge/distributed-transactions"
+  - "https://brandur.org/cloud-databases"
+  - "https://www.percona.com/blog/scaling-postgresql-with-pgbouncer-you-may-need-a-connection-pooler-sooner-than-you-expect/"
+  - "https://www.developers.dev/tech-talk/the-architect-s-guide-to-database-sharding-strategies-a-decision-framework-for-enterprise-scalability.html"
+connections:
+  - "event-driven-architecture-message-queues"
+  - "kubernetes-orchestration"
+  - "caching-strategies-redis-cdn"
+status: "draft"
+---
+
+## Tổng Quan
+
+Mở rộng cơ sở dữ liệu (database scaling) là lĩnh vực đảm bảo tầng dữ liệu của bạn có thể xử lý lượng dữ liệu ngày càng tăng, thông lượng truy vấn cao hơn và yêu cầu độ trễ chặt chẽ hơn mà không trở thành điểm nghẽn của hệ thống. Nó trải dài từ vertical scaling đơn giản (phần cứng mạnh hơn), qua read replicas và partitioning, cho đến full distributed sharding trên nhiều region.
+
+Đối với các kỹ sư cấp cao, kỹ năng quan trọng không phải là biết *cách* shard — mà là biết *khi nào* cần shard và *những giải pháp thay thế nào cần thử trước*. Sharding sớm là một trong những sai lầm kiến trúc tốn kém nhất mà một đội ngũ có thể mắc phải: nó đưa vào sự phức tạp của distributed transactions, những vấn đề đau đầu với cross-shard queries, và chi phí vận hành gần như không thể đảo ngược. Một cloud RDS instance hiện đại (128 vCPUs, 4TB RAM) có thể phục vụ hầu hết các workload trong nhiều năm. Framework ra quyết định quan trọng hơn chi tiết triển khai.
+
+Bài viết này bao gồm toàn bộ thang mở rộng — từ connection pooling và read replicas qua partitioning, các chiến lược sharding, distributed transactions, và bức tranh công cụ thực tế (Vitess, Citus, CockroachDB). Trọng tâm là các framework ra quyết định, đánh đổi, và thực tế vận hành thay vì các định nghĩa sách giáo khoa.
+
+<WhyPrompt
+  question="Tại sao bạn nên khai thác hết vertical scaling trước khi thử horizontal sharding?"
+  answer="Sharding đưa vào sự phức tạp của distributed systems gần như không thể đảo ngược: cross-shard joins trở nên tốn kém hoặc không thể thực hiện, distributed transactions yêu cầu 2PC hoặc Saga patterns, và resharding là một dự án migration lớn. Một cloud instance hiện đại (128 vCPUs, 4TB RAM) xử lý hầu hết workload trong 2-5 năm. Chi phí và rủi ro của sharding sớm hầu như luôn vượt quá lợi ích."
+/>
+
+## Các Khái Niệm Cốt Lõi
+
+### Thang Mở Rộng
+
+Mở rộng cơ sở dữ liệu theo thứ tự này. Mỗi bước rẻ hơn và ít rủi ro hơn bước tiếp theo:
+
+1. **Tối ưu queries & indexes** — EXPLAIN ANALYZE, missing indexes, N+1 queries
+2. **Connection pooling** — PgBouncer, ProxySQL, application-level pools
+3. **Vertical scaling** — instance lớn hơn (CPU, RAM, IOPS)
+4. **Read replicas** — chuyển tải read traffic sang followers
+5. **Caching layer** — Redis/Memcached cho hot data (có thể loại bỏ 90%+ read load)
+6. **Table partitioning** — chia nhỏ các bảng lớn trong một database
+7. **Functional sharding** — database riêng biệt theo domain/service
+8. **Horizontal sharding** — phân phối rows của một bảng qua nhiều database
+
+<Diagram
+  title="Thang Mở Rộng — Thử Theo Thứ Tự"
+  steps={[
+    "Tối ưu queries & indexes (miễn phí, không rủi ro)",
+    "Connection pooling (PgBouncer / ProxySQL)",
+    "Vertical scaling (instance lớn hơn)",
+    "Read replicas (chuyển tải reads)",
+    "Caching layer (Redis / Memcached)",
+    "Table partitioning (trong single DB)",
+    "Functional sharding (DB riêng theo domain)",
+    "Horizontal sharding (phương án cuối cùng)"
+  ]}
+/>
+
+### Vertical vs Horizontal Scaling
+
+<CompareTable
+  items={["Vertical (Scale Up)", "Horizontal (Scale Out)"]}
+  dimensions={["Cách thức", "Giới hạn", "Độ phức tạp", "Rủi ro downtime", "Chi phí", "Transactions"]}
+  data={[
+    ["Máy mạnh hơn", "Nhiều máy hơn"],
+    ["Giới hạn phần cứng (~128 cores, 4TB RAM)", "Gần như không giới hạn"],
+    ["Thấp — cùng code, cùng queries", "Cao — vấn đề distributed systems"],
+    ["Thường cần migration/restart", "Có thể thêm node trực tuyến"],
+    ["Tăng đột biến ở mức cao", "Tuyến tính (commodity hardware)"],
+    ["ACID miễn phí", "Yêu cầu 2PC, Saga, hoặc eventual consistency"]
+  ]}
+/>
+
+**Quy tắc ngón tay cái:** Vertical scaling mang lại cho bạn 2-5 năm trong hầu hết trường hợp. Hãy dùng thời gian đó để thiết kế chiến lược sharding đúng đắn thay vì vội vã thực hiện.
+
+### CAP Theorem Trong Thực Tế
+
+CAP theorem phát biểu rằng một hệ thống phân tán chỉ có thể đảm bảo hai trong ba: **Consistency** (tính nhất quán), **Availability** (tính khả dụng), **Partition tolerance** (khả năng chịu phân vùng). Vì network partitions là không thể tránh khỏi, lựa chọn thực sự nằm giữa CP (nhất quán nhưng có thể từ chối writes trong partitions) và AP (khả dụng nhưng có thể trả về dữ liệu cũ).
+
+Trong thực tế, đây không phải là lựa chọn nhị phân mà là một phổ:
+
+- **Hệ thống CP** (CockroachDB, Spanner): Strong consistency qua consensus protocols. Writes có thể bị trì hoãn trong quá trình leader election nhưng bạn không bao giờ đọc dữ liệu cũ.
+- **Hệ thống AP** (Cassandra, DynamoDB): Luôn có thể ghi, eventually consistent. Conflict resolution (LWW, vector clocks) thêm độ phức tạp vào ứng dụng.
+- **Tunable consistency** (nhiều hệ thống hiện đại): Mức consistency theo từng query. Đọc từ leader để đảm bảo nhất quán, đọc từ bất kỳ replica nào để tăng tốc độ.
+
+**Hướng dẫn thực tế:** Hầu hết OLTP workloads cần consistency cho writes (giao dịch tài chính, inventory) nhưng có thể chấp nhận eventual consistency cho reads (dashboards, analytics, user profiles).
+
+<WhyPrompt
+  question="Tại sao một distributed database không thể vừa nhất quán vừa khả dụng trong quá trình network partition?"
+  answer="Trong partition, hai node không thể giao tiếp. Nếu bạn cho phép writes vào cả hai node (availability), chúng sẽ phân kỳ — vi phạm consistency. Nếu bạn từ chối writes vào một node để giữ nhất quán, bạn hy sinh availability. Bạn phải chọn chế độ lỗi nào ít gây hại hơn cho use case của mình."
+/>
+
+## Cơ Chế Hoạt Động
+
+### Replication
+
+Replication sao chép dữ liệu từ primary (leader) sang một hoặc nhiều replicas (followers). Ba chế độ:
+
+**Synchronous replication:**
+- Primary chờ tất cả replicas ACK trước khi xác nhận write với client
+- Đảm bảo zero data loss (RPO = 0)
+- Latency = max(replica_latency) — một replica chậm làm chậm tất cả writes
+- Không khả thi qua data centers cách &gt; 100km (~1ms mỗi 100 miles do tốc độ ánh sáng)
+- Use case: hệ thống tài chính, dữ liệu cần compliance
+
+**Asynchronous replication:**
+- Primary xác nhận write ngay lập tức, propagate sang replicas ở nền
+- Rủi ro: mất dữ liệu nếu primary crash trước khi propagation (replication lag window)
+- Replication lag thông thường: milliseconds đến seconds dưới tải bình thường
+- Use case: read replicas để scaling, cross-region copies
+
+**Semi-synchronous replication:**
+- Primary chờ K-trong-N replicas ACK (ví dụ: 1 trong 3)
+- Cân bằng độ bền vs thông lượng
+- PostgreSQL: `synchronous_standby_names` với `ANY 1 (replica1, replica2, replica3)`
+- Use case: hầu hết các triển khai production — điểm trung gian thực dụng
+
+### Các Mẫu Read Replica
+
+```
+                    ┌─── Read Replica 1 ◄── Analytics queries
+                    │
+Client ──► Primary ─┼─── Read Replica 2 ◄── API reads
+                    │
+                    └─── Read Replica 3 ◄── Reporting
+```
+
+Các cân nhắc vận hành quan trọng:
+- **Replication lag** — reads từ replicas có thể trả về dữ liệu cũ. Để đảm bảo "read your own writes" consistency, hãy route reads sau write đến primary trong một khoảng thời gian ngắn.
+- **Connection routing** — dùng proxy (ProxySQL, PgBouncer, HAProxy) hoặc application-level logic để điều hướng writes đến primary, reads đến replicas.
+- **Failover** — automated failover (Patroni cho Postgres, MySQL Group Replication, VTOrc cho Vitess) promote một replica lên primary nếu leader bị lỗi.
+
+### Partitioning (Single Database)
+
+Partitioning chia một bảng lớn thành các phần vật lý nhỏ hơn *trong cùng một database instance*. Query planner tự động route queries đến (các) partition phù hợp.
+
+**Range partitioning:**
+```sql
+CREATE TABLE orders (
+    id BIGINT, created_at TIMESTAMP, ...
+) PARTITION BY RANGE (created_at);
+
+CREATE TABLE orders_2025_q1 PARTITION OF orders
+    FOR VALUES FROM ('2025-01-01') TO ('2025-04-01');
+CREATE TABLE orders_2025_q2 PARTITION OF orders
+    FOR VALUES FROM ('2025-04-01') TO ('2025-07-01');
+```
+
+- Tự nhiên với time-series data
+- Hiệu quả cho range queries và data lifecycle (DROP old partitions)
+- Rủi ro: hotspot trên partition hiện tại (tất cả writes mới đều đến latest)
+
+**List partitioning:** Theo enum values (region, status, tenant_id). Tốt cho multi-tenant SaaS.
+
+**Hash partitioning:** Phân phối đều nhưng mất hiệu quả range query.
+
+**Khi nào dùng partitioning vs sharding:**
+- Partition khi một máy đơn có thể chứa toàn bộ dữ liệu nhưng table scans chậm
+- Shard khi dung lượng dữ liệu hoặc write throughput vượt quá khả năng single-machine
+
+### Sharding (Phân Tán)
+
+Sharding phân chia dữ liệu qua nhiều database instances độc lập. Mỗi shard là một database hoàn chỉnh chứa một tập con các rows.
+
+#### Chọn Shard Key (Quyết Định Quan Trọng Nhất)
+
+Shard key xác định shard nào chứa mỗi row. Lựa chọn sai là thảm họa và gần như không thể thay đổi sau này.
+
+**Thuộc tính của một shard key tốt:**
+1. **Cardinality cao** — nhiều giá trị phân biệt (user_id: tốt; country_code: xấu)
+2. **Phân phối đều** — không có giá trị đơn nào chiếm ưu thế trong traffic
+3. **Query affinity** — hầu hết queries đều bao gồm shard key (tránh scatter-gather)
+4. **Growth-proof** — phân phối vẫn đều khi dữ liệu tăng
+
+**Shard keys phổ biến:** `user_id`, `tenant_id`, `order_id`. Tránh timestamp (tất cả writes vào một shard) hoặc các trường cardinality thấp.
+
+#### Các Chiến Lược Sharding
+
+<CompareTable
+  items={["Hash", "Range", "Directory", "Geographic"]}
+  dimensions={["Phân phối", "Range queries", "Rủi ro hotspot", "Tốt nhất cho", "Nhược điểm chính"]}
+  data={[
+    ["Đều (shard = hash(key) % N)", "Dải tuần tự theo shard", "Lookup table → shard", "Theo region người dùng"],
+    ["Xuất sắc", "Hiệu quả trong shard", "N/A (routing linh hoạt)", "Cố ý không đều"],
+    ["Thấp", "Cao trên range mới nhất", "Lookup table là SPOF", "Cross-region queries chậm"],
+    ["OLTP point lookups, sessions", "Time-series, sequential IDs", "Routing phức tạp, quy tắc per-tenant", "GDPR compliance, low latency"],
+    ["Không có range queries qua shards", "Resharding khi tăng trưởng", "Lookup table bottleneck", "Global queries tốn kém"]
+  ]}
+/>
+
+#### Thách Thức Cross-Shard
+
+| Vấn đề | Tác động | Giải pháp |
+|---------|----------|-----------|
+| Cross-shard joins | Scatter-gather tốn kém hoặc không thể | Denormalize, co-locate related data |
+| Cross-shard transactions | Không có ACID boundary chung | 2PC hoặc Saga pattern |
+| Unique constraints | Khó enforce global uniqueness | Application-level checks, UUID generation |
+| Resharding | Downtime migration dữ liệu | Consistent hashing, online migration tools |
+| Schema changes | Phải áp dụng cho tất cả shards | Automated DDL (Vitess, pt-online-schema-change) |
+
+### Connection Pooling
+
+Mỗi database connection tiêu tốn memory (~10MB trong PostgreSQL). Không có pooling, một kiến trúc microservices với 50 pods x 10 connections = 500 connections — đủ để làm cạn kiệt database.
+
+**PgBouncer (PostgreSQL):**
+- Proxy nhẹ, single-threaded
+- Ba chế độ: session (an toàn nhất), transaction (hiệu quả nhất), statement (hạn chế nhất)
+- Transaction pooling được khuyến nghị cho web workloads — cải thiện throughput 3-5x
+- Chạy nhiều PgBouncer instances đằng sau load balancer để HA
+- Tune: `default_pool_size` (connections đến DB), `max_client_conn` (connections từ apps)
+
+**ProxySQL (MySQL):**
+- Proxy multi-threaded, query-aware
+- Có thể route reads/writes đến các backends khác nhau
+- Query caching, query rewriting, connection multiplexing
+- Tích hợp với MySQL replication topology
+
+**Application-level pooling:**
+- HikariCP (Java), pgx pool (Go), SQLAlchemy pool (Python)
+- Ít chi phí vận hành hơn nhưng không chia sẻ cross-service
+- Không thể multiplex connections qua microservices
+
+### Distributed Transactions
+
+Khi dữ liệu trải rộng nhiều shards hoặc services, ACID transactions trở thành vấn đề phối hợp phân tán.
+
+**Two-Phase Commit (2PC):**
+```
+Phase 1 (Prepare): Coordinator hỏi tất cả participants "Bạn có thể commit không?"
+Phase 2 (Commit):  Nếu tất cả đồng ý → "Commit". Nếu có người từ chối → "Abort".
+```
+- Đảm bảo atomicity qua các participants
+- Blocking protocol: nếu coordinator crash, participants giữ locks vô thời hạn
+- Latency cao: tất cả participants phải phản hồi trước khi bất kỳ ai tiến tiếp
+- Không scale vượt quá ~10 participants
+- Use case: cập nhật financial ledger, các thao tác cần compliance
+
+**Saga Pattern:**
+```
+Step 1: Đặt vé máy bay ──► Step 2: Giữ phòng khách sạn ──► Step 3: Thanh toán
+         │                         │                               │
+   (compensate:              (compensate:                   (compensate:
+    hủy vé)                   hủy phòng)                    hoàn tiền)
+```
+- Mỗi bước commit cục bộ; lỗi kích hoạt compensating transactions theo chiều ngược lại
+- Hai kiểu orchestration:
+  - **Choreography** — services publish events, các service khác phản ứng (tách rời, khó debug)
+  - **Orchestration** — central coordinator điều phối luồng (tường minh, single point of failure)
+- Không có global locks — throughput và availability cao hơn
+- Intermediate states hiển thị (eventual consistency)
+- Use case: e-commerce checkout, đặt vé du lịch, bất kỳ multi-service workflow nào
+
+**Khi nào dùng cái nào:**
+
+| Tiêu chí | 2PC | Saga |
+|----------|-----|------|
+| Yêu cầu consistency | Strong (immediate) | Eventual |
+| Chấp nhận latency | Latency cao OK | Cần latency thấp |
+| Số participants | Ít (&lt;10) | Nhiều |
+| Phục hồi lỗi | Phụ thuộc coordinator | Self-healing (compensations) |
+| Phù hợp cho | Core ledger, compliance | User-facing workflows |
+
+## Ứng Dụng Thực Tế
+
+### Framework Ra Quyết Định Chọn Database
+
+| Nhu cầu | Chọn | Lý do |
+|---------|------|-------|
+| Single-node PostgreSQL là đủ | PostgreSQL | Đừng shard nếu chưa cần |
+| PostgreSQL + horizontal read/write scaling | Citus | Postgres extension, thay đổi ứng dụng tối thiểu |
+| MySQL ở quy mô YouTube | Vitess | Sharding middleware đã được kiểm chứng, online DDL |
+| Multi-region strong consistency | CockroachDB | Serializable isolation, automatic rebalancing |
+| Schemaless + horizontal scaling | MongoDB | Built-in sharding, flexible schema |
+| Write-heavy, massive scale, AP | Cassandra / ScyllaDB | LSM-tree, tunable consistency |
+| Time-series data | TimescaleDB / InfluxDB | Tối ưu cho append-heavy, range queries |
+
+### Bức Tranh Công Cụ
+
+**Vitess (MySQL sharding middleware):**
+- Cung cấp cho YouTube, Slack, GitHub
+- VTGate xử lý query routing và connection pooling
+- VTTablet quản lý các MySQL instances riêng lẻ
+- Online DDL, automated resharding, VTOrc cho failover
+- Độ phức tạp vận hành cao — nhiều thành phần cần deploy
+- Tốt nhất cho: đội ngũ đang dùng MySQL cần horizontal scaling
+
+**Citus (PostgreSQL extension):**
+- Distributed tables qua `create_distributed_table('orders', 'tenant_id')`
+- Reference tables được replicate đến tất cả nodes (để joins)
+- Co-location: các bảng sharded trên cùng key có thể làm local joins
+- Có sẵn dưới dạng Azure managed service hoặc self-hosted
+- HA story yếu hơn so với Vitess (đang cải thiện năm 2026)
+- Tốt nhất cho: multi-tenant SaaS, real-time analytics trên PostgreSQL
+
+**CockroachDB (NewSQL):**
+- Tương thích PostgreSQL wire protocol
+- Automatic range-based sharding với rebalancing
+- Serializable isolation qua MVCC + Raft consensus
+- Multi-region locality-aware placement
+- Write latency cao hơn single-node Postgres (consensus overhead)
+- Tốt nhất cho: ứng dụng toàn cầu cần strong consistency ở mọi nơi
+
+### Playbook Mở Rộng Thực Tế
+
+**Phase 1: Tối ưu (0-100K users)**
+- Tối ưu queries, indexing đúng đắn, EXPLAIN ANALYZE
+- Connection pooling (PgBouncer)
+- Application-level caching (Redis)
+
+**Phase 2: Read Scaling (100K-1M users)**
+- Thêm read replicas (1 primary + 2-3 replicas)
+- Route reads đến replicas, writes đến primary
+- Implement "read your own writes" pattern
+
+**Phase 3: Write Scaling (1M-10M users)**
+- Table partitioning cho các bảng lớn
+- Functional sharding (database riêng biệt theo service)
+- Đánh giá: bottleneck là dung lượng dữ liệu hay write throughput?
+
+**Phase 4: Horizontal Sharding (10M+ users)**
+- Chọn shard key cẩn thận (tenant_id cho SaaS, user_id cho consumer)
+- Triển khai qua Vitess, Citus, hoặc application-level sharding
+- Lên kế hoạch cho cross-shard query patterns
+- Đầu tư vào observability: per-shard metrics, replication lag monitoring
+
+## Các Đánh Đổi Chính
+
+### Sharding: Lợi Ích vs Chi Phí
+
+**Lợi ích:**
+- Write scalability gần tuyến tính
+- Data locality (giữ dữ liệu gần người dùng)
+- Fault isolation (một shard down không ảnh hưởng toàn bộ)
+- Regulatory compliance (geo-sharding)
+
+**Chi phí:**
+- Cross-shard joins tốn kém hoặc không thể thực hiện
+- Distributed transactions tăng latency và độ phức tạp
+- Resharding là một dự án migration lớn
+- Độ phức tạp vận hành: N databases cần monitor, vá lỗi, backup
+- Schema changes phải được phối hợp qua tất cả shards
+- Testing khó hơn (cần môi trường test multi-shard)
+
+### Replication: Consistency vs Performance
+
+- Synchronous = strong consistency nhưng write latency gắn với replica chậm nhất
+- Asynchronous = writes nhanh nhưng có rủi ro mất dữ liệu và stale reads
+- Semi-synchronous = điểm trung gian thực dụng cho hầu hết production systems
+
+### Partitioning vs Sharding
+
+- Partitioning: đơn giản hơn, cùng ACID guarantees, nhưng bị giới hạn bởi khả năng single-machine
+- Sharding: horizontal scale không giới hạn, nhưng phức tạp distributed systems
+- **Luôn thử partitioning trước sharding**
+
+## Đọc Thêm
+
+- [CockroachDB: Data Loss Prevention During Outages](https://www.cockroachlabs.com/blog/data-loss-prevention-during-outages-you-might-be-losing-data-without-knowing-it/) — Giải thích xuất sắc về rủi ro sync vs async replication
+- [Arpit Bhayani: Replication Strategies](https://arpitbhayani.me/blogs/replication-strategies/) — Deep dive về sync, async, semi-sync
+- [Database Sharding 101: Range vs Hash vs Geo](https://designgurus.substack.com/p/database-sharding-101-range-vs-hash) — So sánh chiến lược với use cases
+- [Distributed Transactions: 2PC, Saga, and Coordination](https://systemdesignschool.io/domain-knowledge/distributed-transactions) — Các pattern thực tế cho cross-shard transactions
+- [Vitess vs CockroachDB: Cloud Native Databases](https://www.wallarm.com/cloud-native-products-101/vitess-vs-cockroachdb-cloud-native-databases) — So sánh kiến trúc
+- [Scaling PostgreSQL with PgBouncer](https://www.percona.com/blog/scaling-postgresql-with-pgbouncer-you-may-need-a-connection-pooler-sooner-than-you-expect/) — Best practices connection pooling
+- [Database Sharding Decision Framework](https://www.developers.dev/tech-talk/the-architect-s-guide-to-database-sharding-strategies-a-decision-framework-for-enterprise-scalability.html) — Khi nào và cách shard
+
+## Cheatsheet
+
+**Thang Mở Rộng (thử theo thứ tự):**
+1. Tối ưu queries/indexes → 2. Connection pooling → 3. Vertical scaling → 4. Read replicas → 5. Caching → 6. Partitioning → 7. Functional sharding → 8. Horizontal sharding
+
+**Các Chiến Lược Sharding:**
+- **Hash**: phân phối đều, không có range queries, `shard = hash(key) % N`
+- **Range**: ordered scans, rủi ro hotspot trên range mới nhất
+- **Directory**: routing linh hoạt, lookup table bottleneck
+- **Geo**: low latency, compliance, đau đầu với cross-region queries
+
+**Checklist Shard Key:** Cardinality cao + phân phối đều + query affinity + growth-proof
+
+**Các Chế Độ Replication:**
+- **Sync**: zero data loss, write latency cao, giới hạn khoảng cách &lt;100km
+- **Async**: writes nhanh, có thể mất dữ liệu, không giới hạn khoảng cách
+- **Semi-sync**: K-trong-N ACK, tốt nhất của cả hai
+
+**CAP trong thực tế:** CP (CockroachDB, Spanner) vs AP (Cassandra, DynamoDB) — hầu hết OLTP muốn CP cho writes, AP cho reads
+
+**Distributed Transactions:**
+- **2PC**: strong consistency, blocking, &lt;10 participants, compliance workloads
+- **Saga**: eventual consistency, non-blocking, compensation logic, user-facing flows
+
+**Connection Pooling:**
+- PgBouncer: transaction mode, `default_pool_size` = 20-50 per backend
+- Giữ direct Postgres connections &lt; 200-300 dù trên instances lớn
+- Dự trữ 5-10 connections cho admin/emergency
+
+**Quyết Định Nhanh:** "Một Postgres đơn với read replicas có xử lý được không?" → Nếu có, đừng shard.

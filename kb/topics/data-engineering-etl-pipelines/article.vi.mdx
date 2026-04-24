@@ -1,0 +1,327 @@
+---
+title: "Data Engineering — Pipeline ETL/ELT & Modern Data Stack"
+domain: "devops"
+tags: [data-engineering, etl, elt, data-pipeline, airflow, dbt, data-warehouse, kafka, data-quality]
+created: "2026-04-10"
+updated: "2026-04-21"
+sources:
+  - "https://www.getdbt.com/blog/etl-tools-data-pipeline-architecture"
+  - "https://www.montecarlodata.com/blog-what-is-data-observability/"
+  - "https://www.alation.com/blog/modern-data-stack-explained/"
+  - "https://flink.apache.org/2025/11/11/from-stream-to-lakehouse-kafka-ingestion-with-the-flink-dynamic-iceberg-sink/"
+  - "https://www.zenml.io/blog/orchestration-showdown-dagster-vs-prefect-vs-airflow"
+  - "https://www.hopsworks.ai/dictionary/feature-store"
+connections:
+  - "event-driven-architecture-message-queues"
+  - "database-scaling-sharding-replication"
+  - "kubernetes-orchestration"
+  - "docker-containerization"
+  - "ai-agents-agentic-workflows"
+status: "draft"
+---
+
+## Tổng Quan
+
+Data engineering là lĩnh vực thiết kế, xây dựng và duy trì các hệ thống thu thập, lưu trữ và biến đổi dữ liệu thô thành các định dạng có thể sử dụng cho phân tích, báo cáo và machine learning. Về cốt lõi, data engineering trả lời câu hỏi: làm thế nào để di chuyển dữ liệu một cách đáng tin cậy từ nơi nó được tạo ra đến nơi nó được sử dụng, đồng thời biến đổi dữ liệu dọc đường để nó sạch, nhất quán và kịp thời?
+
+**Modern data stack** đề cập đến một kiến trúc cloud-native, dạng module, trong đó các công cụ tốt nhất trong từng lĩnh vực xử lý các mối quan tâm cụ thể — ingestion (Fivetran, Airbyte), storage (Snowflake, BigQuery, Databricks), transformation (dbt), orchestration (Airflow, Dagster, Prefect), và observability (Monte Carlo, Great Expectations). Điều này thay thế các nền tảng ETL nguyên khối của quá khứ (Informatica, SSIS) bằng các công cụ có thể kết hợp, dựa trên API, cho phép scale compute và storage độc lập với nhau.
+
+Hiểu về data engineering quan trọng với bất kỳ senior engineer nào, vì hầu như mọi hệ thống production đều tạo ra dữ liệu phục vụ cho dashboards, mô hình ML, hoặc các quyết định kinh doanh. Dù bạn đang xây dựng microservices hướng sự kiện, thiết kế API, hay chạy ML pipeline, lớp data engineering nằm giữa các hệ thống vận hành và lớp phân tích/AI khai thác giá trị từ dữ liệu đó.
+
+## Khái Niệm Cốt Lõi
+
+### ETL vs ELT
+
+**ETL (Extract, Transform, Load)** là mẫu truyền thống: dữ liệu được trích xuất từ nguồn, biến đổi trong một lớp xử lý riêng biệt (thường là một ETL server chuyên dụng), rồi mới được tải vào data warehouse đích. Điều này cần thiết khi warehouse có compute hạn chế và storage đắt đỏ — bạn phải làm sạch và giảm khối lượng dữ liệu trước khi tải vào.
+
+**ELT (Extract, Load, Transform)** là mặc định hiện đại. Dữ liệu thô được trích xuất và tải vào cloud warehouse trước, sau đó mới được biến đổi tại chỗ bằng năng lực compute của chính warehouse đó. Điều này khả thi vì cloud warehouse (Snowflake, BigQuery, Redshift) cung cấp compute gần như không giới hạn theo yêu cầu.
+
+<WhyPrompt
+  question="Tại sao ngành lại chuyển từ ETL sang ELT? Điều gì thay đổi khiến ELT trở nên khả thi?"
+  answer="Cloud warehouses (Snowflake, BigQuery, Redshift) làm cho compute trở nên co giãn và rẻ. Trước đây, warehouse có compute cố định và đắt tiền nên phải tối thiểu hóa khối lượng dữ liệu trước khi tải. Giờ đây bạn có thể tải dữ liệu thô và scale compute theo yêu cầu cho việc biến đổi. ELT cũng bảo tồn dữ liệu thô, cho phép schema-on-read và xử lý lại khi yêu cầu thay đổi."
+/>
+
+<CompareTable
+  items={["ETL", "ELT"]}
+  dimensions={["Vị trí biến đổi", "Tính khả dụng của dữ liệu", "Lưu giữ dữ liệu thô", "Mở rộng compute", "Tính linh hoạt", "Phù hợp nhất cho"]}
+  data={[
+    ["Staging server", "Bên trong warehouse"],
+    ["Sau khi biến đổi hoàn tất", "Ngay sau khi tải"],
+    ["Thường bị mất", "Được bảo tồn trong warehouse"],
+    ["Bị giới hạn bởi ETL server", "Warehouse compute co giãn"],
+    ["Schema cố định từ đầu", "Schema-on-read, có thể cải tiến sau"],
+    ["Tuân thủ, che PII", "Analytics, ML, khám phá"]
+  ]}
+/>
+
+**Khi nào ETL vẫn thắng**: Tuân thủ PII/GDPR (phải che trước khi tải), môi trường bị giới hạn băng thông, hoặc khi cần giảm khối lượng dữ liệu trước khi tải vào đích nhạy cảm về chi phí.
+
+### Data Warehouse vs Data Lake vs Lakehouse
+
+**Data Warehouse** (Snowflake, BigQuery, Redshift): Lưu trữ dạng columnar có cấu trúc, tối ưu cho SQL analytics. Schema-on-write. Truy vấn nhanh trên dữ liệu có cấu trúc. Đắt tiền ở quy mô petabyte.
+
+**Data Lake** (S3, GCS, ADLS): Lưu trữ thô cho bất kỳ định dạng dữ liệu nào — có cấu trúc, bán cấu trúc, phi cấu trúc. Schema-on-read. Storage rẻ. Về mặt lịch sử hay bị trở thành "data swamp" khi thiếu quản trị.
+
+**Data Lakehouse** (Databricks/Delta Lake, Apache Iceberg, Apache Hudi): Kết hợp ưu điểm của cả hai — object storage rẻ kết hợp ACID transactions, schema enforcement và time-travel. Các open table format (Iceberg, Delta Lake) thêm độ tin cậy kiểu warehouse vào lake storage.
+
+```
+Data Lake (rẻ, linh hoạt, lộn xộn)
+    + ACID transactions
+    + Schema enforcement
+    + Time travel
+    + Partition evolution
+    = Data Lakehouse
+```
+
+**Apache Iceberg** đã nổi lên là open table format hàng đầu tính đến 2025-2026, với hỗ trợ native từ Snowflake, Databricks, AWS, Dremio, và Flink. Nó cung cấp hidden partitioning, schema evolution, và snapshot isolation mà không bị vendor lock-in.
+
+### Các Mẫu Ingestion
+
+**Batch ingestion**: Trích xuất định kỳ theo lịch (mỗi giờ, mỗi ngày). Công cụ: Airbyte, Fivetran, custom scripts. Phù hợp cho: analytics workloads, kiểm soát chi phí, khi độ trễ vài giờ là chấp nhận được.
+
+**Streaming ingestion**: Luồng dữ liệu thời gian thực liên tục. Công cụ: Kafka, Kafka Connect, AWS Kinesis, Pub/Sub. Phù hợp cho: dashboard thời gian thực, phát hiện gian lận, giám sát vận hành.
+
+**Change Data Capture (CDC)**: Bắt các thay đổi ở mức hàng từ database nguồn trong thời gian thực. Công cụ: Debezium (open-source, dựa trên Kafka), Fivetran CDC, AWS DMS. CDC cho phép replication gần thời gian thực mà không cần quét toàn bảng.
+
+**Micro-batch**: Dạng lai — các batch nhỏ thường xuyên (mỗi 1-15 phút). Spark Structured Streaming và Flink có thể hoạt động theo chế độ này. Đơn giản hơn streaming thực sự với độ trễ thấp hơn batch theo giờ.
+
+<Diagram
+  title="Phổ các Mẫu Ingestion"
+  steps={[
+    "Batch (mỗi giờ/ngày) — Airbyte, Fivetran",
+    "Micro-batch (1–15 phút) — Spark Structured Streaming",
+    "CDC (gần thời gian thực) — Debezium + Kafka",
+    "Streaming (liên tục) — Kafka + Flink"
+  ]}
+/>
+
+## Cách Hoạt Động
+
+### Kiến Trúc Pipeline ELT Hiện Đại
+
+Một pipeline ELT hiện đại điển hình chạy qua các giai đoạn sau:
+
+```
+Nguồn              Ingestion          Lưu trữ          Biến đổi        Phục vụ
+┌──────────┐      ┌──────────┐       ┌──────────┐     ┌──────────┐    ┌──────────┐
+│ Postgres │──CDC─→│          │       │          │     │          │    │ BI Tools │
+│ APIs     │──API─→│ Airbyte/ │──────→│Snowflake │────→│   dbt    │───→│ Looker   │
+│ S3 files │──bulk→│ Fivetran │       │ BigQuery │     │ (SQL)    │    │ ML/AI    │
+│ Kafka    │─stream│          │       │Databricks│     │          │    │ Reverse  │
+│ Events   │──────→│          │       │          │     │          │    │ ETL      │
+└──────────┘      └──────────┘       └──────────┘     └──────────┘    └──────────┘
+                       │                  │                │                │
+                       └──────────────────┴────────────────┘                │
+                                Điều phối bởi Airflow/Dagster               │
+                                                                            │
+                         Giám sát bởi Monte Carlo / Great Expectations ─────┘
+```
+
+### dbt (Data Build Tool)
+
+dbt là công cụ tiêu chuẩn cho phần "T" trong ELT. Nó cho phép bạn viết các transformation dưới dạng SQL SELECT statement, được tổ chức thành các model, với các best practice kỹ thuật phần mềm tích hợp sẵn:
+
+- **Models**: Các file SQL định nghĩa transformation. Mỗi model là một SELECT mà dbt vật chất hóa thành table hoặc view.
+- **Materializations**: `view` (nhẹ), `table` (rebuild toàn bộ), `incremental` (append/merge các hàng mới), `ephemeral` (CTE, không vật chất hóa).
+- **Testing**: Các test tích hợp cho uniqueness, not-null, tính toàn vẹn tham chiếu, accepted values. Custom tests qua SQL.
+- **Documentation**: Tự động tạo từ YAML, tạo ra một data catalog có thể duyệt qua.
+- **Lineage**: DAG các phụ thuộc model, được hiển thị trong dbt docs.
+
+```sql
+-- models/marts/core/fct_orders.sql
+{{ config(materialized='incremental', unique_key='order_id') }}
+
+SELECT
+    o.order_id,
+    o.customer_id,
+    o.order_date,
+    SUM(oi.quantity * oi.unit_price) AS order_total,
+    COUNT(oi.item_id) AS item_count
+FROM {{ ref('stg_orders') }} o
+JOIN {{ ref('stg_order_items') }} oi ON o.order_id = oi.order_id
+{% if is_incremental() %}
+WHERE o.order_date > (SELECT MAX(order_date) FROM {{ this }})
+{% endif %}
+GROUP BY 1, 2, 3
+```
+
+**Quy ước cấu trúc dbt project**:
+```
+models/
+  staging/          -- 1:1 với source tables, làm sạch nhẹ
+    stg_orders.sql
+    stg_customers.sql
+  intermediate/     -- business logic joins
+    int_order_enriched.sql
+  marts/            -- lớp tiêu thụ cuối cùng
+    core/
+      fct_orders.sql
+      dim_customers.sql
+```
+
+### Orchestration: Airflow vs Dagster vs Prefect
+
+**Apache Airflow** (được áp dụng rộng rãi nhất, 80k+ tổ chức):
+- DAG được định nghĩa bằng Python, mô hình tập trung vào task
+- Airflow 3.0 (tháng 4/2025): UI cải tiến, scaling tốt hơn, Cosmos tích hợp với dbt
+- Điểm mạnh: hệ sinh thái khổng lồ, đã chứng minh ở quy mô lớn, 30%+ người dùng giờ dùng cho MLOps
+- Điểm yếu: trải nghiệm phát triển local, setup phức tạp, các quirk trong DAG serialization
+
+**Dagster** (tập trung vào asset, thiết kế hiện đại):
+- Tổ chức pipeline xung quanh các data asset (bảng, mô hình ML) thay vì task
+- Software-defined assets với typing, testing và lineage tích hợp
+- Components framework (GA tháng 10/2025): các building block tiêu chuẩn hóa
+- Điểm mạnh: trải nghiệm phát triển local tốt nhất, asset lineage, IO manager tích hợp
+- Điểm yếu: hệ sinh thái nhỏ hơn, đường cong học tập dốc hơn với những người từng dùng Airflow
+
+**Prefect** (thân thiện với developer, Python-first):
+- API dựa trên decorator — `@flow` và `@task` trên các Python function thông thường
+- Xuất sắc cho các workflow động, hướng sự kiện
+- Mô hình hybrid/self-serve mạnh mẽ
+- Điểm mạnh: API đơn giản nhất, phù hợp cho team nặng Python, xử lý lỗi tốt
+- Điểm yếu: hệ sinh thái kém trưởng thành hơn, mô hình cloud-centric
+
+**Khung ra quyết định**:
+- Đã có Airflow DAG hoặc team lớn? Giữ **Airflow**.
+- Dự án greenfield, muốn asset lineage và testing? Chọn **Dagster**.
+- Team nặng Python, workflow động, setup nhanh? Chọn **Prefect**.
+
+<Quiz question="Một nền tảng dữ liệu greenfield mới cần asset lineage mạnh, testing tích hợp, và trải nghiệm phát triển local tốt nhất. Orchestrator nào phù hợp nhất?">
+  <Option>Airflow — có hệ sinh thái và cộng đồng lớn nhất</Option>
+  <Option correct>Dagster — mô hình asset-centric với lineage và testing tích hợp</Option>
+  <Option>Prefect — API dựa trên decorator dễ học nhất</Option>
+  <Option>Kafka — xử lý điều phối sự kiện thời gian thực natively</Option>
+</Quiz>
+
+### Streaming: Kafka + Flink
+
+**Apache Kafka** đóng vai trò như hệ thần kinh trung ương cho dữ liệu thời gian thực. Đây là một distributed event log tách biệt producer khỏi consumer với các message stream bền vững, có thể phát lại.
+
+**Apache Flink** cung cấp stateful stream processing — windowing, joins, aggregations và complex event processing trên các Kafka stream. Flink có thể ghi trực tiếp vào Iceberg table thông qua Dynamic Iceberg Sink, cho phép kiến trúc lakehouse thống nhất cả batch lẫn streaming.
+
+```
+Producers → Kafka Topics → Flink (xử lý) → Iceberg Tables / Warehouse
+                ↓
+          Kafka Connect → Tải trực tiếp vào warehouse (đường đơn giản hơn)
+```
+
+**Kafka + Flink + Iceberg** là stack đang nổi lên cho streaming lakehouse, thay thế kiến trúc Lambda cũ (lớp batch và speed riêng biệt) bằng một cách tiếp cận thống nhất.
+
+## Ứng Dụng Thực Tiễn
+
+### Pattern 1: Analytics ELT Pipeline
+**Stack**: Airbyte + Snowflake + dbt + Airflow + Looker
+**Flow**: Airbyte đồng bộ dữ liệu từ Postgres, Stripe, Salesforce vào lớp raw của Snowflake. dbt biến đổi qua staging → intermediate → marts. Airflow điều phối chạy hàng ngày. Looker kết nối tới các mart table.
+
+### Pattern 2: Real-Time Events Pipeline
+**Stack**: Kafka + Flink + Iceberg + Trino
+**Flow**: Các event ứng dụng stream vào Kafka. Flink xử lý, làm phong phú và ghi vào các Iceberg table trên S3. Trino cung cấp lớp truy vấn SQL cho cả dữ liệu thời gian thực lẫn lịch sử.
+
+### Pattern 3: ML Feature Pipeline
+**Stack**: Kafka + Flink + Feature Store (Feast/Tecton) + Snowflake
+**Flow**: Các event thô chạy qua Kafka. Flink tính toán streaming feature (ví dụ: số lần mua trong 1 giờ gần nhất). Feature lưu vào online store (Redis/DynamoDB) để phục vụ và offline store (Snowflake/S3) để training. Điều này tách rời feature engineering khỏi model training.
+
+### Pattern 4: Reverse ETL
+**Stack**: Census/Hightouch + Snowflake + Salesforce/HubSpot
+**Flow**: Các analytics model trong Snowflake (ví dụ: điểm sức khỏe khách hàng được tính bởi dbt) được đồng bộ ngược trở lại các công cụ vận hành như Salesforce, cho phép hành động dựa trên dữ liệu trong quy trình kinh doanh.
+
+## Đánh Đổi Quan Trọng
+
+### Ưu Điểm của ELT
+- Lặp nhanh hơn: tải một lần, biến đổi nhiều cách
+- Bảo tồn dữ liệu thô: xử lý lại khi yêu cầu thay đổi
+- Tận dụng tính co giãn compute của warehouse
+- dbt làm cho transformation có thể test và quản lý version
+
+### Nhược Điểm của ELT
+- Chi phí compute warehouse cao hơn nếu transformation kém hiệu quả
+- Dữ liệu thô trong warehouse có thể gây lo ngại tuân thủ (PII)
+- Debug ELT phân tán (ingestion + transform + serve) khó hơn ETL nguyên khối
+
+### Warehouse vs Lakehouse
+
+<CompareTable
+  items={["Warehouse (Snowflake/BQ)", "Lakehouse (Iceberg/Delta)"]}
+  dimensions={["Hiệu năng truy vấn", "Chi phí ở quy mô lớn", "Định dạng dữ liệu", "Vendor lock-in", "Hỗ trợ streaming", "Hỗ trợ ML workload"]}
+  data={[
+    ["Xuất sắc, được tối ưu", "Tốt, đang cải thiện nhanh"],
+    ["Compute đắt tiền", "Storage rẻ, compute linh hoạt"],
+    ["Nội bộ độc quyền", "Mở (Parquet + metadata)"],
+    ["Cao", "Thấp (open table formats)"],
+    ["Hạn chế", "Native (Flink + Iceberg)"],
+    ["Tập trung SQL", "Python/Spark native"]
+  ]}
+/>
+
+### Đánh Đổi Orchestrator
+- **Airflow**: nhu cầu tuyển dụng cao nhất, cộng đồng lớn nhất, nhưng gánh nặng vận hành nặng hơn
+- **Dagster**: DX tốt nhất cho dự án mới, nhưng nguồn nhân lực ít hơn
+- **Prefect**: prototype nhanh nhất, nhưng ít được thử nghiệm ở quy mô cực lớn
+
+## Chất Lượng Dữ Liệu & Observability
+
+Chất lượng dữ liệu có năm trụ cột: **freshness** (dữ liệu có đến đúng giờ không?), **volume** (số lượng hàng có như kỳ vọng?), **distribution** (giá trị có trong phạm vi kỳ vọng?), **schema** (cột có thay đổi không?), và **lineage** (dữ liệu này đến từ đâu?).
+
+**Các phương pháp testing** (theo lớp):
+1. **dbt tests**: Schema tests (unique, not_null, accepted_values, relationships) chạy như một phần của bước transform
+2. **Great Expectations**: Kiểm định dữ liệu có lập trình, open-source, tích hợp vào pipeline
+3. **Monte Carlo**: Phát hiện anomaly bằng ML, giám sát tự động trên toàn stack
+4. **Soda**: Kiểm tra chất lượng dữ liệu khai báo trong YAML
+
+**Data contracts**: Một thực hành đang nổi lên trong đó các upstream producer đồng ý về schema, SLA và đảm bảo chất lượng — chuyển chất lượng dữ liệu sang bên trái về phía nguồn thay vì phát hiện vấn đề ở hạ nguồn.
+
+## Data Engineering cho AI/ML
+
+Lớp data engineering là cơ sở hạ tầng quan trọng cho các hệ thống ML:
+
+- **Feature stores** (Feast, Tecton, Hopsworks): Kho lưu trữ tập trung các ML feature với lưu trữ kép — offline (columnar, cho training) và online (độ trễ thấp, cho serving). Loại bỏ training-serving skew.
+- **Kiến trúc FTI**: Phân tách hệ thống ML thành **Feature pipelines** (data engineer), **Training pipelines** (data scientist), và **Inference pipelines** (ML engineer). Mỗi pipeline được phát triển, test và triển khai độc lập.
+- **Vector pipelines**: Cho RAG và AI dựa trên embedding, data engineering bao gồm chunking tài liệu, tạo embedding và tải vào vector database — về bản chất là một ELT pipeline chuyên biệt.
+
+## Đọc Thêm
+
+- [How ETL tools fit into modern data pipeline architecture — dbt Labs](https://www.getdbt.com/blog/etl-tools-data-pipeline-architecture)
+- [What Is Data Observability? — Monte Carlo](https://www.montecarlodata.com/blog-what-is-data-observability/)
+- [Modern Data Stack 2026 — Alation](https://www.alation.com/blog/modern-data-stack-explained/)
+- [Apache Flink Dynamic Iceberg Sink](https://flink.apache.org/2025/11/11/from-stream-to-lakehouse-kafka-ingestion-with-the-flink-dynamic-iceberg-sink/)
+- [Orchestration Showdown: Dagster vs Prefect vs Airflow — ZenML](https://www.zenml.io/blog/orchestration-showdown-dagster-vs-prefect-vs-airflow)
+- [Feature Store Definitive Guide — Hopsworks](https://www.hopsworks.ai/dictionary/feature-store)
+- [Streaming Data Lakehouse with Kafka, Flink, and Iceberg](https://www.arecadata.com/streaming-data-lake-foundations-with-kafka-flink-and-iceberg/)
+- [Airflow vs Dagster vs Prefect 2026](https://bix-tech.com/airflow-vs-dagster-vs-prefect-which-workflow-orchestrator-should-you-choose-in-2026/)
+
+## Cheatsheet
+
+**ETL vs ELT**:
+- ETL: Biến đổi trước khi tải (cũ, tuân thủ). ELT: Tải rồi biến đổi (mặc định hiện đại)
+- ELT thắng khi warehouse compute co giãn được và bạn muốn bảo tồn dữ liệu thô
+
+**Các lớp Modern Data Stack**:
+- Ingest: Airbyte, Fivetran, Kafka, Debezium (CDC)
+- Store: Snowflake, BigQuery, Redshift, Databricks, Iceberg trên S3
+- Transform: dbt (SQL), Spark (Python/Scala)
+- Orchestrate: Airflow (đã chiến trận), Dagster (asset-centric), Prefect (Python-first)
+- Serve: Looker, Metabase, Reverse ETL (Census, Hightouch)
+- Observe: Monte Carlo, Great Expectations, Soda, dbt tests
+
+**Các lệnh dbt chính**:
+- `dbt run` — chạy các model
+- `dbt test` — chạy data tests
+- `dbt build` — chạy + test theo thứ tự phụ thuộc
+- `dbt docs generate && dbt docs serve` — tạo và xem tài liệu
+
+**dbt materializations**: view (mặc định, nhẹ) | table (rebuild toàn bộ) | incremental (append mới) | ephemeral (CTE)
+
+**5 trụ cột chất lượng dữ liệu**: Freshness, Volume, Distribution, Schema, Lineage
+
+**Chọn nhanh Orchestrator**:
+- Đã có + team lớn → Airflow
+- Greenfield + asset lineage → Dagster
+- Prototype nhanh + nặng Python → Prefect
+
+**Streaming stack**: Kafka (vận chuyển) + Flink (xử lý) + Iceberg (lưu trữ) = batch+streaming thống nhất
+
+**So sánh table format**: Iceberg (mở nhất, áp dụng rộng nhất 2025+), Delta Lake (hệ sinh thái Databricks), Hudi (xuất phát từ Uber, tối ưu cho CDC)
+
+**Feature store lưu trữ kép**: Offline store (S3/warehouse, training) + Online store (Redis/DynamoDB, serving)
+
+**CDC**: Change Data Capture — bắt các thay đổi DB ở mức hàng mà không cần quét toàn bảng. Debezium là chuẩn open-source.

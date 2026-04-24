@@ -1,0 +1,478 @@
+---
+title: "Các Mẫu Rate Limiting & API Throttling"
+domain: "system-design"
+tags: [rate-limiting, api-throttling, token-bucket, sliding-window, distributed-rate-limiting, redis, backoff, api-gateway]
+created: "2026-04-10"
+updated: "2026-04-10"
+sources:
+  - "https://redis.io/tutorials/howtos/ratelimiting/"
+  - "https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/"
+  - "https://api7.ai/blog/rate-limiting-guide-algorithms-best-practices"
+  - "https://blog.arcjet.com/rate-limiting-algorithms-token-bucket-vs-sliding-window-vs-fixed-window/"
+  - "https://www.freecodecamp.org/news/build-rate-limiting-system-using-redis-and-lua/"
+  - "https://docs.konghq.com/hub/kong-inc/rate-limiting/"
+  - "https://gateway.envoyproxy.io/latest/concepts/rate-limiting/"
+connections:
+  - "api-design-developer-experience"
+  - "caching-strategies-redis-cdn"
+  - "microservices-vs-monolith-architecture"
+  - "event-driven-architecture-message-queues"
+status: "draft"
+---
+
+## Tổng Quan
+
+Rate limiting là thực hành kiểm soát số lượng request mà một client có thể thực hiện đến một API trong một khoảng thời gian nhất định. Đây là một trong những cơ chế phòng thủ quan trọng nhất trong các hệ thống phân tán — bảo vệ các backend service khỏi quá tải, đảm bảo phân bổ tài nguyên công bằng giữa các tenant, giảm thiểu lạm dụng và tấn công DDoS, và quản lý chi phí hạ tầng. Nếu không có rate limiting, một client hoạt động sai hoặc một đợt tăng lưu lượng có thể kéo theo sự suy giảm toàn bộ hệ thống.
+
+<WhyPrompt
+  question="Tại sao không thể chỉ dựa vào load balancer hoặc autoscaling để xử lý đợt tăng lưu lượng thay vì rate limiting?"
+  answer="Autoscaling và load balancing phân phối tải trên dung lượng hiện có nhưng không giới hạn được nó — một kẻ tấn công quyết tâm hoặc client chạy sai có thể tạo lưu lượng nhanh hơn tốc độ bạn có thể cung cấp server. Rate limiting đặt ra một trần cứng theo từng client, bảo vệ hạ tầng hiện tại bất kể quy mô. Nó cũng bảo vệ các downstream service (database, third-party API) không thể scale được."
+/>
+
+API throttling là chiến lược rộng hơn bao gồm rate limiting cùng với việc xếp hàng request, lên lịch ưu tiên, và giảm cấp một cách duyên dáng. Trong khi rate limiting là quyết định nhị phân cho phép/từ chối, throttling có thể bao gồm việc định hình lưu lượng (làm chậm request) và điều chỉnh giới hạn một cách động dựa trên tình trạng hệ thống. Trong thực tế, hai thuật ngữ này thường được dùng thay thế cho nhau, nhưng sự phân biệt quan trọng khi thiết kế các hệ thống quản lý lưu lượng tinh vi.
+
+Không gian thiết kế bao gồm việc chọn thuật toán phù hợp (token bucket, leaky bucket, các biến thể sliding window, fixed window), quyết định nơi thực thi giới hạn (client, API gateway, ứng dụng, hoặc distributed middleware), triển khai cơ chế một cách nguyên tử trong môi trường phân tán (thường là Redis + Lua), truyền đạt giới hạn cho client qua HTTP header, và thiết kế chiến lược retry phía client không khuếch đại lỗi. Mỗi lựa chọn đều có đánh đổi về độ chính xác, bộ nhớ, khả năng chịu burst, và độ phức tạp triển khai.
+
+## Các Khái Niệm Cốt Lõi
+
+### Năm Thuật Toán Rate Limiting
+
+**1. Fixed Window Counter**
+
+Thuật toán đơn giản nhất. Chia thời gian thành các cửa sổ cố định (ví dụ: khoảng 60 giây) và đếm request theo từng cửa sổ. Một bộ đếm được reset tại mỗi ranh giới cửa sổ.
+
+- **Cấu trúc dữ liệu**: Một bộ đếm duy nhất mỗi cửa sổ
+- **Bộ nhớ**: O(1) mỗi client
+- **Điểm yếu**: Vấn đề boundary burst — một client có thể gửi 2 lần giới hạn bằng cách tập trung request vào cuối cửa sổ này và đầu cửa sổ tiếp theo
+- **Dùng tốt nhất cho**: Throttling ít quan trọng (số lần đăng nhập, endpoint không quan trọng)
+
+```
+Window 1 [00:00 - 01:00]: ████████░░ (8/10)
+Window 2 [01:00 - 02:00]: ██░░░░░░░░ (2/10)
+
+Boundary burst: 8 requests at 00:59 + 10 requests at 01:01 = 18 in 2 seconds
+```
+
+**2. Sliding Window Log**
+
+Lưu trữ timestamp chính xác của mỗi request trong một sorted set. Với mỗi request mới, loại bỏ các entry cũ hơn cửa sổ, sau đó đếm các entry còn lại.
+
+- **Cấu trúc dữ liệu**: Sorted set của các timestamp
+- **Bộ nhớ**: O(n) mỗi client, trong đó n = số lượng request trong cửa sổ
+- **Điểm mạnh**: Độ chính xác tuyệt đối, không có boundary burst
+- **Điểm yếu**: Tốn bộ nhớ cho API lưu lượng cao
+- **Dùng tốt nhất cho**: API có giá trị cao cần độ chính xác (thanh toán, giao dịch tài chính)
+
+**3. Sliding Window Counter**
+
+Phương pháp lai duy trì các bộ đếm cho cửa sổ hiện tại và trước đó, sau đó tính một số đếm có trọng số dựa trên khoảng cách đã đi vào cửa sổ hiện tại.
+
+```
+weighted_count = prev_count * (1 - elapsed_fraction) + curr_count
+```
+
+- **Cấu trúc dữ liệu**: Hai bộ đếm (cửa sổ hiện tại + trước đó)
+- **Bộ nhớ**: O(1) mỗi client (2 key)
+- **Điểm mạnh**: Độ chính xác gần chính xác với bộ nhớ tối thiểu
+- **Điểm yếu**: Xấp xỉ — việc tính trọng số giả định phân phối đều trong cửa sổ trước
+- **Dùng tốt nhất cho**: Rate limiting API mục đích chung (cân bằng tốt nhất cho hầu hết trường hợp)
+
+**4. Token Bucket**
+
+Một bucket chứa các token đến dung lượng tối đa. Token được thêm vào với tốc độ nạp cố định. Mỗi request tiêu thụ một token. Nếu bucket trống, request bị từ chối.
+
+- **Cấu trúc dữ liệu**: Số lượng token + timestamp nạp lần cuối
+- **Bộ nhớ**: O(1) mỗi client
+- **Điểm mạnh**: Cho phép burst có kiểm soát đến dung lượng bucket trong khi vẫn thực thi tốc độ trung bình dài hạn
+- **Điểm yếu**: Kích thước burst có thể cấu hình nhưng có thể chỉnh sai
+- **Dùng tốt nhất cho**: API có lưu lượng bursty tự nhiên (mobile app launch, batch operation)
+
+```
+Parameters: capacity=10, refill_rate=2/sec
+t=0s: bucket=10, request→allowed (9 left)
+t=0s: 9 more requests→all allowed (0 left)
+t=0s: next request→DENIED
+t=5s: bucket refilled to 10 (2/sec × 5s = 10, capped at capacity)
+```
+
+**5. Leaky Bucket**
+
+Các request đi vào một bucket có dung lượng cố định. Bucket "rò rỉ" (xử lý) với tốc độ không đổi. Hai chế độ:
+
+- **Chế độ policing**: Nếu bucket đầy, request mới bị từ chối ngay lập tức. Không có độ trễ.
+- **Chế độ shaping**: Các request được chấp nhận sẽ được xếp hàng và giải phóng với tốc độ thoát ổn định. Làm phẳng đầu ra.
+
+- **Cấu trúc dữ liệu**: Độ sâu hàng đợi + timestamp rò rỉ lần cuối (policing) hoặc timestamp slot-tự-do-tiếp-theo (shaping)
+- **Bộ nhớ**: O(1) mỗi client
+- **Điểm mạnh**: Thực thi đầu ra tốc độ không đổi nghiêm ngặt với zero burst
+- **Điểm yếu**: Quá cứng nhắc cho API cần khả năng chịu burst
+- **Dùng tốt nhất cho**: Thực thi tốc độ upstream (gọi third-party API theo giới hạn của họ), video streaming, định hình lưu lượng mạng
+
+### Ma Trận So Sánh Thuật Toán
+
+<CompareTable
+  items={["Fixed Window", "Sliding Log", "Sliding Counter", "Token Bucket", "Leaky Bucket"]}
+  dimensions={["Memory", "Accuracy", "Burst Handling", "Boundary Issue", "Complexity"]}
+  data={[
+    ["O(1)", "Low", "2x at boundary", "Yes", "Very Low"],
+    ["O(n)", "Exact", "None", "No", "Medium"],
+    ["O(1)", "Near-exact", "Smoothed", "Minimal", "Low"],
+    ["O(1)", "Exact", "Controlled", "No", "Medium"],
+    ["O(1)", "Exact", "None (strict)", "No", "Medium"]
+  ]}
+/>
+
+### Các Chiều Rate Limiting
+
+Giới hạn tốc độ có thể được áp dụng trên nhiều chiều đồng thời:
+
+- **Per-user / per-API-key**: Phổ biến nhất. Đảm bảo sử dụng công bằng theo từng tenant.
+- **Per-IP**: Hữu ích cho các endpoint chưa xác thực. Dễ bị lỗi sau NAT/proxy.
+- **Per-endpoint**: Giới hạn khác nhau cho đọc vs. ghi, tìm kiếm vs. CRUD.
+- **Per-plan/tier**: Free=100/hr, Pro=10,000/hr, Enterprise=tuỳ chỉnh.
+- **Global**: Bảo vệ dung lượng toàn hệ thống bất kể ai đang gọi.
+
+## Cách Hoạt Động
+
+### Distributed Rate Limiting với Redis + Lua
+
+Trong một hệ thống phân tán với nhiều instance API server, trạng thái rate limiting phải được chia sẻ. Redis là lựa chọn tiêu chuẩn vì tốc độ (độ trễ dưới mili-giây), các thao tác nguyên tử, và hỗ trợ Lua scripting.
+
+**Tại Sao Lua Script Là Cần Thiết**
+
+Kiểm tra rate limiting là một chu kỳ đọc-sửa-ghi: đọc số đếm hiện tại, quyết định cho phép/từ chối, ghi số đếm đã cập nhật. Nếu không có tính nguyên tử, các request đồng thời trên các server khác nhau có thể gặp race condition (TOCTOU — time-of-check-time-of-use), cho phép nhiều request hơn giới hạn.
+
+Các lựa chọn và vấn đề của chúng:
+- **Lệnh riêng biệt** (GET + INCR): Race condition giữa GET và INCR
+- **MULTI/EXEC**: Không thể phân nhánh dựa trên kết quả đọc trung gian
+- **WATCH/MULTI/EXEC**: Hoạt động nhưng dưới contention cao, retry trở nên tốn kém
+- **Lua script qua EVAL**: Thực thi nguyên tử với logic có điều kiện trong một round trip. Lựa chọn đúng đắn.
+
+**Token Bucket trong Redis Lua**
+
+```lua
+local key = KEYS[1]
+local max_tokens = tonumber(ARGV[1])
+local refill_rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+
+local bucket = redis.call('HGETALL', key)
+local tokens = max_tokens
+local last_refill = now
+
+if #bucket > 0 then
+  tokens = tonumber(bucket[2])
+  last_refill = tonumber(bucket[4])
+end
+
+-- Calculate tokens to add based on elapsed time
+local elapsed = (now - last_refill) / 1000
+local refilled = math.min(max_tokens, tokens + (elapsed * refill_rate))
+
+if refilled >= 1 then
+  redis.call('HSET', key, 'tokens', refilled - 1, 'last_refill', now)
+  redis.call('EXPIRE', key, math.ceil(max_tokens / refill_rate) + 1)
+  return {1, math.floor(refilled - 1), 0}  -- {allowed, remaining, retry_after}
+else
+  redis.call('HSET', key, 'tokens', refilled, 'last_refill', now)
+  redis.call('EXPIRE', key, math.ceil(max_tokens / refill_rate) + 1)
+  return {0, 0, math.ceil((1 - refilled) / refill_rate)}
+end
+```
+
+**Sliding Window Counter trong Redis Lua**
+
+```lua
+local key_curr = KEYS[1]
+local key_prev = KEYS[2]
+local limit = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+
+local curr_count = tonumber(redis.call('GET', key_curr) or 0)
+local prev_count = tonumber(redis.call('GET', key_prev) or 0)
+
+-- Weight previous window by how much of it overlaps
+local elapsed = (now % (window * 1000)) / (window * 1000)
+local weighted_count = prev_count * (1 - elapsed) + curr_count
+
+if weighted_count + 1 <= limit then
+  redis.call('INCR', key_curr)
+  if curr_count == 0 then
+    redis.call('EXPIRE', key_curr, window)
+  end
+  return {1, math.floor(limit - weighted_count - 1), 0}
+else
+  return {0, 0, math.ceil((1 - elapsed) * window)}
+end
+```
+
+**Lưu Ý Về Redis Cluster**
+
+Trong Redis Cluster, các Lua script truy cập nhiều key phải đảm bảo tất cả key hash vào cùng một slot. Dùng hash tag:
+
+```
+{user:123}:rate:current_window
+{user:123}:rate:previous_window
+```
+
+Phần `{user:123}` xác định slot, do đó cả hai key đều nằm trên cùng một shard.
+
+### Rate Limiting tại API Gateway
+
+Các API gateway (Kong, Envoy, Nginx, AWS API Gateway) là điểm thực thi tự nhiên cho rate limiting — chúng đứng trước tất cả service và có thể áp dụng giới hạn trước khi request đến code ứng dụng.
+
+**Nginx**
+
+```nginx
+http {
+    limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+
+    server {
+        location /api/ {
+            limit_req zone=api burst=20 nodelay;
+            limit_req_status 429;
+            proxy_pass http://backend;
+        }
+    }
+}
+```
+
+- `rate=10r/s`: Tốc độ bền vững 10 request mỗi giây
+- `burst=20`: Xếp hàng tối đa 20 request thừa
+- `nodelay`: Xử lý burst ngay lập tức thay vì giãn cách chúng ra
+
+**Kong**
+
+```yaml
+plugins:
+  - name: rate-limiting
+    config:
+      minute: 100
+      policy: redis          # local | cluster | redis
+      redis:
+        host: redis-server
+        port: 6379
+      strategy: sliding      # fixed | sliding
+```
+
+Kong hỗ trợ ba chính sách lưu trữ: `local` (per-node, nhanh nhưng không chính xác), `cluster` (chia sẻ qua các Kong node thông qua database), và `redis` (chia sẻ qua Redis, chính xác nhất cho triển khai phân tán).
+
+**Envoy**
+
+Envoy hỗ trợ local rate limiting (per-instance) và global rate limiting (qua Rate Limit Service bên ngoài được hỗ trợ bởi Redis). Global rate limiting gửi descriptor đến một service tập trung để đưa ra quyết định cho phép/từ chối.
+
+### HTTP Response Header
+
+Thông tin rate limit được truyền đến client qua HTTP header. Mặc dù không có một tiêu chuẩn duy nhất, bản thảo IETF `RateLimit` và quy ước `X-RateLimit-*` được áp dụng rộng rãi là phổ biến nhất.
+
+**Response Header (Thành Công — 200 OK)**
+
+```http
+HTTP/1.1 200 OK
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 742
+X-RateLimit-Reset: 1712764800
+```
+
+**Response Header (Bị Rate Limited — 429)**
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 30
+X-RateLimit-Limit: 1000
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 1712764800
+Content-Type: application/json
+
+{
+  "error": "rate_limit_exceeded",
+  "message": "Rate limit of 1000 requests per hour exceeded.",
+  "retry_after": 30
+}
+```
+
+| Header | Ý Nghĩa |
+|--------|---------|
+| `X-RateLimit-Limit` | Số request tối đa được phép trong cửa sổ |
+| `X-RateLimit-Remaining` | Số request còn lại trong cửa sổ hiện tại |
+| `X-RateLimit-Reset` | Unix timestamp khi cửa sổ reset |
+| `Retry-After` | Giây (hoặc HTTP-date) cho đến khi client nên retry |
+
+**Bản Thảo Tiêu Chuẩn IETF** (ngày càng phổ biến hơn):
+
+```http
+RateLimit-Policy: 1000;w=3600
+RateLimit: limit=1000, remaining=742, reset=258
+```
+
+## Ứng Dụng Thực Tế
+
+### Retry Phía Client: Exponential Backoff với Jitter
+
+Khi client nhận được phản hồi 429, việc retry đơn giản với khoảng cách cố định gây ra vấn đề "thundering herd" — tất cả client bị throttle retry đồng thời, gây ra một đợt 429 khác.
+
+**Exponential backoff** tăng thời gian chờ theo cấp số nhân với mỗi lần retry:
+
+```
+wait = min(base * 2^attempt, max_wait)
+```
+
+**Jitter** thêm tính ngẫu nhiên để ngăn các retry đồng bộ hóa giữa các client.
+
+Ba chiến lược jitter (từ AWS Architecture Blog):
+
+```python
+# Full Jitter — spreads retries most evenly
+wait = random(0, min(cap, base * 2 ** attempt))
+
+# Equal Jitter — keeps half the backoff, randomizes the other half
+temp = min(cap, base * 2 ** attempt)
+wait = temp / 2 + random(0, temp / 2)
+
+# Decorrelated Jitter — each wait derived from previous
+wait = min(cap, random(base, previous_wait * 3))
+```
+
+Full jitter thường được khuyến nghị — nó tạo ra tổng thời gian hoàn thành thấp nhất khi có tranh chấp vì nó tối đa hóa sự phân tán.
+
+**Mẫu triển khai production:**
+
+```python
+import random
+import time
+
+def retry_with_backoff(fn, max_retries=5, base=1.0, cap=60.0):
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except RateLimitError as e:
+            if attempt == max_retries - 1:
+                raise
+            # Respect Retry-After header if present
+            retry_after = e.response.headers.get('Retry-After')
+            if retry_after:
+                wait = float(retry_after)
+            else:
+                # Full jitter exponential backoff
+                wait = random.uniform(0, min(cap, base * 2 ** attempt))
+            time.sleep(wait)
+```
+
+### Thiết Kế Chính Sách Sử Dụng Hợp Lý cho SaaS
+
+Một chính sách rate limiting được thiết kế tốt cho sản phẩm SaaS cần xem xét:
+
+1. **Giới hạn theo bậc/gói**: Free (100 req/hr), Pro (10,000 req/hr), Enterprise (tuỳ chỉnh). Hiển thị giới hạn trong dashboard và tài liệu.
+2. **Giới hạn khác nhau mỗi endpoint**: Endpoint đọc (giới hạn cao hơn) vs. endpoint ghi (giới hạn thấp hơn). Endpoint tìm kiếm/tổng hợp (tốn kém nhất, giới hạn thấp nhất).
+3. **Burst allowance**: Token bucket với capacity = 2 lần tốc độ per-second. Cho phép burst tự nhiên mà không phạt các mẫu sử dụng bình thường.
+4. **Giảm cấp duyên dáng**: Thay vì 429 cứng, hãy xem xét trả về dữ liệu đã cache/cũ cho endpoint đọc. Dự trữ dung lượng cho các thao tác quan trọng (auth, billing).
+5. **Quota vs. rate**: Quota = tổng request mỗi chu kỳ thanh toán (hàng tháng). Rate = request mỗi cửa sổ thời gian (mỗi giây/phút). Cả hai đều cần — quota cho sự công bằng billing, rate cho bảo vệ hạ tầng.
+6. **Giao tiếp minh bạch**: Luôn trả về rate limit header trong mỗi phản hồi (không chỉ 429). Cung cấp endpoint trạng thái rate limit. Ghi lại giới hạn rõ ràng.
+
+### Kiến Trúc Rate Limiting Đa Lớp
+
+<Diagram
+  title="Rate Limiting Đa Lớp"
+  steps={[
+    "Client gửi request",
+    "Edge / CDN: bảo vệ DDoS khối lượng lớn, geo-blocking (dựa trên IP)",
+    "API Gateway: giới hạn key per-tenant, quota per-route (Redis-backed)",
+    "Application layer: giới hạn quy tắc nghiệp vụ (ví dụ: tối đa 5 lần reset mật khẩu/hr)",
+    "Database: giới hạn connection pool, timeout truy vấn"
+  ]}
+/>
+
+## Đánh Đổi Chính
+
+### Khi Nào Dùng Từng Thuật Toán
+
+<CompareTable
+  items={["General-purpose API", "Mobile/IoT bursty clients", "Strict output smoothing", "Financial/billing APIs", "Simple login throttling"]}
+  dimensions={["Thuật Toán Khuyến Nghị", "Lý Do"]}
+  data={[
+    ["Sliding Window Counter", "Tỷ lệ độ chính xác/bộ nhớ tốt nhất"],
+    ["Token Bucket", "Xử lý burst tự nhiên đến dung lượng"],
+    ["Leaky Bucket (shaping)", "Thoát không đổi thực thi zero burst"],
+    ["Sliding Window Log", "Số đếm chính xác, không xấp xỉ"],
+    ["Fixed Window", "Đủ tốt, trivial để triển khai"]
+  ]}
+/>
+
+### Local vs. Distributed Rate Limiting
+
+| Khía Cạnh | Local (per-node) | Distributed (Redis) |
+|--------|------------------|---------------------|
+| Độ trễ | Không hop mạng | +0.5-2ms mỗi request |
+| Độ chính xác | Không chính xác với nhiều node | Chính xác toàn cục |
+| Chế độ lỗi | Node tiếp tục hoạt động | Redis outage = mở/đóng? |
+| Tính nhất quán | N node = giới hạn hiệu lực Nx | Giới hạn toàn cục thực sự |
+
+**Quyết định chế độ lỗi**: Khi Redis không tiếp cận được, bạn phải chọn:
+- **Fail open** (cho phép mọi request): Rủi ro nhưng bảo toàn tính khả dụng
+- **Fail closed** (từ chối mọi request): An toàn nhưng gây outage
+- **Fallback to local**: Thỏa hiệp — kém chính xác hơn nhưng vẫn hoạt động
+
+<WhyPrompt
+  question="Khi nào nên chọn 'fail open' thay vì 'fallback to local' khi Redis bị outage?"
+  answer="Fail open chỉ phù hợp cho các endpoint không quan trọng, đọc nhiều khi chi phí outage (chặn tất cả người dùng) cao hơn chi phí cho phép quá mức (ví dụ: public docs API). Đối với bất cứ thứ gì liên quan đến doanh thu hoặc nhạy cảm về lạm dụng, fallback to local per-node limiting an toàn hơn: vẫn áp dụng một số throttling, chỉ kém chính xác N lần hơn. Fail closed là lựa chọn đúng cho các endpoint nhạy cảm về bảo mật như authentication khi cho phép quá mức là nguy hiểm."
+/>
+
+### Chi Phí Của Rate Limiting
+
+Mỗi lần kiểm tra rate limit đều thêm độ trễ. Đối với distributed limiting dựa trên Redis:
+- Một Lua script EVAL: ~0.5ms (cùng datacenter)
+- Chấp nhận được cho hầu hết API, nhưng hãy xem xét local caching cho các đường dẫn ultra-low-latency
+- Batch rate limit check khi có thể (kiểm tra một lần tại gateway, không phải mỗi microservice)
+
+## Đọc Thêm
+
+- [Build 5 Rate Limiters with Redis (redis.io)](https://redis.io/tutorials/howtos/ratelimiting/) — Triển khai Redis đầy đủ của cả năm thuật toán
+- [Exponential Backoff and Jitter (AWS Architecture Blog)](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) — Tài liệu tham khảo xác định về các chiến lược jitter
+- [Rate Limiting Guide: Algorithms & Best Practices (API7)](https://api7.ai/blog/rate-limiting-guide-algorithms-best-practices) — So sánh thuật toán toàn diện
+- [Distributed Rate Limiting with Redis and Lua (freeCodeCamp)](https://www.freecodecamp.org/news/build-rate-limiting-system-using-redis-and-lua/) — Triển khai phân tán từng bước
+- [Kong Rate Limiting Plugin](https://docs.konghq.com/hub/kong-inc/rate-limiting/) — Cấu hình rate limiting tại API gateway
+- [Envoy Global Rate Limiting](https://gateway.envoyproxy.io/latest/concepts/rate-limiting/) — Kiến trúc rate limit của Envoy
+- [IETF RateLimit Header Fields Draft](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) — Tiêu chuẩn mới nổi cho rate limit header
+
+## Cheatsheet
+
+**Chọn Thuật Toán Nhanh:**
+- Lựa chọn mặc định: **Sliding Window Counter** (cân bằng tốt nhất)
+- Cần khả năng chịu burst: **Token Bucket**
+- Cần số đếm chính xác: **Sliding Window Log**
+- Cần đầu ra mượt mà: **Leaky Bucket**
+- Cần sự đơn giản: **Fixed Window**
+
+**Mẫu Redis Lua:**
+```lua
+-- Always: EVAL script KEYS ARGV for atomicity
+-- Use HASH for token/leaky bucket state
+-- Use SORTED SET for sliding window log
+-- Use STRING + INCR for counter-based algorithms
+-- Hash tags {key} for Redis Cluster multi-key scripts
+```
+
+**HTTP Header Luôn Phải Trả Về:**
+```
+X-RateLimit-Limit: <max>
+X-RateLimit-Remaining: <left>
+X-RateLimit-Reset: <unix-timestamp>
+Retry-After: <seconds>  (on 429 only)
+```
+
+**Công Thức Backoff (Full Jitter):**
+```
+wait = random(0, min(cap, base * 2^attempt))
+```
+
+**Checklist Distributed Rate Limiting:**
+- [ ] Chọn thuật toán dựa trên nhu cầu burst/độ chính xác
+- [ ] Dùng Redis Lua script để đảm bảo tính nguyên tử
+- [ ] Hash-tag key cho khả năng tương thích Redis Cluster
+- [ ] Quyết định fail-open vs. fail-closed khi Redis bị outage
+- [ ] Trả về rate limit header trong MỌI phản hồi
+- [ ] Triển khai exponential backoff với full jitter ở phía client
+- [ ] Đặt giới hạn khác nhau mỗi endpoint, plan, và chiều
+- [ ] Giám sát tỷ lệ hit rate limit để điều chỉnh ngưỡng
+- [ ] Ghi lại giới hạn trong API docs và developer portal

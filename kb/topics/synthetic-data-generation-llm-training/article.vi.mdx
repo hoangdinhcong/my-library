@@ -1,0 +1,299 @@
+---
+title: "Tạo Dữ Liệu Tổng Hợp cho Huấn Luyện & Đánh Giá LLM"
+domain: "ai-engineering"
+tags: [synthetic-data, llm-training, self-instruct, evol-instruct, data-augmentation, distillation, evaluation-data]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://arxiv.org/html/2412.08905v1"
+  - "https://huggingface.co/blog/cosmopedia"
+  - "https://arxiv.org/abs/2406.08464"
+  - "https://arxiv.org/abs/2406.20094"
+  - "https://www.confident-ai.com/blog/the-definitive-guide-to-synthetic-data-generation-using-llms"
+  - "https://www.redhat.com/en/blog/synthetic-data-secret-ingredient-better-language-models"
+  - "https://developer.nvidia.com/blog/how-to-build-license-compliant-synthetic-data-pipelines-for-ai-model-distillation/"
+  - "https://arxiv.org/html/2503.14023v1"
+connections:
+  - "llm-fine-tuning-model-customization"
+  - "rag-retrieval-augmented-generation"
+  - "prompt-engineering-llm-optimization"
+  - "llm-evaluation-testing-strategies"
+status: "draft"
+---
+
+## Tổng Quan
+
+Synthetic data generation đã trở thành một trong những kỹ thuật có tác động lớn nhất trong quá trình phát triển LLM hiện đại. Thay vì chỉ dựa vào văn bản web được crawl hay annotation từ con người tốn kém, các nhóm nghiên cứu hiện dùng chính LLM để tạo ra dữ liệu huấn luyện và đánh giá — sinh ra các cặp instruction-response, chuỗi reasoning, giải thích dạng textbook, và evaluation benchmark ở quy mô lớn. Mô hình Phi-4 của Microsoft được huấn luyện trên khoảng 400 tỷ synthetic token (chiếm khoảng 40% dữ liệu huấn luyện) và đã vượt qua teacher model GPT-4o trên các benchmark STEM, chứng minh rằng synthetic data được tạo ra cẩn thận có thể mang lại hiệu quả vượt trội so với kỳ vọng.
+
+Insight cốt lõi là synthetic data không chỉ đơn thuần là "nhiều dữ liệu hơn" -- đây là cách kiểm soát phân phối, độ khó, đa dạng, và chất lượng của tín hiệu huấn luyện. Bằng cách tạo ra dữ liệu với các thuộc tính cụ thể (multi-step reasoning, edge case, kịch bản domain-specific), bạn định hình những gì mô hình học chính xác hơn nhiều so với dữ liệu web hữu cơ. Điều này làm cho synthetic data trở thành công cụ quan trọng cho instruction tuning, alignment, domain adaptation, và evaluation.
+
+Tuy nhiên, synthetic data cũng mang rủi ro thực sự: model collapse khi huấn luyện trên chính output của mình, khuếch đại bias, giảm đa dạng, benchmark contamination, và vùng xám pháp lý xung quanh việc distillation từ các mô hình độc quyền. Hiểu khi nào và làm thế nào để sử dụng synthetic data -- và khi nào nó sẽ gây hại -- là điều thiết yếu với bất kỳ ai xây dựng hệ thống LLM production.
+
+<WhyPrompt
+  question="Nếu synthetic data đến từ LLM, và LLM được huấn luyện từ dữ liệu người, thì có phải bạn đang gián tiếp sao chép internet không?"
+  answer="Không hẳn. Giá trị nằm ở sự biến đổi, không phải nguồn gốc. Synthetic generation cho phép bạn kiểm soát *cấu trúc* của những gì mô hình học: mức độ khó, chiều sâu reasoning, định dạng output, phạm vi chủ đề, và đa dạng kịch bản. Một web crawl cho bạn những gì nhân loại đã viết; synthetic generation cho bạn những gì bạn cần cho các khoảng trống năng lực cụ thể. 400 tỷ synthetic token của Phi-4 không phải là văn bản web ngẫu nhiên — chúng là textbook được tuyển chọn, chuỗi multi-step reasoning, và adversarial edge case được thiết kế để phát triển các kỹ năng cụ thể."
+/>
+
+## Các Khái Niệm Cốt Lõi
+
+### Phân Loại Synthetic Data
+
+Synthetic data cho LLM được phân thành nhiều danh mục dựa trên mục đích:
+
+**Cho Pre-training**: Synthetic textbook, bài viết, và code ở quy mô lớn (ví dụ: 25 tỷ token synthetic textbook của Cosmopedia). Mục tiêu: tăng mật độ thông tin trên mỗi token so với raw web crawl.
+
+**Cho Instruction Tuning / SFT**: Các cặp instruction-response dạy mô hình tuân theo hướng dẫn. Được tạo qua Self-Instruct, Evol-Instruct, hoặc distillation từ các mô hình mạnh hơn.
+
+**Cho Alignment (RLHF/DPO)**: Các cặp preference (chosen vs rejected response) được tạo bằng cách cho mô hình sinh nhiều output rồi chấm điểm. Dùng để huấn luyện reward model hoặc trực tiếp trong DPO.
+
+**Cho Evaluation**: Synthetic benchmark và test set được thiết kế để đo các năng lực cụ thể mà không có rủi ro contamination từ dataset công khai.
+
+**Cho Domain Adaptation**: Dữ liệu task-specific được tạo ra để thích nghi các mô hình tổng quát với các domain hẹp (y tế, pháp lý, tài chính).
+
+<CompareTable
+  items={["Pre-training", "Instruction Tuning (SFT)", "Alignment (RLHF/DPO)", "Evaluation"]}
+  dimensions={["Mục Tiêu Chính", "Định Dạng Output", "Kỹ Thuật Chính", "Quy Mô"]}
+  data={[
+    ["Tăng mật độ thông tin trên token", "Dạy instruction-following", "Định hình preference của mô hình", "Benchmark không bị contamination"],
+    ["Textbook, bài viết, code", "Cặp instruction-response", "Cặp chosen/rejected response", "Bộ câu hỏi-đáp"],
+    ["Distillation, summarization", "Self-Instruct, Evol-Instruct", "LLM scoring, reward model", "S3Eval, LiveBench, adversarial gen"],
+    ["Hàng tỷ token", "10K–1M cặp", "1K–100K cặp", "Hàng trăm đến hàng nghìn"]
+  ]}
+/>
+
+### Các Kỹ Thuật Tạo Dữ Liệu Chính
+
+**Self-Instruct** (Wang et al., 2022): Mô hình tự tạo ra các bộ ba instruction-input-output từ một seed set nhỏ. Một vòng lặp bootstrapping: tạo ứng viên, lọc chất lượng và đa dạng, thêm vào pool, lặp lại. Bài báo gốc dùng 175 seed task để tạo ra 52K instruction cho GPT-3.
+
+**Evol-Instruct** (WizardLM): Lấy các instruction hiện có và tiến hóa chúng qua các biến đổi độ phức tạp -- thêm ràng buộc, đào sâu yêu cầu reasoning, giới thiệu logic đa bước. Các thao tác chính là:
+- **In-depth evolution**: Tăng độ phức tạp (thêm ràng buộc, reasoning sâu hơn)
+- **In-breadth evolution**: Tạo ra các biến thể đa dạng trên cùng chủ đề
+- **Elimination**: Loại bỏ các ví dụ đã tiến hóa có chất lượng thấp hoặc trùng lặp
+
+**Knowledge Distillation**: Một "teacher" model mạnh hơn tạo dữ liệu huấn luyện cho một "student" model nhỏ hơn. Các dòng mô hình Orca và Phi là ví dụ điển hình -- GPT-4 tạo ra các chuỗi reasoning chi tiết, và student model học cách tái tạo pattern reasoning đó. Đặc biệt, Phi-4 cho thấy với data curation cẩn thận, student có thể vượt teacher trên các benchmark hẹp.
+
+**Instruction Reversal**: Lấy output hiện có (code snippet, solution) và tạo ra các instruction tương ứng. Sau đó xác minh bằng cách tái tạo output từ instruction và kiểm tra độ chính xác. Cách này tạo ra các cặp instruction-output chất lượng cao được gắn với các artifact thực tế.
+
+**Multi-Agent Prompting**: Nhiều LLM "agent" với vai trò khác nhau (người hỏi, người giải, người phê bình, người xác minh) cộng tác để tạo và tinh chỉnh dữ liệu. Điều này tạo ra các ví dụ đa dạng hơn và được kiểm tra kỹ lưỡng hơn so với single-pass generation.
+
+**Self-Revision / Constitutional AI**: Tạo một response ban đầu, rồi để mô hình (hoặc một mô hình khác) phê bình và cải thiện qua nhiều vòng. Được hướng dẫn bởi các rubric tập trung vào độ chính xác reasoning, tính chính xác thực tế, và tính hữu ích.
+
+**Magpie** (ICLR 2025): Một phương pháp zero-shot prompts các aligned LLM chỉ với system template của chúng (không có prompt thực sự) và để mô hình tự tạo ra cả user query lẫn response. Hiệu quả đáng ngạc nhiên vì các aligned model đã nội tại hóa các phân phối task đa dạng.
+
+**Persona Hub**: Sử dụng bộ sưu tập 1 tỷ persona đa dạng (được tuyển chọn từ dữ liệu web) để điều kiện hóa quá trình tạo dữ liệu -- "Bạn là nhà sinh vật học biển viết cho sinh viên sau đại học" -- tạo ra output đa dạng tự nhiên trên các domain và phong cách.
+
+### Pipeline Lọc Chất Lượng
+
+Mô hình generate-then-filter là phổ quát trong synthetic data. Một pipeline điển hình:
+
+<Diagram
+  title="Pipeline Synthetic Data"
+  steps={["Seeds / Nguồn", "Tạo Ứng Viên", "Lọc (Chất Lượng)", "Tiến Hóa (Độ Phức Tạp)", "Lọc Lại", "Dataset Cuối"]}
+/>
+
+**Tiêu chí lọc**:
+- **LLM-as-Judge**: Dùng mô hình có năng lực để chấm điểm output về độ rõ ràng, chiều sâu, độ chính xác, độ liên quan (thường thang 1-5). Ngưỡng phổ biến: điểm trung bình >= 4/5 hoặc >= 0.7 chuẩn hóa.
+- **Deduplication**: Loại bỏ near-duplicate dựa trên embedding. Synthetic data có xu hướng đồng nhất.
+- **Diversity metrics**: Phạm vi chủ đề, phân phối loại instruction, phân phối độ khó.
+- **Execution-based verification**: Với code, chạy solution được tạo ra qua các test case. Với toán, xác minh đáp án cuối cùng.
+- **Reward model scoring**: Dùng trained reward model để xếp hạng output theo preference alignment.
+- **Human spot-check**: Review mẫu bởi con người, đặc biệt trong các vòng lặp đầu tiên.
+
+### Synthetic Data cho Evaluation
+
+Tạo eval data giải quyết hai vấn đề: (1) các benchmark công khai bị contaminate vào training set, và (2) bạn cần các eval task-specific chưa tồn tại.
+
+**Các phương pháp**:
+- **S3Eval**: Synthetic, Scalable, Systematic -- tạo vô hạn ví dụ eval về lý thuyết vô hình với LLM.
+- **LiveBench**: Câu hỏi được cập nhật liên tục từ các nguồn gần đây, chấm điểm dựa trên ground truth khách quan.
+- **Domain-specific eval generation**: Tạo cặp câu hỏi-đáp từ tài liệu của bạn, sau đó xác minh thủ công một phần mẫu.
+- **Adversarial generation**: Để các mô hình tạo ra các edge case thách thức được thiết kế để kiểm tra các failure mode cụ thể.
+
+**Rủi ro chính**: Nếu bạn tạo eval data với cùng dòng mô hình mà bạn đang đánh giá, bạn sẽ tạo ra systematic bias -- LLM-as-judge thiên vị các mô hình có kiến trúc tương tự.
+
+## Cách Hoạt Động
+
+### Một Pipeline Synthetic Data Hoàn Chỉnh
+
+Dưới đây là kiến trúc thực tế cho một pipeline tạo synthetic data:
+
+```
+Phase 1: Seed Curation
+  Raw Sources (docs, code, Q&A) --> Quality Filter --> Complexity Scorer --> Seed Pool
+
+Phase 2: Generation
+  Seed Pool --> Prompt Templates + Persona Sampling --> LLM Generation --> Raw Candidates
+
+Phase 3: Quality Control
+  Raw Candidates --> LLM Judge (multi-criteria) --> Execution Tests --> Dedup --> Scored Pool
+
+Phase 4: Evolution
+  Scored Pool --> Evol-Instruct (depth + breadth) --> Re-filter --> Evolved Dataset
+
+Phase 5: Balancing
+  Evolved Dataset --> Difficulty Distribution Check --> Domain Coverage Check --> Final Mix
+```
+
+### Phương Pháp Của Phi-4 (Case Study)
+
+Phi-4 sử dụng hơn 50 loại synthetic dataset khác nhau trên ~400 tỷ token:
+
+1. **Seed curation**: Seed chất lượng cao từ web được lọc, bài báo học thuật, code repo. Lọc hai giai đoạn theo độ phức tạp, chiều sâu reasoning, giá trị giáo dục.
+2. **Multi-agent generation**: Các agent với vai trò khác nhau cộng tác để tạo và tinh chỉnh nội dung.
+3. **Self-revision loop**: Mô hình phê bình và cải thiện output của chính mình bằng rubric có cấu trúc.
+4. **Instruction reversal**: Với code -- lấy code hiện có, tạo instruction, xác minh roundtrip fidelity.
+5. **Execution-based validation**: Dataset code được chạy qua các vòng lặp thực thi và test.
+6. **Difficulty balancing**: Dataset khoa học dùng phương pháp trích xuất đảm bảo cân bằng relevance, groundedness, và độ khó.
+
+Kết quả: Mô hình 14B tham số đạt 56.1% trên GPQA và 80.4% trên MATH, vượt qua GPT-4o.
+
+### Phương Pháp Của Cosmopedia (Case Study)
+
+Cosmopedia tạo ra 25 tỷ token synthetic textbook/bài viết dùng Mixtral-8x7B:
+
+1. **Seed source**: Trang web được tuyển chọn, nội dung giáo dục, bài viết WikiHow.
+2. **Prompt conditioning**: Hai chiến lược -- conditioning trên nguồn được tuyển chọn so với conditioning trên dữ liệu web.
+3. **Format diversity**: Textbook, blog post, story, hướng dẫn how-to.
+4. **Audience diversity**: Đối tượng đích khác nhau (trẻ em, học sinh, chuyên gia).
+5. **Phát hiện chính**: Simple summarization-based rephrasing gần như tương đương với các phương pháp generation tốn kém -- tăng mật độ thông tin trên token là cơ chế mang lại lợi ích chính.
+
+## Ứng Dụng Thực Tế
+
+### Khi Nào Nên Dùng Synthetic Data
+
+**Instruction tuning base model**: Tạo các cặp instruction-response đa dạng bao phủ phân phối task mục tiêu của bạn. Bắt đầu với Self-Instruct dùng ~200 seed chất lượng cao, sau đó tiến hóa với Evol-Instruct.
+
+**Domain adaptation**: Khi bạn có tài liệu domain nhưng ít cặp QA. Tạo cặp câu hỏi-đáp từ tài liệu của bạn, lọc chất lượng, dùng để fine-tuning.
+
+**Bootstrapping evaluation**: Tạo eval set cho các năng lực bạn cần đo nhưng không có benchmark nào tồn tại. Luôn bao gồm xác minh của con người trên một mẫu.
+
+**Data augmentation cho các kịch bản hiếm**: Tạo edge case, adversarial example, hoặc domain ít được đại diện để cân bằng training mix.
+
+**Preference data cho RLHF/DPO**: Tạo nhiều response mỗi prompt, chấm điểm (qua LLM judge hoặc execution), tạo cặp chosen/rejected.
+
+### Recipe Pipeline Thực Tế
+
+```python
+# Simplified synthetic data generation flow
+def generate_synthetic_dataset(seeds, teacher_model, judge_model, target_size):
+    candidates = []
+    
+    # Phase 1: Initial generation from seeds
+    for seed in seeds:
+        for persona in sample_personas(n=3):
+            prompt = build_prompt(seed, persona)  # Vary perspective
+            response = teacher_model.generate(prompt)
+            candidates.append({"instruction": seed, "response": response, "persona": persona})
+    
+    # Phase 2: Evolve for complexity
+    evolved = []
+    for candidate in candidates:
+        for strategy in ["deepen", "broaden", "constrain"]:
+            evolved_instruction = evolve(candidate["instruction"], strategy)
+            evolved_response = teacher_model.generate(evolved_instruction)
+            evolved.append({"instruction": evolved_instruction, "response": evolved_response})
+    
+    # Phase 3: Quality filter
+    scored = []
+    for item in candidates + evolved:
+        score = judge_model.evaluate(
+            item, 
+            criteria=["accuracy", "completeness", "clarity", "reasoning_depth"]
+        )
+        if score.average >= 0.7:
+            scored.append({**item, "quality_score": score})
+    
+    # Phase 4: Dedup and balance
+    deduped = embedding_dedup(scored, threshold=0.85)
+    balanced = balance_by_difficulty_and_domain(deduped, target_size)
+    
+    return balanced
+```
+
+### Công Cụ và Framework
+
+| Công Cụ | Mục Đích | Tính Năng Nổi Bật |
+|---------|---------|-------------|
+| **InstructLab** (Red Hat) | Synthetic data hướng taxonomy cho fine-tuning | Mã nguồn mở, cộng đồng đóng góp |
+| **NeMo Curator** (NVIDIA) | Pipeline data curation có thể mở rộng | Lọc được tăng tốc bằng GPU |
+| **DeepEval Synthesizer** | Synthetic eval data từ tài liệu | Lọc chất lượng tích hợp |
+| **Argilla** | Gán nhãn dữ liệu có sự tham gia của con người | Thu thập feedback để lọc |
+| **Distilabel** (Argilla) | Framework pipeline cho synthetic data | Các bước generation có thể kết hợp |
+
+## Đánh Đổi Chính
+
+### Khi Synthetic Data Giúp Ích
+
+- **Thiếu dữ liệu**: Ít ví dụ gán nhãn trong domain mục tiêu của bạn.
+- **Chi phí**: Human annotation tốn kém; synthetic generation rẻ hơn 10-100 lần.
+- **Kiểm soát đa dạng**: Bạn có thể nhắm mục tiêu rõ ràng vào các kịch bản ít được đại diện.
+- **Kiểm soát độ khó**: Tạo các ví dụ khó hơn những gì xuất hiện tự nhiên trong dữ liệu hữu cơ.
+- **Tốc độ**: Tạo hàng nghìn ví dụ trong vài giờ so với vài tuần gán nhãn bởi con người.
+- **Eval không bị contamination**: Tạo fresh test set vô hình với corpus huấn luyện công khai.
+
+### Khi Synthetic Data Gây Hại
+
+- **Model collapse**: Huấn luyện trên chính output của mình làm giảm đa dạng và chất lượng qua các thế hệ. Mỗi thế hệ mất thông tin phân phối đuôi.
+- **Khuếch đại bias**: Bias của teacher model (văn hóa, thực tế, phong cách) được lan truyền và có thể khuếch đại trong synthetic data.
+- **Đồng nhất**: Output LLM tập trung xung quanh chất lượng và phong cách "trung bình". Nếu không có các can thiệp đa dạng mạnh mẽ, synthetic dataset thiếu sự biến động tự nhiên của dữ liệu người.
+- **Ảo giác thực tế**: Synthetic data có thể chứa thông tin nghe có vẻ hợp lý nhưng sai, đặc biệt trong các domain chuyên biệt.
+- **Rủi ro pháp lý**: Distillation từ các mô hình độc quyền (GPT-4, Claude) có thể vi phạm điều khoản dịch vụ. NVIDIA đã xuất bản hướng dẫn cho các pipeline distillation tuân thủ giấy phép.
+- **Evaluation bias**: LLM-as-judge thiên vị output từ các mô hình có kiến trúc tương tự, tạo ra vòng xác thực vòng tròn.
+- **Ceiling effect**: Nhìn chung bạn không thể dạy mô hình các năng lực mà teacher không có (mặc dù Phi-4 cho thấy bạn có thể vượt teacher trên benchmark hẹp với data curation thông minh).
+
+### Model Collapse Chuyên Sâu
+
+Model collapse xảy ra khi các mô hình được huấn luyện lặp lại trên synthetic output:
+- **Thế hệ 1**: Mô hình A tạo dữ liệu, huấn luyện Mô hình B. Mất nhẹ phân phối đuôi.
+- **Thế hệ 2**: Mô hình B tạo dữ liệu, huấn luyện Mô hình C. Tiếp tục thu hẹp phân phối.
+- **Thế hệ N**: Output hội tụ về văn bản lặp lại, ít đa dạng.
+
+**Giảm thiểu**: Luôn trộn synthetic với dữ liệu hữu cơ (Phi-4 dùng 60/40 hữu cơ/tổng hợp). Dùng nhiều teacher model đa dạng. Đo và thực thi rõ ràng các metric đa dạng.
+
+<WhyPrompt
+  question="Tại sao model collapse xảy ra ngay cả khi mỗi thế hệ synthetic trông chất lượng cao với người đánh giá?"
+  answer="Model collapse hoạt động trên *đuôi* của phân phối -- các ví dụ hiếm, bất thường, edge case mà người đánh giá hiếm khi chú ý. Mỗi vòng thế hệ, mô hình hơi đại diện quá mức cho các pattern phổ biến và đại diện dưới mức cho các pattern hiếm. Output trung bình chất lượng cao che giấu sự xói mòn dần của đa dạng. Đến thế hệ 5 hoặc 6, mô hình chỉ có thể tạo ra văn bản tự tin, trôi chảy nhưng đồng nhất. Dấu hiệu cảnh báo không phải là chất lượng trung bình giảm -- mà là phương sai hẹp lại và không gian những gì mô hình sẽ nói bị thu nhỏ."
+/>
+
+<Quiz question="Bạn muốn dùng LLM-as-judge để đánh giá một mô hình bạn fine-tune bằng synthetic data do GPT-4 tạo. Bạn dùng GPT-4 làm judge. Rủi ro chính là gì?">
+  <Option>GPT-4 sẽ chấm điểm quá khắt khe vì nó biết response lý tưởng trông như thế nào</Option>
+  <Option>Chi phí API GPT-4 sẽ làm cho việc đánh giá trở nên quá tốn kém</Option>
+  <Option correct>LLM-as-judge đánh giá có hệ thống thiên vị các mô hình có kiến trúc tương tự, tạo ra vòng xác thực vòng tròn làm phóng đại chất lượng được nhận thức</Option>
+  <Option>GPT-4 không thể đánh giá các task mà nó chưa được huấn luyện</Option>
+</Quiz>
+
+### Bối Cảnh Pháp Lý và Đạo Đức
+
+- **Điều Khoản Dịch Vụ**: OpenAI, Anthropic, và Google có các hạn chế khác nhau về việc sử dụng output mô hình của họ để huấn luyện các mô hình cạnh tranh. Kiểm tra ToS hiện tại trước khi distillation.
+- **EU AI Act**: Synthetic data có thể thuộc phạm vi quy định tùy thuộc vào domain ứng dụng (đặc biệt chăm sóc sức khỏe, tài chính).
+- **Minh bạch**: Best practice là ghi lại và công khai việc sử dụng synthetic data trong model card.
+- **Data provenance**: Theo dõi các seed source để đảm bảo bạn không laundering nội dung có bản quyền qua synthetic generation.
+
+## Đọc Thêm
+
+- [Phi-4 Technical Report](https://arxiv.org/abs/2412.08905) -- Mô tả chi tiết của Microsoft về synthetic data ở quy mô lớn
+- [Cosmopedia: Large-Scale Synthetic Data for Pre-training](https://huggingface.co/blog/cosmopedia) -- Phương pháp synthetic dataset mã nguồn mở của HuggingFace
+- [Magpie: Alignment Data Synthesis from Scratch](https://arxiv.org/abs/2406.08464) -- Zero-shot synthetic data từ aligned LLM (ICLR 2025)
+- [Persona Hub: Scaling with 1B Personas](https://arxiv.org/abs/2406.20094) -- Đa dạng hóa hướng persona ở quy mô lớn
+- [NVIDIA License-Compliant Distillation Pipelines](https://developer.nvidia.com/blog/how-to-build-license-compliant-synthetic-data-pipelines-for-ai-model-distillation/) -- Best practice pháp lý
+- [LLM Synthetic Data Reading List](https://github.com/pengr/LLM-Synthetic-Data) -- Bộ sưu tập bài báo toàn diện, cập nhật thường xuyên
+- [LiveBench: Contamination-Free LLM Benchmark](https://arxiv.org/abs/2406.19314) -- Phương pháp đánh giá động
+- [The Definitive Guide to Synthetic Data Generation](https://www.confident-ai.com/blog/the-definitive-guide-to-synthetic-data-generation-using-llms) -- Hướng dẫn thực hành pipeline
+
+## Cheatsheet
+
+- **Self-Instruct**: Bootstrap instruction data từ seed task dùng chính mô hình
+- **Evol-Instruct**: Biến đổi instruction để tăng độ phức tạp (deepen, broaden, constrain)
+- **Distillation**: Teacher model tạo dữ liệu huấn luyện cho student model nhỏ hơn
+- **Magpie**: Prompt aligned LLM với empty template để tạo cả query lẫn response
+- **Persona Hub**: 1 tỷ persona để điều kiện hóa output tổng hợp đa dạng
+- **Instruction Reversal**: Output -> tạo instruction -> xác minh roundtrip fidelity
+- **Quality pipeline**: Generate -> Judge (multi-criteria) -> Dedup -> Evolve -> Re-filter -> Balance
+- **LLM-as-Judge criteria**: Accuracy, completeness, clarity, reasoning depth, relevance
+- **Model collapse mitigation**: Trộn synthetic với dữ liệu hữu cơ (tối đa 40-60% synthetic)
+- **Phi-4 recipe**: 50 loại dataset, 400 tỷ synthetic token, multi-agent + self-revision + execution test
+- **Cosmopedia insight**: Mật độ thông tin trên token quan trọng hơn sự tinh vi của generation
+- **Eval generation**: Dùng dòng mô hình khác với mô hình đang được đánh giá để tránh bias
+- **Legal**: Kiểm tra ToS trước khi distill từ mô hình độc quyền; ghi lại synthetic data trong model card
+- **Diversity interventions**: Persona sampling, phân phối chủ đề, cân bằng độ khó
+- **Verification**: Execution-based cho code/toán, LLM-judge cho text, human spot-check cho tất cả

@@ -1,0 +1,484 @@
+---
+title: "Web Scraping, Trích Xuất Dữ Liệu & Tự Động Hóa"
+domain: "programming"
+tags: [web-scraping, data-extraction, playwright, scrapy, automation, headless-browser, llm-extraction, anti-bot, python, browser-automation]
+created: "2026-04-09"
+updated: "2026-04-09"
+sources:
+  - "https://use-apify.com/blog/web-scraping-architecture-patterns"
+  - "https://use-apify.com/blog/web-scraping-with-ai-llms-2026"
+  - "https://use-apify.com/blog/web-scraping-best-practices-2026"
+  - "https://scrapfly.io/blog/posts/web-scraping-with-playwright-and-python"
+  - "https://scrapfly.io/blog/posts/playwright-stealth-bypass-bot-detection"
+  - "https://scrapegraphai.com/blog/llm-web-scraping"
+  - "https://sociavault.com/blog/is-web-scraping-legal-compliance-guide"
+  - "https://www.scrapehero.com/rate-limiting-in-web-scraping/"
+connections:
+  - "ai-agents-agentic-workflows"
+  - "rag-retrieval-augmented-generation"
+  - "api-design-developer-experience"
+  - "profitable-side-projects"
+status: "draft"
+---
+
+<WhyPrompt
+  question="Trước khi dùng Playwright, bạn nên kiểm tra gì trước — và tại sao?"
+  answer="Luôn kiểm tra xem site có hidden API không. Mở tab Network trong DevTools, lọc XHR/Fetch, và tìm các JSON endpoint. Scraping trực tiếp từ API nhanh hơn 10-50 lần, rẻ hơn và đáng tin cậy hơn so với parse DOM. Browser là phương án cuối cùng, không phải công cụ đầu tiên."
+/>
+
+## Tổng Quan
+
+Web scraping là quá trình trích xuất dữ liệu từ website một cách tự động. Phạm vi của nó trải rộng từ các script đơn giản gửi HTTP request và parse HTML, đến các pipeline tự động hóa browser đầy đủ xử lý JavaScript rendering, xác thực, và các cơ chế chống bot. Trong giai đoạn 2025-2026, bức tranh toàn cảnh đã thay đổi đáng kể: các site hiện đại đều render nặng bằng JavaScript (đòi hỏi headless browser), các hệ thống anti-bot như Cloudflare Turnstile sử dụng TLS fingerprinting và phân tích hành vi, và LLM đã nổi lên như một lớp trích xuất khả thi — hiểu ngữ nghĩa trang thay vì phụ thuộc vào các CSS selector dễ gãy.
+
+Với một kỹ sư senior đang xây dựng side project hoặc AI data pipeline, web scraping là một năng lực nền tảng. Dù bạn đang thu thập training data cho ML model, xây công cụ so sánh giá, tổng hợp tin tuyển dụng, hay nạp nội dung web mới vào RAG pipeline, việc hiểu rõ công cụ, kiến trúc, và giới hạn pháp lý là điều thiết yếu. Thách thức cốt lõi không phải là viết scraper đầu tiên — mà là xây dựng một scraper chạy ổn định ở quy mô lớn, xử lý lỗi duyên dáng, tôn trọng rate limit, và không vượt quá ranh giới pháp lý và đạo đức.
+
+Ghi chú này bao quát toàn bộ stack: công cụ (BeautifulSoup, Scrapy, Playwright, Puppeteer), các kiến trúc mẫu (từ single-script đến phân tán), chiến lược chống anti-bot, trích xuất hỗ trợ bởi LLM, độ tin cậy pipeline, và các cân nhắc pháp lý. Trọng tâm là kiến thức thực tiễn, sẵn sàng cho production.
+
+## Các Khái Niệm Cốt Lõi
+
+### Stack Scraping
+
+Web scraping gồm bốn lớp riêng biệt, và việc chọn đúng công cụ ở mỗi lớp quyết định hiệu quả của scraper:
+
+1. **HTTP Client Layer** — Gửi request. Tùy chọn: `requests`, `httpx` (async), `aiohttp`, hoặc browser-based (Playwright/Puppeteer).
+2. **Rendering Layer** — Thực thi JavaScript. Không cần cho site tĩnh. Tùy chọn: Playwright, Puppeteer, Selenium.
+3. **Parsing Layer** — Trích xuất dữ liệu từ HTML/JSON. Tùy chọn: BeautifulSoup, lxml, parsel, CSS selector, XPath, hoặc LLM.
+4. **Pipeline Layer** — Điều phối crawling, queuing, storage, và retry. Tùy chọn: Scrapy, Crawlee, custom với Redis + workers.
+
+### So Sánh Công Cụ
+
+<CompareTable
+  items={["BeautifulSoup", "Scrapy", "Playwright", "httpx", "Crawlee"]}
+  dimensions={["Loại", "JS Rendering", "Async", "Tốt nhất cho", "Độ khó học"]}
+  data={[
+    ["Parser", "Không", "Không", "Parse nhanh, HTML lộn xộn", "Thấp"],
+    ["Framework", "Qua middleware", "Có (asyncio)", "Crawling quy mô lớn 10K+ trang", "Trung bình"],
+    ["Browser automation", "Đầy đủ", "Có", "Site JS-heavy, SPA, anti-bot", "Trung bình"],
+    ["HTTP client", "Không", "Có", "Async request, API scraping", "Thấp"],
+    ["Framework (Node.js)", "Tùy chọn", "Có", "Crawling hiện đại với API thống nhất", "Trung bình"]
+  ]}
+/>
+
+### Scraping Tĩnh vs. Động
+
+**Scraping tĩnh** (requests + BeautifulSoup) hoạt động khi dữ liệu đã có trong HTML response ban đầu. Nhanh, nhẹ, và rẻ. Luôn thử cách này trước.
+
+**Scraping động** (Playwright/Puppeteer) cần thiết khi nội dung được tải qua JavaScript sau khi trang khởi tạo. Điều này bao gồm SPA (React, Vue, Angular), trang infinite scroll, và nội dung sau các flow xác thực phía client. Chậm hơn 10-50 lần và tốn tài nguyên hơn đáng kể.
+
+**Mẹo hay**: Trước khi dùng headless browser, hãy kiểm tra xem site có API nền không. Mở tab Network trong DevTools, lọc XHR/Fetch, và tìm các JSON endpoint. Scraping trực tiếp từ API luôn là lựa chọn tốt hơn.
+
+## Cách Hoạt Động
+
+### Các Kiến Trúc Mẫu
+
+<Diagram
+  title="Các Cấp Độ Kiến Trúc Scraping"
+  steps={[
+    "Cấp 1 — Single Script: httpx + BeautifulSoup, in-memory, file output. Dưới 1K URL.",
+    "Cấp 2 — Queue-Based: Redis Queue + Worker Pool + Parser + PostgreSQL + Dead Letter Queue. 1K-500K URL.",
+    "Cấp 3 — Phân tán: Nhiều worker node, proxy rotation service, auto-scaling, cấu hình tập trung. 500K+ URL.",
+    "Cấp 4 — Managed Platform: Apify / ScrapingBee / Bright Data. Chỉ viết logic trích xuất."
+  ]}
+/>
+
+#### Cấp 1: Single Script (Prototype)
+
+```python
+import httpx
+from bs4 import BeautifulSoup
+
+resp = httpx.get("https://example.com/products", headers={"User-Agent": "..."})
+soup = BeautifulSoup(resp.text, "lxml")
+for item in soup.select(".product-card"):
+    title = item.select_one("h2").text.strip()
+    price = item.select_one(".price").text.strip()
+    print(f"{title}: {price}")
+```
+
+Phù hợp cho: proof-of-concept, trích xuất một lần, dưới 1K URL. Không có độ bền — crash mất toàn bộ trạng thái.
+
+#### Cấp 2: Queue-Based (Production)
+
+```
+[Seed URLs] → [Redis Queue] → [Worker Pool] → [Parser] → [PostgreSQL]
+                                    ↓
+                          [Dead Letter Queue]  → [Alert/Retry]
+```
+
+Điểm cải tiến so với Cấp 1:
+- **Durable queue** (Redis, SQS, BullMQ) — tồn tại qua crash
+- **Exponential backoff retries** — 1s, 2s, 4s, 8s, tối đa 5 lần thử
+- **Dead letter queue** — lưu các lỗi vĩnh viễn để điều tra
+- **Structured output** vào database với deduplication (upsert theo URL)
+- **Checkpointing** — theo dõi URL nào đã được xử lý
+
+Đây là điểm ngọt ngào cho hầu hết side project và production scraper (1K-500K URL).
+
+#### Cấp 3: Phân Tán
+
+Nhiều worker node tiêu thụ từ một queue tập trung dùng chung. Thêm vào:
+- **Proxy rotation service** (residential proxy, datacenter pool)
+- **Distributed tracing** (theo dõi request qua các worker)
+- **Auto-scaling** dựa theo độ sâu queue
+- **Cấu hình tập trung** cho selector, rate limit theo từng domain
+
+Dùng khi: 500K+ URL, yêu cầu throughput cao, nhiều domain mục tiêu.
+
+#### Cấp 4: Managed Platform
+
+Các dịch vụ như Apify, Bright Data, hoặc ScrapingBee xử lý hạ tầng, proxy rotation, và bypass anti-bot. Bạn chỉ viết logic trích xuất; họ lo phần còn lại. Tốt nhất cho các team muốn tập trung vào dữ liệu, không phải hạ tầng.
+
+### Playwright Deep Dive
+
+Playwright là chuẩn hiện đại cho browser automation scraping. Các khả năng chính:
+
+```python
+from playwright.async_api import async_playwright
+import asyncio
+
+async def scrape():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        context = await browser.new_context(
+            viewport={"width": 1920, "height": 1080},
+            user_agent="Mozilla/5.0 ...",
+            locale="en-US",
+            timezone_id="America/New_York"
+        )
+        page = await context.new_page()
+
+        # Block unnecessary resources for speed
+        await page.route("**/*.{png,jpg,jpeg,gif,svg,css,font,woff2}",
+                         lambda route: route.abort())
+
+        await page.goto("https://example.com", wait_until="domcontentloaded")
+
+        # Wait for specific element, not arbitrary timeouts
+        await page.wait_for_selector(".product-list", state="visible")
+
+        # Extract data
+        products = await page.evaluate("""
+            () => Array.from(document.querySelectorAll('.product')).map(el => ({
+                title: el.querySelector('h2')?.textContent?.trim(),
+                price: el.querySelector('.price')?.textContent?.trim()
+            }))
+        """)
+
+        # Intercept API responses (often cleaner than DOM parsing)
+        async with page.expect_response("**/api/products*") as resp_info:
+            await page.click("#load-more")
+        response = await resp_info.value
+        api_data = await response.json()
+
+        await browser.close()
+        return products
+
+asyncio.run(scrape())
+```
+
+**Các best practice với Playwright:**
+- Dùng `wait_for_selector()` thay vì `time.sleep()` hoặc `waitForTimeout()`
+- Chặn network request để block image/CSS/font (tăng tốc 2-5 lần)
+- Ưu tiên intercept API response thay vì parse DOM khi có thể
+- Dùng browser context (không phải new browser) cho parallel page — nhẹ hơn
+- Đặt viewport, locale, timezone thực tế để tránh bị phát hiện fingerprint
+
+### Scrapy cho Crawling Quy Mô Lớn
+
+Scrapy là một framework đầy đủ với concurrency tích hợp, middleware pipeline, và rate limiting:
+
+```python
+import scrapy
+
+class ProductSpider(scrapy.Spider):
+    name = "products"
+    start_urls = ["https://example.com/products"]
+
+    custom_settings = {
+        "CONCURRENT_REQUESTS": 16,
+        "DOWNLOAD_DELAY": 1.5,
+        "AUTOTHROTTLE_ENABLED": True,
+        "AUTOTHROTTLE_TARGET_CONCURRENCY": 4.0,
+        "RETRY_TIMES": 3,
+        "RETRY_HTTP_CODES": [500, 502, 503, 429],
+    }
+
+    def parse(self, response):
+        for product in response.css(".product-card"):
+            yield {
+                "title": product.css("h2::text").get(),
+                "price": product.css(".price::text").get(),
+                "url": response.url,
+            }
+        # Follow pagination
+        next_page = response.css("a.next-page::attr(href)").get()
+        if next_page:
+            yield response.follow(next_page, self.parse)
+```
+
+Ưu điểm của Scrapy: autothrottle tích hợp, middleware stack (proxy rotation, user-agent rotation, retry logic), item pipeline (validation, deduplication, storage), và thu thập stats. Scrapy 2.7+ hỗ trợ asyncio natively.
+
+### Trích Xuất Hỗ Trợ Bởi LLM
+
+LLM thay đổi cơ bản quá trình trích xuất bằng cách hiểu ý nghĩa ngữ nghĩa thay vì cấu trúc HTML:
+
+```python
+import openai
+import httpx
+from bs4 import BeautifulSoup
+
+def extract_with_llm(html: str, schema: dict) -> dict:
+    """Send cleaned HTML to LLM with a JSON schema for structured extraction."""
+    # Clean HTML to reduce tokens (and cost)
+    soup = BeautifulSoup(html, "lxml")
+    for tag in soup(["script", "style", "nav", "footer", "header"]):
+        tag.decompose()
+    clean_text = soup.get_text(separator="\n", strip=True)[:4000]  # Token budget
+
+    response = openai.chat.completions.create(
+        model="gpt-4o-mini",
+        response_format={"type": "json_schema", "json_schema": schema},
+        messages=[{
+            "role": "user",
+            "content": f"Extract the following data from this webpage:\n\n{clean_text}"
+        }]
+    )
+    return response.choices[0].message.parsed
+```
+
+**Khi nên dùng LLM extraction:**
+- Layout trang thay đổi đa dạng trên nhiều domain (ví dụ: scrape 50 site e-commerce khác nhau)
+- Scraping một lần hoặc thăm dò khi viết selector không đáng công
+- HTML phi ngữ nghĩa khiến CSS selector dễ gãy
+- Dùng làm fallback khi selector truyền thống thất bại
+
+**Khi KHÔNG nên dùng LLM extraction:**
+- Production khối lượng cao (đắt hơn 10-50 lần so với CSS parsing)
+- Cấu trúc trang đơn giản, ổn định
+- Yêu cầu real-time (LLM thêm 500ms-2s độ trễ)
+- Khi cần độ chính xác 100% (LLM có thể hallucinate field)
+
+**Công cụ**: Firecrawl (URL ra structured JSON qua schema), ScrapeGraphAI (Python library), llm-scraper (Node.js), hoặc tự xây với bất kỳ LLM API nào + structured output mode.
+
+<Quiz question="Bạn cần scrape giá sản phẩm từ 50 site e-commerce khác nhau, mỗi site có layout riêng. Khối lượng khoảng 500 trang/ngày. Phương pháp trích xuất nào tiết kiệm chi phí nhất?">
+  <Option>CSS selector theo từng site — viết parser riêng cho mỗi trong 50 domain</Option>
+  <Option correct>LLM extraction với JSON schema — để model xử lý sự khác biệt layout</Option>
+  <Option>XPath selector — bền vững hơn CSS khi layout thay đổi</Option>
+  <Option>Screenshot DOM gửi cho vision model — phương pháp linh hoạt nhất</Option>
+</Quiz>
+
+### Phát Hiện Anti-Bot và Stealth
+
+Các hệ thống anti-bot hiện đại (Cloudflare, PerimeterX, DataDome) sử dụng phát hiện nhiều lớp:
+
+1. **TLS Fingerprinting** — Mỗi HTTP client có chữ ký TLS handshake duy nhất. Python `requests` trông hoàn toàn khác Chrome. Dùng `curl_cffi` hoặc browser automation để có fingerprint browser thực.
+
+2. **JavaScript Challenges** — Proof-of-work challenge xác minh môi trường browser thực. Headless browser có thể giải quyết, nhưng khả năng phát hiện ngày càng tốt hơn.
+
+3. **Behavioral Analysis** — Chuyển động chuột, pattern cuộn, thời gian click. Bot thường điều hướng quá nhanh hoặc theo đường thẳng hoàn hảo.
+
+4. **Browser Fingerprinting** — `navigator.webdriver`, WebGL rendering, canvas fingerprinting, plugin đã cài. Playwright đặt `navigator.webdriver = true` theo mặc định.
+
+**Kỹ thuật stealth (chỉ dùng cho mục đích hợp lệ):**
+
+```python
+# playwright-stealth plugin
+from playwright.async_api import async_playwright
+from playwright_stealth import stealth_async
+
+async def stealth_scrape():
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(headless=True)
+        page = await browser.new_page()
+        await stealth_async(page)  # Patches webdriver flag, plugins, etc.
+        await page.goto("https://target.com")
+```
+
+- Dùng `playwright-stealth` hoặc `puppeteer-extra-plugin-stealth` để vá các vector phát hiện phổ biến
+- Rotate residential proxy (datacenter IP bị flag ngay lập tức)
+- Ngẫu nhiên hóa delay giữa các hành động (không đều nhau, dùng phân phối chuẩn)
+- Giữ viewport, timezone, locale, và user-agent nhất quán trong mỗi session
+- Khởi động session tự nhiên — ghé homepage trước, sau đó điều hướng tự nhiên
+
+### Xử Lý Lỗi và Độ Tin Cậy
+
+Scraper production phải xử lý thực tế:
+
+```python
+import httpx
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+
+@retry(
+    stop=stop_after_attempt(5),
+    wait=wait_exponential(multiplier=1, min=1, max=60),
+    retry=retry_if_exception_type((httpx.TimeoutException, httpx.HTTPStatusError))
+)
+async def fetch_with_retry(client: httpx.AsyncClient, url: str) -> httpx.Response:
+    resp = await client.get(url, timeout=30)
+    if resp.status_code == 429:  # Rate limited
+        retry_after = int(resp.headers.get("Retry-After", 60))
+        await asyncio.sleep(retry_after)
+        raise httpx.HTTPStatusError("Rate limited", request=resp.request, response=resp)
+    resp.raise_for_status()
+    return resp
+```
+
+**Các pattern độ tin cậy chính:**
+- **Exponential backoff** — 1s, 2s, 4s, 8s, giới hạn 60s
+- **Circuit breaker** — Nếu một domain thất bại 10 lần liên tiếp, tạm dừng 5 phút
+- **Checkpointing** — Lưu tiến trình để tiếp tục sau crash
+- **Schema validation** — Xác thực dữ liệu trích xuất theo schema mong đợi (pydantic)
+- **Monitoring** — Theo dõi tỷ lệ thành công, thời gian response, độ đầy đủ trích xuất
+- **Dead letter queue** — Lưu URL thất bại sau tất cả retry để điều tra thủ công
+
+### Rate Limiting
+
+Rate limiting vừa là thách thức kỹ thuật vừa là nghĩa vụ đạo đức:
+
+- **Tôn trọng `Crawl-delay` trong robots.txt** — Nó quy định số giây giữa các request
+- **Scrapy AUTOTHROTTLE** — Tự động điều chỉnh delay dựa theo thời gian response của server
+- **Token bucket algorithm** — Cho phép burst capacity trong khi duy trì tốc độ trung bình
+- **Giới hạn theo domain** — Các site khác nhau có ngưỡng khác nhau. 1 req/sec là mặc định an toàn
+- **Xử lý response 429** — Đọc header `Retry-After`, back off tương ứng
+- **Phân tán tải** — Dùng proxy rotation để không có IP đơn lẻ nào tấn công server
+
+## Ứng Dụng Thực Tế
+
+### Side Project: Pipeline Theo Dõi Giá
+
+```
+[Scheduler (cron)] → [URL Queue (Redis)] → [Scrapy Workers]
+         ↓                                        ↓
+  [New URLs from        [Parse prices] → [PostgreSQL]
+   sitemap crawl]                              ↓
+                                    [Price change alerts]
+                                    [Dashboard (Grafana)]
+```
+
+### AI Data Pipeline: Thu Thập Training Data
+
+```
+[Seed URLs] → [Playwright Crawler] → [Raw HTML Store (S3)]
+                                            ↓
+                                   [LLM Extraction (batch)]
+                                            ↓
+                                   [Structured JSON] → [Vector DB / RAG]
+```
+
+### Job Listing Aggregator
+
+Kết hợp nhiều phương pháp: API scraping cho các site có public API, Scrapy cho trang listing tĩnh, Playwright cho job board JS-heavy. Chuẩn hóa dữ liệu thành schema chung, dedup, và lưu trữ.
+
+## Đánh Đổi Chính
+
+<WhyPrompt
+  question="Một site trả về 403 sau 10 request đầu tiên. Bạn đã đặt User-Agent thực tế. Nguyên nhân khả dĩ nhất là gì — và bạn thử gì tiếp theo?"
+  answer="403 sau các request đầu thường nghĩa là IP-based rate limiting hoặc TLS fingerprinting. Thử đầu tiên: thêm Crawl-Delay và rotate request header (Accept-Language, Accept-Encoding). Nếu vẫn thất bại, TLS fingerprint của thư viện requests Python bị flag — chuyển sang curl_cffi để giả lập TLS handshake của Chrome, hoặc dùng Playwright với playwright-stealth."
+/>
+
+| Quyết định | Lựa chọn A | Lựa chọn B | Khi nào chọn A |
+|----------|----------|----------|-----------------|
+| HTTP vs Browser | `httpx` / `requests` | Playwright / Puppeteer | Site chủ yếu là HTML tĩnh, không cần JS rendering |
+| Scrapy vs Custom | Scrapy framework | Custom với httpx + Redis | Cần crawling quy mô lớn với middleware tích hợp |
+| CSS Selector vs LLM | BeautifulSoup / parsel | GPT-4o / Claude | Cấu trúc trang ổn định và có cấu trúc tốt |
+| Self-hosted vs Managed | Hạ tầng tự quản | Apify / ScrapingBee | Muốn kiểm soát hoàn toàn và lo ngại chi phí |
+| Residential vs Datacenter Proxy | Datacenter proxy | Residential proxy | Target không dùng kiểm tra IP reputation |
+
+**Ưu điểm của web scraping:**
+- Truy cập dữ liệu không có sẵn qua API
+- Tự động hóa thu thập dữ liệu lặp đi lặp lại
+- Xây dựng data moat cho side project
+- Nạp AI pipeline với dữ liệu tươi, domain-specific
+
+**Nhược điểm / Rủi ro:**
+- Vùng xám pháp lý (khác nhau theo khu vực pháp lý)
+- Gánh nặng bảo trì — selector gãy khi site thiết kế lại
+- Cuộc đua vũ trang anti-bot — đầu tư ngày càng tăng để không bị block
+- Tốn tài nguyên cho site JS-heavy (headless browser cần CPU/RAM)
+- Lo ngại đạo đức về vi phạm ToS và tải server
+
+## Cân Nhắc Pháp Lý và Đạo Đức
+
+### Bức Tranh Pháp Lý (2025-2026)
+
+- **US (CFAA)** — Phán quyết hiQ v. LinkedIn (Ninth Circuit) xác lập rằng scraping dữ liệu có thể truy cập công khai không tự động vi phạm CFAA. Tuy nhiên, Meta v. Bright Data (2024) xác nhận rằng scraping sau các hạn chế hợp đồng (ToS) có thể cấu thành vi phạm.
+- **EU (GDPR)** — Ngay cả trang web "công khai" có thể chứa dữ liệu cá nhân thuộc GDPR. CNIL của Pháp đã làm rõ vào 2025 rằng scraping dữ liệu cá nhân đòi hỏi cơ sở pháp lý. Scraping tên, email, hoặc bất kỳ PII nào từ site EU mang rủi ro pháp lý đáng kể.
+- **robots.txt** — Không ràng buộc pháp lý ở hầu hết khu vực, nhưng tôn trọng nó thể hiện thiện chí và có thể liên quan trong tranh chấp pháp lý.
+- **Terms of Service** — Vi phạm ToS của site là vấn đề hợp đồng. Tòa án ngày càng coi scraping bị cấm trong ToS là có thể kiện tụng.
+
+### Hướng Dẫn Đạo Đức
+
+1. **Kiểm tra API trước** — Nếu dữ liệu có sẵn qua API, hãy dùng đó
+2. **Tôn trọng robots.txt** — Luôn kiểm tra và tuân thủ crawl directive
+3. **Rate limit tích cực** — Không làm giảm hiệu năng site mục tiêu
+4. **Không scrape dữ liệu cá nhân** nếu không có cơ sở pháp lý
+5. **Định danh scraper** — Dùng User-Agent mô tả với thông tin liên hệ
+6. **Cache tích cực** — Không re-scrape trang không cần thiết
+7. **Chỉ lưu những gì cần** — Tối giản thu thập dữ liệu
+
+## Đọc Thêm
+
+- [Scrapy Documentation](https://docs.scrapy.org/) — Tài liệu framework chính thức
+- [Playwright Python Docs](https://playwright.dev/python/) — Tham chiếu browser automation
+- [Web Scraping Architecture Patterns (Use Apify)](https://use-apify.com/blog/web-scraping-architecture-patterns) — Từ prototype đến production
+- [Web Scraping with AI/LLMs (Use Apify)](https://use-apify.com/blog/web-scraping-with-ai-llms-2026) — Kỹ thuật LLM extraction
+- [Web Scraping Best Practices 2026 (Use Apify)](https://use-apify.com/blog/web-scraping-best-practices-2026) — Kiến trúc, đạo đức, mẫu thiết kế
+- [Firecrawl](https://www.firecrawl.dev/) — API chuyển URL thành structured data
+- [ScrapeGraphAI](https://scrapegraphai.com/) — Python scraping library hỗ trợ LLM
+- [Is Web Scraping Legal? (2026 Guide)](https://sociavault.com/blog/is-web-scraping-legal-compliance-guide) — Tổng quan tuân thủ pháp lý
+
+## Cheatsheet
+
+**Quyết Định Chọn Công Cụ:**
+- Chỉ HTML tĩnh → `httpx` + `BeautifulSoup`
+- Nội dung JS-rendered → `Playwright` (mặc định) hoặc `Puppeteer` (Node.js)
+- Crawling quy mô lớn → `Scrapy` với middleware
+- Layout đa dạng / nhiều domain → LLM extraction (Firecrawl, ScrapeGraphAI)
+
+**Playwright Quick Start:**
+```bash
+pip install playwright playwright-stealth
+playwright install chromium
+```
+
+**Scrapy Quick Start:**
+```bash
+pip install scrapy
+scrapy startproject myproject
+scrapy genspider myspider example.com
+scrapy crawl myspider -o output.json
+```
+
+**Cấu Hình Chính (Scrapy):**
+```python
+CONCURRENT_REQUESTS = 16
+DOWNLOAD_DELAY = 1.0
+AUTOTHROTTLE_ENABLED = True
+AUTOTHROTTLE_TARGET_CONCURRENCY = 4.0
+RETRY_TIMES = 3
+ROBOTSTXT_OBEY = True
+```
+
+**HTTP Status Code Cần Xử Lý:**
+- `200` — Thành công
+- `301/302` — Redirect (theo nó)
+- `403` — Forbidden (bị block, rotate proxy/UA)
+- `429` — Rate limited (back off, kiểm tra Retry-After)
+- `500/502/503` — Server error (retry với backoff)
+
+**Checklist Anti-Bot:**
+- [ ] Rotate User-Agent string
+- [ ] Dùng residential proxy cho target nhạy cảm
+- [ ] Ngẫu nhiên hóa delay request (phân phối chuẩn, không đều nhau)
+- [ ] Vá `navigator.webdriver` (playwright-stealth)
+- [ ] Đặt viewport, locale, timezone nhất quán mỗi session
+- [ ] Block tài nguyên không cần thiết (image, CSS, font)
+
+**Checklist Pháp Lý:**
+- [ ] Kiểm tra public API trước
+- [ ] Đọc và tôn trọng robots.txt
+- [ ] Xem Terms of Service
+- [ ] Không scrape dữ liệu cá nhân/PII nếu không có cơ sở pháp lý
+- [ ] Đặt User-Agent có thể nhận dạng
+- [ ] Rate limit request (1 req/sec là mặc định an toàn)
+- [ ] Cache kết quả để giảm thiểu request lặp lại

@@ -1,0 +1,318 @@
+---
+title: "Trí Tuệ Cảm Xúc & Lãnh Đạo Kỹ Thuật"
+domain: "career"
+tags: [emotional-intelligence, leadership, engineering-management, feedback, conflict-resolution, empathy, team-dynamics, 1-on-1s]
+created: "2026-04-09"
+updated: "2026-04-12"
+sources:
+  - "https://online.hbs.edu/blog/post/emotional-intelligence-in-leadership"
+  - "https://dev.to/cdownard/influence-without-authority-the-true-skill-of-senior-engineers-3ga4"
+  - "https://pyartez.github.io/management/best-practices-for-handling-difficult-conversations-in-engineering-management.html"
+  - "https://positivepsychology.com/emotional-intelligence-theories/"
+  - "https://laffra.medium.com/emotional-intelligence-a06b533881e4"
+  - "https://pollackpeacebuilding.com/blog/emotional-intelligence-workplace/"
+connections:
+  - "stoicism-mental-models"
+  - "negotiation-salary-strategy"
+  - "product-owner-mindset"
+  - "deep-work-productivity-systems"
+  - "public-speaking-technical-presentations"
+status: "draft"
+---
+
+## Tổng Quan
+
+Trí Tuệ Cảm Xúc (EQ) là khả năng nhận biết, hiểu, quản lý và sử dụng hiệu quả cảm xúc -- cả của bản thân lẫn của người khác. Đối với các kỹ sư đang chuyển sang vai trò lãnh đạo hoặc IC cấp cao, EQ là kỹ năng phân biệt những cá nhân xuất sắc về mặt kỹ thuật với những người có thể nhân bội đầu ra của cả một đội nhóm. Bạn có thể viết code hoàn hảo, nhưng nếu bạn không thể xử lý một buổi code review căng thẳng, đưa ra phản hồi thành thật mà không gây ra thái độ phòng thủ, hay đọc được không khí trong một cuộc họp lập kế hoạch, thì tác động kỹ thuật của bạn sẽ đạt đến giới hạn.
+
+Framework của Daniel Goleman xác định năm thành phần cốt lõi: **tự nhận thức**, **tự điều chỉnh**, **động lực**, **đồng cảm**, và **kỹ năng xã hội**. Đây không phải là các đặc điểm tính cách mà bạn có sẵn hay thiếu -- chúng là những năng lực có thể rèn luyện được. Nghiên cứu liên tục cho thấy rằng các nhà lãnh đạo có EQ cao hơn xây dựng được những đội nhóm có độ an toàn tâm lý cao hơn, tỷ lệ nghỉ việc thấp hơn, và hiệu suất tốt hơn. Trong kỹ thuật phần mềm, EQ biểu hiện qua cách bạn xử lý bất đồng về quyết định kiến trúc, cách bạn thực hiện các buổi 1:1, cách bạn đưa ra phản hồi khó khăn, và cách bạn tạo ảnh hưởng đến các quyết định khi không có thẩm quyền chính thức.
+
+Ghi chú này tập trung vào ứng dụng thực tế: các framework bạn có thể sử dụng trong các tình huống kỹ thuật thực tế, không phải lý thuyết trừu tượng. Mục tiêu là cung cấp cho bạn các mô hình tư duy và kỹ thuật cụ thể cho những thách thức giao tiếp định nghĩa nên vai trò kỹ sư cấp cao và quản lý kỹ thuật.
+
+<WhyPrompt
+  question="Tại sao EQ quan trọng hơn ở cấp cao so với cấp junior?"
+  answer="Kỹ sư junior chủ yếu được đánh giá dựa trên đầu ra kỹ thuật cá nhân. Kỹ sư senior được đánh giá dựa trên đòn bẩy của họ: họ có thể làm cho cả đội nhóm hiệu quả hơn không? Đòn bẩy đó hầu như hoàn toàn mang tính giao tiếp -- thiết kế hệ thống mà người khác có thể xây dựng dựa trên đó, đưa ra phản hồi giúp mọi người phát triển, tạo ảnh hưởng đến quyết định mà không cần thẩm quyền. EQ là hệ điều hành cho tất cả đòn bẩy đó."
+/>
+
+## Các Khái Niệm Cốt Lõi
+
+### Năm Thành Phần EQ của Goleman
+
+<Diagram
+  title="Framework EQ của Goleman"
+  steps={[
+    "Tự Nhận Thức: Biết mình đang cảm thấy gì và tại sao, trong thời gian thực",
+    "Tự Điều Chỉnh: Chọn phản hồi thay vì phản ứng (tạm dừng 6 giây)",
+    "Động Lực: Động lực nội tại gắn liền với mục đích vượt ra ngoài phần thưởng",
+    "Đồng Cảm: Mô hình hóa góc nhìn của người khác -- nhận thức trước tiên",
+    "Kỹ Năng Xã Hội: Gây ảnh hưởng, phản hồi, giải quyết xung đột"
+  ]}
+/>
+
+**1. Tự Nhận Thức** -- Biết mình đang cảm thấy gì và tại sao, trong thời gian thực.
+
+Đây là nền tảng. Bạn không thể điều chỉnh những gì bạn không nhận ra. Tự nhận thức có nghĩa là nhận ra khi bạn đang bực bội trong một buổi code review, lo lắng trước một buổi 1:1 khó khăn, hay phòng thủ khi thiết kế của bạn bị thách thức. Nó cũng có nghĩa là hiểu các mẫu hành vi của bạn: Bạn có tắt lại khi bị chỉ trích không? Bạn có giải thích quá dài dòng khi lo lắng không? Bạn có tránh né xung đột không?
+
+Kỹ thuật thực hành -- **Kiểm Tra Cơ Thể**: Trước bất kỳ tương tác quan trọng nào (1:1, đánh giá hiệu suất, tranh luận kiến trúc), dừng lại và hỏi: "Tôi đang cảm thấy gì ngay bây giờ? Tôi đang tự kể cho mình câu chuyện gì?" Thói quen 10 giây này ngăn chặn việc bị cảm xúc chi phối.
+
+**2. Tự Điều Chỉnh** -- Quản lý các phản ứng cảm xúc của bạn, không phải kìm nén chúng.
+
+Tự điều chỉnh KHÔNG phải là việc sống khắc kỷ hay không có cảm xúc. Đó là việc chọn phản hồi của bạn thay vì phản ứng theo quán tính. Khi một kỹ sư junior phản bác lại nhận xét PR của bạn, tự điều chỉnh là sự khác biệt giữa việc gắt gỏng "cứ làm theo cách của tôi đi" và nói "hãy giúp tôi hiểu lý do của bạn."
+
+Các kỹ thuật chính:
+- **Đặt Tên**: Gọi tên cảm xúc ("Tôi nhận thấy mình đang cảm thấy bực bội") -- khoa học thần kinh cho thấy điều này làm giảm hoạt động của hạch hạnh nhân (amygdala).
+- **Tạm Dừng 6 Giây**: Cảm xúc đạt đỉnh trong khoảng 6 giây. Tạm dừng trước khi phản hồi các tin nhắn hoặc bình luận có tính kích động cao.
+- **Định Khung Lại**: Đóng khung lại tình huống. "Người này không tấn công code của tôi; họ đang cố gắng hiểu quyết định đó."
+
+**3. Động Lực** -- Động lực nội tại vượt ra ngoài phần thưởng bên ngoài.
+
+Các nhà lãnh đạo có động lực nội tại kiên cường trước những thất bại, duy trì tiêu chuẩn cao mà không cần micromanage, và tiếp thêm năng lượng cho đội nhóm. Điều này liên quan đến việc gắn kết công việc hàng ngày với mục đích -- không chỉ "ship tính năng" mà là "giảm 40% sự cản trở cho khách hàng."
+
+Đối với kỹ sư: nuôi dưỡng động lực bằng cách duy trì **"nhật ký chiến thắng"** -- ghi chú ngắn hàng tuần về tác động có ý nghĩa, các vấn đề đã giải quyết và những người bạn đã giúp đỡ. Điều này chống lại vòng lặp hedonic của việc giao hàng sprint sau sprint.
+
+**4. Đồng Cảm** -- Hiểu góc nhìn và trạng thái cảm xúc của người khác.
+
+Đồng cảm KHÔNG phải là đồng ý. Bạn có thể đồng cảm với cảm xúc của một thành viên đội nhóm đang thất vọng trong khi vẫn giữ vững một quyết định. Trong kỹ thuật, đồng cảm thể hiện qua:
+- Hiểu tại sao một dev junior sợ đẩy code lên production
+- Nhận ra rằng sự gấp gáp của PM đến từ áp lực của cấp trên, không phải ác ý
+- Đọc được rằng một thành viên đội nhóm im lặng trong standup đang bị quá tải, không phải thờ ơ
+
+Ba cấp độ đồng cảm:
+- **Đồng cảm nhận thức**: Hiểu góc nhìn của người khác một cách trí tuệ ("Tôi hiểu tại sao bạn nghĩ vậy")
+- **Đồng cảm cảm xúc**: Cảm nhận những gì họ cảm thấy (phản chiếu sự thất vọng của họ)
+- **Đồng cảm từ bi**: Hiểu + cảm nhận + bị thúc đẩy để giúp đỡ
+
+Đối với các nhà lãnh đạo kỹ thuật, **đồng cảm nhận thức** là kỹ năng có đòn bẩy cao nhất. Bạn không cần cảm nhận nỗi đau của mọi người; bạn cần mô hình hóa chính xác góc nhìn của họ.
+
+**5. Kỹ Năng Xã Hội** -- Xây dựng mối quan hệ, gây ảnh hưởng và quản lý xung đột.
+
+Đây là nơi bốn thành phần còn lại kết hợp thành hành động. Kỹ năng xã hội cho kỹ sư bao gồm: đưa ra và nhận phản hồi, tạo điều kiện cho các cuộc họp hiệu quả, xây dựng sự tin tưởng giữa các đội nhóm, giải quyết xung đột và tạo ảnh hưởng mà không cần thẩm quyền.
+
+### Sự Chiếm Đoạt của Hạch Hạnh Nhân (Amygdala Hijack)
+
+Khi bạn cảm thấy bị "kích động" về mặt cảm xúc -- tim đập nhanh, mặt đỏ bừng, tầm nhìn thu hẹp -- hạch hạnh nhân của bạn đã kích hoạt phản ứng chiến đấu-hoặc-bỏ chạy trước khi vỏ não trước trán (não lý trí) của bạn có thể tham gia. Đây là lý do tại sao mọi người gửi những tin nhắn Slack đáng tiếc lúc 11 giờ đêm hay bùng nổ trong các cuộc họp.
+
+Liều thuốc giải độc: xây dựng một **bộ ngắt mẫu**. Điều này có thể đơn giản như:
+1. Chú ý cảm giác vật lý (tức ngực, nghiến hàm)
+2. Đặt tên cho nó: "Tôi đang bị chiếm đoạt"
+3. Mua thêm thời gian: "Để tôi suy nghĩ về điều đó rồi phản hồi bạn sau"
+
+<WhyPrompt
+  question="Tại sao việc đặt tên cho cảm xúc lại làm giảm cường độ của nó?"
+  answer="Nghiên cứu khoa học thần kinh (Lieberman et al., 2007) cho thấy rằng đặt cảm xúc vào ngôn từ -- 'đặt nhãn cho cảm xúc' -- làm giảm hoạt động trong hạch hạnh nhân và tăng sự tham gia của vỏ não trước trán. Bạn thực sự chuyển từ não phản ứng sang não tư duy bằng cách đặt tên cho những gì bạn cảm thấy. Đây là lý do tại sao 'Tôi cảm thấy thất vọng' có tác dụng xoa dịu hơn là kìm nén cảm xúc."
+/>
+
+### Sự An Toàn Tâm Lý (Amy Edmondson)
+
+Yếu tố quan trọng nhất trong các đội nhóm hiệu suất cao. Sự an toàn tâm lý có nghĩa là các thành viên đội nhóm tin rằng họ có thể nói lên ý kiến, đặt câu hỏi, thừa nhận sai lầm và thách thức các ý tưởng mà không bị trừng phạt hay xỉ nhục.
+
+Các nhà lãnh đạo tạo ra điều này thông qua:
+- **Mô hình hóa sự dễ bị tổn thương**: "Tôi đã sai về cách tiếp cận đó"
+- **Phản hồi sai lầm với sự tò mò, không phải đổ lỗi**: "Chúng ta có thể học được gì?" thay vì "Ai đã làm điều này?"
+- **Tích cực kêu gọi ý kiến bất đồng**: "Tôi đang bỏ sót điều gì? Ai không đồng ý?"
+- **Ăn mừng việc học hỏi từ thất bại** cũng nhiều như từ thành công
+
+## Cách Thức Hoạt Động
+
+### EQ trong Bối Cảnh Kỹ Thuật: Các Tình Huống Chính
+
+#### Tình Huống 1: Code Review
+
+Code review là một trong những tương tác thường xuyên có nhiều cảm xúc nhất trong kỹ thuật. Code của bạn là nghề thủ công của bạn -- sự chỉ trích về nó có thể cảm thấy mang tính cá nhân.
+
+**Bình luận review EQ thấp**: "Cái này sai. Dùng factory pattern đi."
+
+**Bình luận review EQ cao**: "Tôi thấy cách tiếp cận ở đây. Bạn đã xem xét factory pattern chưa? Nó có thể giúp với [mối lo ngại cụ thể]. Bạn nghĩ sao?"
+
+Sự khác biệt: phiên bản EQ cao thừa nhận công việc, giải thích lý do và mời đối thoại. Nó đối xử với tác giả như một người cộng tác, không phải cấp dưới.
+
+Framework cho code review với trí tuệ cảm xúc:
+1. **Bắt đầu với những gì hoạt động tốt** -- thừa nhận các quyết định hay
+2. **Đặt câu hỏi trước khi đưa ra yêu cầu** -- "Điều gì dẫn bạn đến cách tiếp cận này?"
+3. **Giải thích 'lý do'** đằng sau các đề xuất -- không chỉ cần thay đổi gì, mà còn tại sao quan trọng
+4. **Phân biệt blocking và non-blocking** -- không phải mọi bình luận đều cần được giải quyết
+5. **Tách code khỏi con người** -- "Hàm này có thể rõ ràng hơn" thay vì "Bạn đã viết code khó hiểu"
+
+#### Tình Huống 2: Họp 1:1
+
+Buổi 1:1 là công cụ lãnh đạo có đòn bẩy cao nhất của bạn. Nó KHÔNG phải là cập nhật trạng thái. Đó là không gian nơi sự tin tưởng được xây dựng, các vấn đề nổi lên sớm và mọi người phát triển.
+
+**Quy Tắc 70/30**: Họ nói 70%, bạn nói 30%. Công việc của bạn là lắng nghe, đặt câu hỏi hay và gỡ bỏ các chướng ngại.
+
+Cấu trúc 1:1 hiệu quả:
+1. **Check-in** (5 phút): "Bạn đang thế nào? Có gì trong đầu không?" -- đọc năng lượng, không chỉ ngôn từ
+2. **Chương trình nghị sự của họ** (15 phút): Những gì họ cần thảo luận. Đừng chiếm quyền kiểm soát với ưu tiên của bạn.
+3. **Coaching/phát triển** (5 phút): Một lĩnh vực phát triển. Hỏi "Điều gì đã thử thách bạn tuần này?"
+4. **Alignment** (5 phút): Bất kỳ bối cảnh nào họ cần từ bạn. Quyết định, chiến lược, thay đổi sắp tới.
+
+Các kỹ năng EQ chính trong 1:1:
+- **Lắng nghe phản chiếu**: "Có vẻ như bạn đang thất vọng vì timeline di chuyển cứ thay đổi liên tục"
+- **Câu hỏi có sức mạnh**: "Điều gì sẽ làm cho tình huống này tốt hơn?" thay vì nhảy ngay vào giải pháp
+- **Ngồi với sự im lặng**: Khi ai đó dừng lại, hãy cưỡng lại sự thôi thúc lấp đầy khoảng lặng. Họ đang xử lý thông tin.
+
+#### Tình Huống 3: Đưa Ra Phản Hồi Khó
+
+**Mô Hình SBI** (Situation-Behavior-Impact / Tình huống-Hành vi-Tác động):
+
+1. **Tình huống**: "Trong buổi sprint review hôm qua..."
+2. **Hành vi**: "...bạn đã ngắt lời PM ba lần khi cô ấy đang trình bày dữ liệu..."
+3. **Tác động**: "...điều này khiến đội nhóm khó theo dõi phân tích của cô ấy, và cô ấy có vẻ nản lòng sau đó."
+
+Sau đó: "Bạn nhìn nhận điều này như thế nào?"
+
+Lý do SBI hoạt động:
+- Nó cụ thể (không phải "bạn luôn ngắt lời")
+- Nó tập trung vào hành vi có thể quan sát được (không phải tính cách)
+- Nó giải thích tác động (tại sao quan trọng)
+- Nó mời đối thoại (không phải bài giảng)
+
+**Radical Candor** (Kim Scott): Phản hồi tốt nhất vừa **quan tâm thực sự** vừa **thách thức trực tiếp**. Nếu bạn quan tâm nhưng không thách thức, bạn đang "đồng cảm phá hoại" (ruinous empathy). Nếu bạn thách thức mà không quan tâm, bạn đang "hung hăng hợm hĩnh" (obnoxiously aggressive).
+
+<CompareTable
+  items={["Đồng Cảm Phá Hoại", "Hung Hăng Hợm Hĩnh", "Không Thành Thật Giả Tạo", "Radical Candor"]}
+  dimensions={["Quan Tâm Thực Sự", "Thách Thức Trực Tiếp", "Kết Quả"]}
+  data={[
+    ["Cao", "Thấp", "Tốt bụng ngắn hạn, có hại dài hạn"],
+    ["Thấp", "Cao", "Tạo ra nỗi sợ, phá hủy sự tin tưởng"],
+    ["Thấp", "Thấp", "Trường hợp tệ nhất trong mọi trường hợp"],
+    ["Cao", "Cao", "Phát triển + tin tưởng + hiệu suất cao"]
+  ]}
+/>
+
+#### Tình Huống 4: Giải Quyết Xung Đột
+
+**Kịch Bản DESC** để giải quyết xung đột:
+
+1. **Mô tả** (Describe) tình huống một cách khách quan: "Khi chúng ta không đồng ý về thiết kế API trước mặt cả đội..."
+2. **Thể hiện** (Express) cách nó ảnh hưởng đến bạn/đội nhóm: "Tôi nhận thấy đội nhóm trở nên khó chịu và mất tập trung"
+3. **Chỉ định** (Specify) những gì bạn muốn: "Tôi muốn chúng ta thảo luận các bất đồng lớn trong một tài liệu riêng trước cuộc họp"
+4. **Hậu quả** (Consequences) (tích cực): "Bằng cách đó chúng ta có thể đưa ra một khuyến nghị thống nhất và đội nhóm có thể tập trung vào việc thực thi"
+
+#### Tình Huống 5: Gây Ảnh Hưởng Không Có Thẩm Quyền
+
+Senior IC và staff engineer phải lãnh đạo mà không có quyền lực chính thức. Đơn vị tiền tệ là **sự tin tưởng + sự rõ ràng**.
+
+Xây dựng ảnh hưởng thông qua:
+- **Độ tin cậy kỹ thuật**: Liên tục đưa ra quyết định đúng, công khai thừa nhận sai lầm
+- **Dạy học, không ra lệnh**: Trong code review và thảo luận thiết kế, giải thích lý luận của bạn để người khác học hỏi
+- **Đặt câu hỏi có sức mạnh**: "Điều gì xảy ra nếu service này nhận 10x lượng traffic?" hướng dẫn tư duy mà không ra lệnh
+- **Xây dựng liên minh**: Đầu tư vào các mối quan hệ trước khi bạn cần chúng
+- **Đề xuất dựa trên dữ liệu**: "Đây là dữ liệu cho thấy tần suất deploy của chúng ta giảm 30% sau thay đổi này"
+- **Làm cho người khác thành công**: Khi bạn liên tục làm cho những người xung quanh tốt hơn, họ sẽ tìm kiếm ý kiến của bạn
+
+#### Tình Huống 6: Quản Lý Lên (Managing Up)
+
+Quản lý lên có nghĩa là chủ động định hình mối quan hệ với quản lý/skip-level của bạn để làm việc hiệu quả hơn:
+
+- **Biết ưu tiên và áp lực của họ**: Quản lý của bạn đang được đo lường trên điều gì? Điều gì khiến họ mất ngủ?
+- **Giao tiếp bằng ngôn ngữ của họ**: Nếu họ quan tâm đến chỉ số kinh doanh, hãy dẫn đầu bằng tác động kinh doanh, không phải sự thanh lịch kỹ thuật
+- **Không có bất ngờ**: Nêu rõ rủi ro sớm. "Tôi muốn đánh dấu một điều -- đây là những gì tôi thấy, đây là những gì tôi khuyến nghị"
+- **Đề xuất giải pháp, không chỉ là vấn đề**: "Chúng ta có vấn đề độ tin cậy. Đây là ba phương án với các đánh đổi"
+- **Xin phản hồi một cách rõ ràng**: "Có một điều tôi có thể làm tốt hơn không?"
+
+## Ứng Dụng Thực Tế
+
+### Bài Tập Trí Tuệ Cảm Xúc Hàng Tuần
+
+| Ngày | Bài Tập | Thời Gian |
+|------|---------|-----------|
+| Thứ Hai | Kiểm Tra Cơ Thể trước cuộc họp đầu tiên. Ghi lại một điều kích hoạt cảm xúc từ tuần trước. | 5 phút |
+| Thứ Ba | Lắng nghe tích cực trong 1:1 -- tóm tắt lại những gì bạn nghe được trước khi phản hồi. | Trong 1:1 |
+| Thứ Tư | Bản đồ đồng cảm: chọn một đồng nghiệp, viết ra những gì họ có thể đang suy nghĩ/cảm thấy/cần. | 10 phút |
+| Thứ Năm | Thực hành phản hồi: đưa ra một phản hồi SBI (tích cực hoặc mang tính xây dựng). | 5 phút |
+| Thứ Sáu | Suy ngẫm: "Tương tác nào tuần này tôi có thể đã xử lý tốt hơn? Tôi sẽ làm gì khác đi?" | 10 phút |
+
+### Mô Hình SCARF để Hiểu Các Phản Ứng (David Rock)
+
+Mọi người phản ứng mạnh khi năm lĩnh vực này bị đe dọa:
+- **Status (Địa vị)**: Cảm thấy kém quan trọng hơn ("Bạn nên kiểm tra với tôi trước")
+- **Certainty (Sự chắc chắn)**: Không rõ điều gì sẽ xảy ra tiếp theo ("Sẽ có sa thải không?")
+- **Autonomy (Tự chủ)**: Mất kiểm soát ("Bạn phải dùng framework này")
+- **Relatedness (Kết nối)**: Cảm thấy bị loại trừ ("Tại sao tôi không được mời vào cuộc họp đó?")
+- **Fairness (Công bằng)**: Nhận thức về sự bất công ("Cô ấy được thăng chức và tôi làm nhiều việc hơn")
+
+Dùng SCARF để chẩn đoán tại sao ai đó đang phản ứng mạnh. Thường thì vấn đề bề mặt (một bình luận code review) đang kích hoạt một mối đe dọa SCARF sâu hơn (địa vị hoặc tự chủ).
+
+<Quiz question="Một kỹ sư senior trở nên rõ ràng bực bội khi tech lead nói 'chúng ta đều sẽ chuyển sang testing framework mới này -- không cần thảo luận.' Lĩnh vực SCARF nào nhiều khả năng bị đe dọa nhất?">
+  <Option>Status -- họ cảm thấy kém quan trọng hơn tech lead</Option>
+  <Option correct>Autonomy -- quyền kiểm soát công việc của chính họ bị lấy đi</Option>
+  <Option>Certainty -- họ không biết framework đó làm gì</Option>
+  <Option>Relatedness -- họ cảm thấy bị loại khỏi đội nhóm</Option>
+</Quiz>
+
+### Template Chuẩn Bị Cho Cuộc Trò Chuyện Khó Khăn
+
+Trước bất kỳ cuộc trò chuyện khó khăn nào, hãy trả lời bốn câu hỏi này:
+1. **Điều gì đã xảy ra?** (Chỉ sự kiện, không diễn giải)
+2. **Tôi đang cảm thấy gì?** (Đặt tên cho cảm xúc)
+3. **Câu chuyện của tôi về ý định của họ là gì?** (Tôi có chắc câu chuyện này là thật không?)
+4. **Tôi thực sự muốn gì từ cuộc trò chuyện này?** (Kết quả, không phải xả cảm xúc)
+
+## Đánh Đổi Chính
+
+### Khi EQ Cao Có Thể Phản Tác Dụng
+
+- **Đồng cảm quá mức trì hoãn quyết định khó khăn**: Đôi khi bạn cần cắt dự án, sa thải người đó, hoặc phủ quyết thiết kế. Quá nhiều đồng cảm mà không có dũng cảm dẫn đến "đồng cảm phá hoại" -- tốt bụng ngắn hạn trong khi gây hại dài hạn.
+- **Đọc phòng quá nhiều**: Siêu nhận thức về cảm xúc của người khác có thể dẫn đến việc muốn làm hài lòng mọi người hoặc tránh né xung đột. EQ nên được kết hợp với tính quyết đoán.
+- **Mệt mỏi lao động cảm xúc**: Liên tục quản lý cảm xúc (của bạn và của người khác) gây kiệt sức. Các nhà lãnh đạo cần thực hành phục hồi -- điều này kết nối với stoicism và deep work.
+- **Rủi ro thao túng**: Các kỹ năng EQ có thể được sử dụng một cách thao túng. Rào cản đạo đức là: Bạn có đang sử dụng sự đồng cảm để hiểu và giúp đỡ, hay để kiểm soát?
+
+### EQ vs. IQ trong Kỹ Thuật
+
+Đây là sự đối lập giả tạo. Bạn cần cả hai. Sự xuất sắc kỹ thuật đưa bạn vào căn phòng; trí tuệ cảm xúc xác định bạn đi được bao xa khi đã ở trong đó. Các kỹ sư senior có tác động lớn nhất kết hợp kỹ năng kỹ thuật sâu với khả năng giao tiếp, gây ảnh hưởng và xây dựng sự tin tưởng.
+
+### Văn Hóa Quan Trọng
+
+Biểu hiện EQ khác nhau giữa các nền văn hóa. Sự thẳng thắn trong phản hồi (được đánh giá cao trong các nền văn hóa kỹ thuật Hà Lan/Israel) có thể bị coi là thô lỗ ở những nơi khác. Hãy điều chỉnh cách tiếp cận của bạn theo bối cảnh văn hóa của đội nhóm trong khi vẫn duy trì tính xác thực.
+
+## Đọc Thêm
+
+- **"Emotional Intelligence" của Daniel Goleman** -- Văn bản nền tảng. Đọc ít nhất Phần 4 về ứng dụng lãnh đạo.
+- **"Radical Candor" của Kim Scott** -- Framework quan tâm/thách thức cho phản hồi. Thiết yếu cho quản lý kỹ thuật.
+- **"Crucial Conversations" của Patterson, Grenny, McMillan, Switzler** -- Framework từng bước cho đối thoại quan trọng.
+- **"The Manager's Path" của Camille Fournier** -- Quản lý đặc thù kỹ thuật với nhiều yếu tố EQ ngầm.
+- **"Nonviolent Communication" của Marshall Rosenberg** -- Đi sâu vào giao tiếp đồng cảm.
+- **"An Everyone Culture" của Kegan &amp; Lahey** -- Cách các tổ chức có thể làm cho sự phát triển (bao gồm phát triển cảm xúc) trở thành một phần của công việc hàng ngày.
+- **HBR Emotional Intelligence Series** -- Đọc ngắn, tập trung về các chủ đề EQ cụ thể.
+- [Influence Without Authority for Senior Engineers](https://dev.to/cdownard/influence-without-authority-the-true-skill-of-senior-engineers-3ga4)
+- [Difficult Conversations in Engineering Management](https://pyartez.github.io/management/best-practices-for-handling-difficult-conversations-in-engineering-management.html)
+
+## Cheatsheet
+
+**5 Thành Phần EQ của Goleman:**
+- Tự Nhận Thức: Biết mình đang cảm thấy gì và tại sao
+- Tự Điều Chỉnh: Chọn phản hồi thay vì phản ứng (tạm dừng 6 giây, đặt tên, định khung lại)
+- Động Lực: Động lực nội tại gắn với mục đích
+- Đồng Cảm: Hiểu góc nhìn của người khác (nhận thức > cảm xúc > từ bi)
+- Kỹ Năng Xã Hội: Gây ảnh hưởng, phản hồi, giải quyết xung đột, xây dựng mối quan hệ
+
+**Các Framework Chính:**
+- **SBI** (Situation-Behavior-Impact / Tình huống-Hành vi-Tác động): Để đưa ra phản hồi
+- **DESC** (Describe-Express-Specify-Consequences / Mô tả-Thể hiện-Chỉ định-Hậu quả): Để giải quyết xung đột
+- **SCARF** (Status-Certainty-Autonomy-Relatedness-Fairness): Để chẩn đoán phản ứng
+- **Radical Candor**: Quan Tâm Thực Sự + Thách Thức Trực Tiếp = phản hồi hiệu quả
+- **Quy Tắc 70/30**: Trong 1:1, họ nói 70%, bạn 30%
+
+**Bộ Ngắt Mẫu cho Amygdala Hijack:**
+1. Chú ý cảm giác vật lý
+2. Đặt tên cho nó: "Tôi đang bị kích hoạt"
+3. Mua thêm thời gian: "Để tôi suy nghĩ về điều đó"
+
+**Checklist EQ cho Code Review:**
+- Thừa nhận những gì hoạt động tốt
+- Hỏi trước khi yêu cầu
+- Giải thích lý do
+- Đánh dấu blocking vs. non-blocking
+- Tách code khỏi con người
+
+**Gây Ảnh Hưởng Không Có Thẩm Quyền:**
+- Dạy học, đừng ra lệnh
+- Đặt câu hỏi có sức mạnh
+- Xây dựng liên minh sớm
+- Dùng dữ liệu, không phải ý kiến
+- Làm cho người khác thành công
+
+**Chuẩn Bị Cho Cuộc Trò Chuyện Khó Khăn:**
+1. Sự kiện (không diễn giải)
+2. Cảm xúc của tôi (được đặt tên)
+3. Câu chuyện của tôi về ý định của họ (có đúng không?)
+4. Kết quả mong muốn (không phải xả cảm xúc)

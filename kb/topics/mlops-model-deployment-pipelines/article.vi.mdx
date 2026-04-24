@@ -1,0 +1,553 @@
+---
+title: "MLOps & Pipeline Triển Khai Mô Hình ML"
+domain: "ai-engineering"
+tags: [mlops, model-serving, model-registry, feature-store, experiment-tracking, drift-detection, kubeflow, mlflow, seldon-core, kserve, model-monitoring, pipeline-orchestration, continuous-training]
+created: "2026-03-24"
+updated: "2026-03-24"
+sources:
+  - "https://docs.cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning"
+  - "https://ubuntu.com/blog/mlops-pipeline-with-mlflow-seldon-core-and-kubeflow-pipelines"
+  - "https://www.evidentlyai.com/ml-in-production/data-drift"
+  - "https://www.evidentlyai.com/ml-in-production/concept-drift"
+  - "https://lakefs.io/mlops/mlops-tools/"
+  - "https://www.databricks.com/blog/mlops-frameworks-complete-guide-tools-and-platforms-production-ml"
+  - "https://www.marktechpost.com/2026/03/21/safely-deploying-ml-models-to-production-four-controlled-strategies-a-b-canary-interleaved-shadow-testing/"
+  - "https://ml-ops.org/content/mlops-principles"
+connections:
+  - "docker-containerization"
+  - "kubernetes-orchestration"
+  - "ci-cd-pipelines"
+  - "llm-fine-tuning-model-customization"
+  - "rag-retrieval-augmented-generation"
+  - "terraform-infrastructure-as-code"
+  - "system-design-ai-systems"
+  - "vector-databases-embeddings"
+  - "observability-sre-practices"
+  - "event-driven-architecture-message-queues"
+status: "draft"
+---
+
+## Tổng Quan
+
+MLOps là lĩnh vực triển khai, giám sát và quản lý các mô hình machine learning trong môi trường production -- một cách đáng tin cậy, có thể lặp lại và ở quy mô lớn. Nếu bạn đã quen với CI/CD và Kubernetes, hãy nghĩ MLOps là việc mở rộng các nguyên tắc đó để xử lý những thách thức đặc thù của ML: mô hình có thể suy giảm âm thầm (data drift), hành vi của chúng phụ thuộc vào cả code *lẫn* dữ liệu, và "triển khai một mô hình" không phải là sự kiện một lần mà là một vòng lặp liên tục gồm training, validation, serving, monitoring và retraining. Tài liệu MLOps của Google Cloud phát biểu thẳng thắn: chỉ một phần nhỏ của hệ thống ML production là code mô hình thực sự; hạ tầng xung quanh cần thiết là rất lớn.
+
+Đối với AI engineer đang triển khai LLM fine-tuned, RAG pipeline hay mô hình ML truyền thống, MLOps là nơi prototype của bạn trở thành sản phẩm. Khoảng cách giữa một Jupyter notebook đạt độ chính xác 95% và một hệ thống production duy trì độ chính xác đó ở 10.000 request/giây với độ trễ dưới 100ms -- khoảng cách đó chính là MLOps. Tài liệu này tập trung vào các pattern vận hành và công cụ để thu hẹp khoảng cách đó: experiment tracking, model registry, feature store, hạ tầng serving, drift detection và pipeline orchestration.
+
+Hệ sinh thái đã trưởng thành nhanh chóng. Đến năm 2026, stack open-source chiếm ưu thế đã hội tụ quanh MLflow (experiment tracking + registry), Kubeflow (pipeline orchestration), và KServe/Seldon Core (model serving trên Kubernetes), với các nền tảng thương mại như Databricks, SageMaker và Vertex AI cung cấp các lựa chọn tích hợp. Các pattern là tool-agnostic; công cụ có thể thay thế nhau.
+
+## Các Khái Niệm Cốt Lõi
+
+### Các Mức Độ Trưởng Thành MLOps (Framework của Google)
+
+**Level 0 -- Thủ công.** Data scientist train trong notebook, bàn giao file mô hình đã serialize cho kỹ sư, người viết code serving tùy chỉnh. Không tự động hóa, không giám sát, không tái hiện được. Mỗi lần triển khai là một lần độc lập.
+
+**Level 1 -- Tự Động Hóa ML Pipeline.** Training là một pipeline có thể tái hiện, được container hóa, chạy theo trigger (lịch biểu, dữ liệu mới đến, hiệu năng suy giảm). Feature engineering, training, validation và deployment là các bước được tự động hóa. Nguyên tắc chính là *đối xứng thử nghiệm-vận hành*: pipeline bạn chạy trong development giống hệt pipeline chạy trong production.
+
+**Level 2 -- Tự Động Hóa CI/CD/CT.** Tự động hóa hoàn toàn toàn bộ vòng đời. CI kiểm tra không chỉ code mà cả schema dữ liệu và chất lượng mô hình. CD triển khai không phải artifact mô hình mà là *training pipeline* tạo ra mô hình serving. CT (Continuous Training) -- đặc thù của ML -- tự động retrain khi phát hiện drift hoặc theo lịch. Đây là trạng thái mục tiêu.
+
+### Vòng Lặp Lifecycle ML
+
+```
+Nhập dữ liệu → Feature Engineering → Training → Đánh giá → Registry → Triển khai → Giám sát → Retrain
+      ↑                                                                                              |
+      └──────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Khác với triển khai phần mềm "xong" sau khi code được giao, triển khai ML vốn dĩ có tính chu kỳ. Môi trường vận hành của mô hình (dữ liệu) liên tục thay đổi, vì vậy hệ thống phải phát hiện suy giảm và tự động kích hoạt retraining.
+
+## Cách Thức Hoạt Động
+
+### 1. Experiment Tracking
+
+Mỗi lần chạy training tạo ra các artifact: hyperparameter, metric, trọng số mô hình, phiên bản dataset, thông số môi trường. Experiment tracking ghi lại tất cả những thứ này để bất kỳ lần chạy nào cũng có thể được tái hiện.
+
+**MLflow Tracking -- tiêu chuẩn ngành:**
+
+```python
+import mlflow
+
+mlflow.set_experiment("fraud-detection-v2")
+
+with mlflow.start_run(run_name="xgboost-tuned"):
+    mlflow.log_params({
+        "max_depth": 8,
+        "learning_rate": 0.05,
+        "n_estimators": 500,
+        "scale_pos_weight": 12.3,  # tỷ lệ mất cân bằng class
+    })
+
+    model = train_xgboost(X_train, y_train, **params)
+
+    mlflow.log_metrics({
+        "auc_roc": 0.974,
+        "precision_at_95_recall": 0.82,
+        "inference_latency_p99_ms": 4.2,
+    })
+
+    # Log model với signature để serving
+    mlflow.xgboost.log_model(
+        model, "model",
+        registered_model_name="fraud-detector",
+        signature=mlflow.models.infer_signature(X_train, y_train),
+    )
+```
+
+**So sánh công cụ:**
+
+| Tính năng | MLflow | Weights & Biases | Neptune | Comet |
+|-----------|--------|-------------------|---------|-------|
+| Open source | Có | Không (gói miễn phí) | Không | Không |
+| Self-hosted | Có | Có (enterprise) | Không | Không |
+| Model registry | Tích hợp sẵn | Chỉ artifact | Không | Không |
+| Kubernetes-native | Qua plugin | Không | Không | Không |
+| LLM tracking | MLflow 2.x+ | Native | Cơ bản | Cơ bản |
+| Phù hợp nhất | Full lifecycle | Visualization/cộng tác | Nghiên cứu | Nghiên cứu |
+
+### 2. Model Registry
+
+Model registry là nguồn sự thật duy nhất cho các mô hình production. Nó theo dõi phiên bản mô hình, quản lý giai đoạn vòng đời (Staging → Production → Archived), và cung cấp audit trail.
+
+**Quy trình làm việc MLflow Model Registry:**
+
+```python
+from mlflow.tracking import MlflowClient
+
+client = MlflowClient()
+
+# Chuyển mô hình đã validate lên production
+client.transition_model_version_stage(
+    name="fraud-detector",
+    version=7,
+    stage="Production",
+    archive_existing_versions=True,  # tự động archive phiên bản prod trước đó
+)
+
+# Load mô hình production hiện tại để serving
+import mlflow.pyfunc
+model = mlflow.pyfunc.load_model("models:/fraud-detector/Production")
+```
+
+**Những gì cần version (ngoài trọng số):**
+- Snapshot hoặc hash của dữ liệu training (DVC, lakeFS)
+- Code feature transformation
+- Hyperparameter và cấu hình training
+- Metric đánh giá trên holdout set
+- Thông số môi trường/dependency (`conda.yaml`, `requirements.txt`)
+- Model card (ai train, mục đích gì, giới hạn đã biết)
+
+### 3. Feature Store
+
+Feature store giải quyết vấn đề *training-serving skew*: feature được tính toán khác nhau vào thời điểm training và thời điểm serving gây ra suy giảm độ chính xác âm thầm.
+
+**Kiến trúc cốt lõi:**
+
+```
+                    ┌──────────────┐
+  Batch pipeline →  │  Offline     │  → Training
+  (Spark, SQL)      │  Store       │    (feature lịch sử)
+                    └──────────────┘
+
+                    ┌──────────────┐
+  Stream pipeline → │  Online      │  → Serving
+  (Kafka, Flink)    │  Store       │    (tra cứu độ trễ thấp)
+                    └──────────────┘
+```
+
+**Ví dụ Feast (feature store open-source):**
+
+```python
+# feature_repo/features.py
+from feast import Entity, Feature, FeatureView, FileSource, ValueType
+from datetime import timedelta
+
+driver = Entity(name="driver_id", value_type=ValueType.INT64)
+
+driver_stats_source = FileSource(
+    path="s3://features/driver_stats.parquet",
+    timestamp_field="event_timestamp",
+)
+
+driver_stats_fv = FeatureView(
+    name="driver_stats",
+    entities=[driver],
+    ttl=timedelta(days=1),
+    schema=[
+        Feature(name="trips_today", dtype=ValueType.INT64),
+        Feature(name="avg_rating_7d", dtype=ValueType.DOUBLE),
+        Feature(name="acceptance_rate_30d", dtype=ValueType.DOUBLE),
+    ],
+    source=driver_stats_source,
+)
+```
+
+```python
+# Tại thời điểm serving -- tính toán feature giống hệt
+features = store.get_online_features(
+    features=["driver_stats:trips_today", "driver_stats:avg_rating_7d"],
+    entity_rows=[{"driver_id": 1001}],
+).to_dict()
+```
+
+**Hệ sinh thái feature store:** Feast (open-source, K8s-native), Tecton (managed, real-time), Databricks Feature Store (Spark-native), Vertex AI Feature Store (GCP), SageMaker Feature Store (AWS).
+
+### 4. Model Serving
+
+Model serving trưng bày các mô hình đã train như các inference endpoint có thể mở rộng. Lựa chọn phụ thuộc vào yêu cầu độ trễ, thông lượng và framework mô hình.
+
+**Các pattern serving:**
+
+| Pattern | Độ trễ | Use Case | Công cụ |
+|---------|--------|----------|---------|
+| REST/gRPC endpoint | &lt;100ms | Dự đoán real-time | KServe, Seldon, TF Serving |
+| Batch inference | Phút-giờ | Tính điểm toàn bộ dataset | Spark, Ray |
+| Streaming inference | Thấp, liên tục | Dự đoán event-driven | Kafka + model sidecar |
+| Edge inference | &lt;10ms | On-device/IoT | ONNX Runtime, TFLite |
+| LLM serving | Biến đổi | Sinh token | vLLM, TGI, TensorRT-LLM |
+
+**KServe (kế thừa KFServing) trên Kubernetes:**
+
+```yaml
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: fraud-detector
+spec:
+  predictor:
+    model:
+      modelFormat:
+        name: mlflow
+      storageUri: "s3://models/fraud-detector/7"
+      resources:
+        requests:
+          cpu: "2"
+          memory: "4Gi"
+        limits:
+          cpu: "4"
+          memory: "8Gi"
+  transformer:
+    containers:
+      - name: feature-enricher
+        image: my-registry/feature-transformer:v1.2
+```
+
+**Triển khai Seldon Core với canary:**
+
+```yaml
+apiVersion: machinelearning.seldon.io/v1
+kind: SeldonDeployment
+metadata:
+  name: fraud-detector
+spec:
+  predictors:
+    - name: default
+      replicas: 3
+      traffic: 90
+      graph:
+        name: model
+        implementation: MLFLOW_SERVER
+        modelUri: "s3://models/fraud-detector/7"
+    - name: canary
+      replicas: 1
+      traffic: 10
+      graph:
+        name: model
+        implementation: MLFLOW_SERVER
+        modelUri: "s3://models/fraud-detector/8"
+```
+
+**So sánh Seldon vs KServe:**
+
+- **Seldon Core** -- chiến lược triển khai phong phú hơn (canary, A/B, MAB), inference graph (chuỗi preprocessor → model → explainer), footprint nặng hơn
+- **KServe** -- nhẹ hơn, dự án CNCF, native Knative autoscaling (scale-to-zero), triển khai single-model đơn giản hơn, câu chuyện serverless tốt hơn
+
+### 5. Chiến Lược Triển Khai cho ML
+
+Các chiến lược triển khai ML mượn từ phần mềm nhưng thêm các vấn đề đặc thù của mô hình: bạn phải so sánh *chất lượng dự đoán* chứ không chỉ tỷ lệ lỗi.
+
+**Shadow deployment (an toàn nhất):**
+Mô hình mới nhận 100% traffic thực nhưng dự đoán của nó được ghi lại, không bao giờ phục vụ người dùng. So sánh dự đoán của mô hình mới và hiện tại offline. Dùng khi: triển khai kiến trúc mô hình hoàn toàn khác, hoặc trong lĩnh vực rủi ro cao (tài chính, y tế).
+
+**Canary deployment (tiến dần):**
+Định tuyến 5% traffic đến mô hình mới, theo dõi metric, tăng dần. Dùng khi: cập nhật mô hình tăng dần mà bạn kỳ vọng cải thiện nhưng muốn an toàn.
+
+**A/B testing (thống kê):**
+Chia traffic đều (hoặc theo tỷ trọng) giữa các phiên bản mô hình. Đo lường metric kinh doanh (CTR, doanh thu, tương tác) với các kiểm định thống kê có ý nghĩa. Dùng khi: tối ưu hóa kết quả kinh doanh, không chỉ metric ML.
+
+**Blue-green (rollback nhanh):**
+Chạy hai môi trường giống hệt. Chuyển toàn bộ traffic cùng lúc. Rollback ngay tức thì nếu có vấn đề. Dùng khi: mô hình cập nhật batch với tiêu chí go/no-go rõ ràng.
+
+### 6. Giám Sát & Phát Hiện Drift
+
+Giám sát ML mở rộng ra ngoài giám sát ứng dụng tiêu chuẩn (độ trễ, lỗi, thông lượng) để theo dõi *chất lượng mô hình* trong production.
+
+**Những gì cần giám sát:**
+
+| Tầng | Metric | Công cụ |
+|------|--------|---------|
+| Hạ tầng | CPU, GPU, memory, độ trễ, tỷ lệ lỗi | Prometheus, Grafana |
+| Chất lượng dữ liệu | Giá trị thiếu, vi phạm schema, phân phối feature | Great Expectations, Evidently |
+| Data drift | Sự dịch chuyển phân phối feature (KS-test, PSI, JS divergence) | Evidently, Whylogs, NannyML |
+| Prediction drift | Sự dịch chuyển phân phối đầu ra | Evidently, Fiddler |
+| Concept drift | Suy giảm metric ground-truth (khi nhãn đến) | NannyML, custom |
+| Metric kinh doanh | Doanh thu, CTR, tỷ lệ chuyển đổi -- mục tiêu thực sự | Cấp ứng dụng |
+
+**Evidently cho phát hiện drift:**
+
+```python
+from evidently.report import Report
+from evidently.metric_preset import DataDriftPreset, TargetDriftPreset
+
+report = Report(metrics=[
+    DataDriftPreset(),
+    TargetDriftPreset(),
+])
+
+report.run(reference_data=training_data, current_data=production_data)
+report.save_html("drift_report.html")
+
+# Kiểm tra lập trình để tích hợp CI/CD
+drift_results = report.as_dict()
+n_drifted = drift_results["metrics"][0]["result"]["number_of_drifted_columns"]
+if n_drifted > 3:
+    trigger_retraining_pipeline()
+```
+
+**Các kiểm định thống kê cho drift:**
+
+- **Kiểm định Kolmogorov-Smirnov (KS)** -- so sánh hai phân phối; tốt cho feature liên tục
+- **Population Stability Index (PSI)** -- đo độ lớn dịch chuyển phân phối; PSI > 0.2 = drift đáng kể
+- **Jensen-Shannon divergence** -- metric phân kỳ đối xứng; hoạt động cho cả phân loại và liên tục
+- **Kiểm định Chi-squared** -- feature phân loại
+
+**Nhận thức quan trọng:** Data drift không phải lúc nào cũng gây ra suy giảm mô hình, và suy giảm mô hình có thể xảy ra mà không có data drift (concept drift). Giám sát cả hai độc lập với nhau. Tiêu chuẩn vàng là *giám sát ground truth* -- so sánh dự đoán với kết quả thực tế -- nhưng thường có độ trễ (ngày/tuần để nhãn đến).
+
+### 7. Pipeline Orchestration
+
+ML pipeline là các DAG của các bước được container hóa. Orchestrator quản lý thứ tự thực thi, logic retry, caching và truyền artifact.
+
+**Kubeflow Pipelines:**
+
+```python
+from kfp import dsl, compiler
+
+@dsl.component(base_image="python:3.11", packages_to_install=["pandas", "scikit-learn"])
+def preprocess(input_path: str, output_path: dsl.OutputPath("Dataset")):
+    import pandas as pd
+    df = pd.read_parquet(input_path)
+    # feature engineering...
+    df.to_parquet(output_path)
+
+@dsl.component(base_image="python:3.11", packages_to_install=["mlflow", "xgboost"])
+def train(dataset: dsl.Input["Dataset"], model_name: str) -> str:
+    import mlflow
+    # logic training...
+    mlflow.xgboost.log_model(model, "model", registered_model_name=model_name)
+    return run_id
+
+@dsl.pipeline(name="fraud-detection-pipeline")
+def fraud_pipeline(data_path: str = "s3://data/transactions/latest/"):
+    preprocess_task = preprocess(input_path=data_path)
+    train_task = train(dataset=preprocess_task.outputs["output_path"], model_name="fraud-detector")
+
+compiler.Compiler().compile(fraud_pipeline, "pipeline.yaml")
+```
+
+**So sánh orchestrator:**
+
+| Tính năng | Kubeflow Pipelines | Airflow | Prefect | Dagster | Argo Workflows |
+|-----------|-------------------|---------|---------|---------|---------------|
+| ML-native | Có | Không (ML plugin) | Không | Một phần | Không |
+| K8s-native | Có | Tùy chọn | Tùy chọn | Tùy chọn | Có |
+| Caching | Tích hợp sẵn | Không | Không | Cấp asset | Không |
+| UI | Tốt | Tốt | Tốt | Tuyệt | Cơ bản |
+| Hỗ trợ LLM pipeline | Đang phát triển | Qua custom ops | Tốt | Tốt | Qua container |
+| Phù hợp nhất | Full ML pipeline | ETL+ML tổng quát | Data pipeline | Data+ML asset | K8s workflow |
+
+### 8. Continuous Training (CT)
+
+CT là phần bổ sung đặc thù của ML vào CI/CD. Các trigger để retrain:
+
+1. **Lịch biểu** -- retrain hàng tuần/tháng bất kể (đơn giản nhất)
+2. **Data-driven** -- lượng dữ liệu mới vượt ngưỡng
+3. **Performance-driven** -- phát hiện drift hoặc độ chính xác giảm dưới ngưỡng
+4. **On-demand** -- trigger thủ công sau khi thay đổi feature engineering
+
+**Pattern CT pipeline:**
+
+```yaml
+# GitHub Actions CT trigger
+name: continuous-training
+on:
+  schedule:
+    - cron: '0 2 * * 1'  # Thứ Hai hàng tuần lúc 2 giờ sáng
+  workflow_dispatch:       # Trigger thủ công
+
+jobs:
+  check-drift:
+    runs-on: ubuntu-latest
+    outputs:
+      should_retrain: ${{ steps.drift.outputs.drifted }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check drift
+        id: drift
+        run: python scripts/check_drift.py --threshold 0.2
+
+  retrain:
+    needs: check-drift
+    if: needs.check-drift.outputs.should_retrain == 'true' || github.event_name == 'schedule'
+    runs-on: [self-hosted, gpu]
+    steps:
+      - name: Trigger Kubeflow pipeline
+        run: |
+          kfp run submit --pipeline-name fraud-detection \
+            --experiment retrain-$(date +%Y%m%d) \
+            --param data_path=s3://data/transactions/latest/
+```
+
+## Ứng Dụng Thực Tế
+
+### Kiến Trúc Đầu-Cuối: Hệ Thống Phát Hiện Gian Lận
+
+```
+┌─────────────┐    ┌──────────────┐    ┌────────────┐    ┌──────────────┐
+│ Transaction  │    │  Feature     │    │  KServe    │    │  Decision    │
+│ Stream       │ →  │  Store       │ →  │  Inference │ →  │  Service     │
+│ (Kafka)      │    │  (Feast)     │    │  (GPU)     │    │  (Rules+ML)  │
+└─────────────┘    └──────────────┘    └────────────┘    └──────────────┘
+                          ↑                    ↑                   |
+                   ┌──────────────┐    ┌────────────┐      ┌──────────────┐
+                   │  Batch       │    │  Model     │      │  Monitoring  │
+                   │  Pipeline    │    │  Registry  │      │  (Evidently) │
+                   │  (Kubeflow)  │    │  (MLflow)  │      └──────┬───────┘
+                   └──────────────┘    └────────────┘             |
+                                              ↑            ┌──────────────┐
+                                       ┌──────────────┐   │  Retrain     │
+                                       │  Experiment  │   │  Trigger     │
+                                       │  Tracking    │ ← └──────────────┘
+                                       │  (MLflow)    │
+                                       └──────────────┘
+```
+
+### Stack Triển Khai LLM
+
+Để triển khai LLM fine-tuned (kết nối với kiến thức [LLM Fine-Tuning](../llm-fine-tuning-model-customization/note.md) của bạn):
+
+```python
+# vLLM serving -- tiêu chuẩn production cho LLM
+# Dockerfile
+FROM vllm/vllm-openai:latest
+ENV MODEL_NAME="my-org/fraud-llm-v2"
+ENV QUANTIZATION="awq"
+ENV MAX_MODEL_LEN=4096
+
+# Triển khai trên K8s
+# kubectl apply -f:
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-serving
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: vllm
+          image: my-registry/fraud-llm:v2
+          command: ["python", "-m", "vllm.entrypoints.openai.api_server"]
+          args:
+            - "--model=/models/fraud-llm-v2"
+            - "--quantization=awq"
+            - "--tensor-parallel-size=1"
+            - "--max-model-len=4096"
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+          ports:
+            - containerPort: 8000
+```
+
+### Triển Khai Hệ Thống RAG
+
+Kết nối với kiến thức [RAG](../rag-retrieval-augmented-generation/note.md) và [Vector Databases](../vector-databases-embeddings/note.md) của bạn -- triển khai RAG pipeline trong production đòi hỏi MLOps cho mô hình retrieval:
+
+1. **Versioning embedding model** -- theo dõi phiên bản embedding model nào được dùng để tạo mỗi index
+2. **Pipeline refresh index** -- Kubeflow pipeline để re-embed tài liệu khi embedding model thay đổi
+3. **Giám sát chất lượng retrieval** -- theo dõi điểm relevance của retrieval theo thời gian, phát hiện suy giảm
+4. **A/B test chiến lược retrieval** -- so sánh kích thước chunk, overlap, reranking model
+
+## Các Trade-off Quan Trọng
+
+### Build vs. Buy
+
+| Cách tiếp cận | Ưu điểm | Nhược điểm | Khi nào |
+|--------------|---------|------------|---------|
+| Full OSS (MLflow + Kubeflow + KServe) | Kiểm soát hoàn toàn, không vendor lock-in, tùy chỉnh được | Gánh nặng vận hành, cần chuyên môn K8s | Team platform mạnh, multi-cloud |
+| Nền tảng managed (SageMaker, Vertex AI) | Cài đặt nhanh, tích hợp, hạ tầng managed | Vendor lock-in, ít linh hoạt, tốn kém ở quy mô lớn | Team nhỏ, single cloud, ưu tiên tốc độ |
+| Hybrid (OSS tracking + managed serving) | Tốt nhất của cả hai, experiment portable | Phức tạp tích hợp | Hầu hết team thực tế |
+
+### Model Serving: Real-time vs. Batch
+
+- **Real-time** -- độ trễ thấp, mở rộng theo traffic, phức tạp hạ tầng hơn, chi phí theo request
+- **Batch** -- thông lượng cao, hạ tầng đơn giản hơn, dự đoán lỗi thời, phù hợp cho recommendation/scoring
+
+### Feature Store: Bạn Có Cần Không?
+
+Bạn có thể KHÔNG cần feature store nếu:
+- Bạn có &lt;5 mô hình trong production
+- Feature là các phép biến đổi đơn giản
+- Không có online serving (chỉ batch)
+
+Bạn chắc chắn cần một cái nếu:
+- Training-serving skew đang gây ra vấn đề production
+- Nhiều team chia sẻ feature
+- Feature real-time từ streaming data
+- Yêu cầu quy định về lineage của feature
+
+### Giám Sát: Bao Nhiêu Là Đủ?
+
+Bắt đầu với: metric hạ tầng + giám sát phân phối dự đoán + đánh giá ground truth định kỳ. Thêm kiểm định drift thống kê khi bạn có phân phối baseline. Đừng đầu tư quá mức vào drift detection cho các mô hình retrain thường xuyên trên dữ liệu mới -- bản thân việc retraining xử lý drift rồi.
+
+## Đọc Thêm
+
+- [Google Cloud MLOps Whitepaper](https://docs.cloud.google.com/architecture/mlops-continuous-delivery-and-automation-pipelines-in-machine-learning) -- mô hình trưởng thành và các pattern kiến trúc chuẩn mực
+- [MLflow Documentation](https://mlflow.org/docs/latest/) -- experiment tracking, model registry, serving
+- [KServe Documentation](https://kserve.github.io/kserve/) -- model serving native Kubernetes
+- [Seldon Core Documentation](https://docs.seldon.io/projects/seldon-core/) -- serving nâng cao với inference graph
+- [Kubeflow Pipelines](https://www.kubeflow.org/docs/components/pipelines/) -- ML pipeline orchestration
+- [Feast Documentation](https://docs.feast.dev/) -- feature store open-source
+- [Evidently AI](https://docs.evidentlyai.com/) -- ML monitoring và drift detection
+- [ML-Ops.org Principles](https://ml-ops.org/content/mlops-principles) -- best practices của cộng đồng
+- [Chip Huyen -- Designing Machine Learning Systems](https://www.oreilly.com/library/view/designing-machine-learning/9781098107956/) -- cuốn sách hay nhất về ML production
+
+## Cheatsheet
+
+**Độ trưởng thành MLOps:** Level 0 (thủ công) → Level 1 (tự động hóa pipeline + CT) → Level 2 (full CI/CD/CT)
+
+**Các thành phần cốt lõi:** Experiment Tracking (MLflow) → Model Registry (MLflow) → Feature Store (Feast) → Serving (KServe/Seldon) → Monitoring (Evidently) → Orchestration (Kubeflow)
+
+**ML CI/CD khác software CI/CD:** CI kiểm tra dữ liệu + schema + mô hình (không chỉ code). CD triển khai training pipeline (không chỉ artifact). CT là đặc thù của ML.
+
+**Chiến lược triển khai:** Shadow (an toàn nhất, không ảnh hưởng người dùng) → Canary (rollout tiến dần) → A/B (so sánh thống kê) → Blue-Green (chuyển đổi tức thì)
+
+**Các loại drift:**
+- Data drift = phân phối feature dịch chuyển (KS test, PSI > 0.2)
+- Concept drift = mối quan hệ input-output thay đổi (giám sát ground truth)
+- Prediction drift = phân phối đầu ra mô hình dịch chuyển (proxy cho concept drift)
+
+**Feature store giải quyết:** training-serving skew, tái sử dụng feature giữa các team, tính đúng đắn theo điểm thời gian
+
+**Quyết định stack serving:**
+- ML truyền thống → KServe hoặc Seldon trên K8s
+- LLM → vLLM hoặc TGI với GPU node
+- Batch → Spark hoặc Ray
+- Edge → ONNX Runtime hoặc TFLite
+
+**Công cụ theo chức năng:**
+- Theo dõi experiment: MLflow, W&B
+- Version dữ liệu: DVC, lakeFS
+- Lưu trữ feature: Feast, Tecton
+- Orchestrate: Kubeflow, Airflow, Dagster
+- Serve mô hình: KServe, Seldon, vLLM, BentoML
+- Giám sát drift: Evidently, NannyML, Whylogs
+- Giải thích mô hình: SHAP, LIME, Seldon Alibi
